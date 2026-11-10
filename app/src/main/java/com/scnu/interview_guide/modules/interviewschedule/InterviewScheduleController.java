@@ -3,11 +3,14 @@ package com.scnu.interview_guide.modules.interviewschedule;
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.modules.interviewschedule.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interviewschedule.dto.InterviewScheduleDTO;
+import com.scnu.interview_guide.modules.interviewschedule.enums.InterviewStatus;
 import com.scnu.interview_guide.modules.interviewschedule.service.InterviewScheduleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @Slf4j
 @RestController
@@ -19,7 +22,7 @@ public class InterviewScheduleController {
     /**
      * 创建面试记录
      *
-     * @param request
+     * @param request 创建请求
      * @return 创建的面试记录
      */
     @PostMapping
@@ -39,5 +42,56 @@ public class InterviewScheduleController {
     public Result<InterviewScheduleDTO> getById(@PathVariable Long id) {
         InterviewScheduleDTO dto = scheduleService.getById(id);
         return Result.success(dto);
+    }
+
+    /**
+     * 获取所有面试记录
+     *
+     * @return 所有面试记录
+     */
+    @GetMapping
+    public Result<List<InterviewScheduleDTO>> getAll() {
+        return Result.success(scheduleService.getAll());
+    }
+    /**
+     * 更新面试记录
+     *
+     * @param id 面试记录ID
+     * @param request 更新请求
+     * @return 更新后的面试记录
+     */
+    @PutMapping("/{id}")
+    public Result<InterviewScheduleDTO> update(
+            @PathVariable Long id,
+            @Valid @RequestBody CreateInterviewRequest request) {
+
+        return Result.success(scheduleService.update(id, request));
+    }
+
+    /**
+     * 删除面试记录
+     *
+     * @param id 面试记录ID
+     * @return 删除结果
+     */
+    @DeleteMapping("/{id}")
+    public Result<Void> delete(@PathVariable Long id) {
+        scheduleService.delete(id);
+        return Result.success(null);
+    }
+
+    /**
+     * 更新面试记录状态
+     *
+     * @param id 面试记录ID
+     * @param status 新的状态
+     * @return 更新后的面试记录
+    * */
+    @PatchMapping("/{id}/status")
+    public Result<InterviewScheduleDTO> updateStatus(
+            @PathVariable Long id,
+            @RequestParam InterviewStatus status) {
+
+        return Result.success(scheduleService.updateStatus(id, status));
     }
 }
