@@ -1,0 +1,73 @@
+
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+# 前端依赖和构建产物
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.vite/
+
+# 本地环境变量与密钥
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# 本地专用 Spring 配置
+application-local.properties
+application-local.yml
+application-local.yaml
+
+# 日志
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# 本地上传文件和临时文件（项目根目录）
+/app/uploads/
+/app/storage/
+/app/tmp/
+
+# 前端测试产物
+playwright-report/
+test-results/
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
+Desktop.ini
