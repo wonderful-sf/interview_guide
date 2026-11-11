@@ -45,7 +45,7 @@ test.afterEach(async ({ request }) => {
   for (const record of records) {
     const response = await request.delete(`${api}/${record.id}`);
     const result = await response.json();
-    expect([200, 400]).toContain(result.code);
+    expect([200, 9001]).toContain(result.code);
   }
 });
 

@@ -18,7 +18,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(BusinessException.class)
     public Result<Void> handleBusinessException(BusinessException e) {
-        return Result.error(400, e.getMessage());
+        return Result.error(e.getErrorCode().getCode(), e.getMessage());
     }
     /**
      * 处理参数验证异常
@@ -33,7 +33,8 @@ public class GlobalExceptionHandler {
                 .map(DefaultMessageSourceResolvable::getDefaultMessage)
                 .collect(Collectors.joining("，"));
 
-        return Result.error(400, message);
+
+        return Result.error(ErrorCode.BAD_REQUEST.getCode(), message);
     }
     /**
      * 处理请求体格式错误异常
@@ -43,7 +44,7 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException e) {
 
         return Result.error(
-                400,
+                ErrorCode.BAD_REQUEST.getCode(),
                 "请求体格式错误，请检查 JSON 和字段类型，面试时间示例：2026-12-01T14:00:00"
         );
     }
@@ -55,8 +56,19 @@ public class GlobalExceptionHandler {
             MethodArgumentTypeMismatchException e) {
 
         return Result.error(
-                400,
+                ErrorCode.BAD_REQUEST.getCode(),
                 "参数 " + e.getName() + " 的类型或格式不正确"
+        );
+    }
+
+    /**
+     * 处理其他未捕获的异常
+     */
+    @ExceptionHandler(Exception.class)
+    public Result<Void> handleException(Exception e) {
+        return Result.error(
+                ErrorCode.INTERNAL_ERROR.getCode(),
+                "系统繁忙，请稍后重试"
         );
     }
 }

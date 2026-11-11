@@ -2,6 +2,7 @@ package com.scnu.interview_guide.modules.interviewschedule.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.scnu.interview_guide.common.exception.BusinessException;
+import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.modules.interviewschedule.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interviewschedule.dto.InterviewScheduleDTO;
 import com.scnu.interview_guide.modules.interviewschedule.entity.InterviewScheduleEntity;
@@ -33,7 +34,7 @@ public class InterviewScheduleService {
     public InterviewScheduleDTO getById(Long id) {
         InterviewScheduleEntity entity = interviewScheduleMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException("面试日程不存在 id："+ id);
+            throw new BusinessException(ErrorCode.INTERVIEW_SCHEDULE_NOT_FOUND,"面试日程不存在 id："+ id);
         }
         return toDTO(entity);
     }
@@ -41,7 +42,7 @@ public class InterviewScheduleService {
     public List<InterviewScheduleDTO> getAll(
             InterviewStatus status, LocalDateTime start, LocalDateTime end) {
         if (start != null && end != null && start.isAfter(end)) {
-            throw new BusinessException("开始时间不能晚于结束时间");
+            throw new BusinessException(ErrorCode.BAD_REQUEST,"开始时间不能晚于结束时间");
         }
 
         LambdaQueryWrapper<InterviewScheduleEntity> query =
@@ -65,13 +66,13 @@ public class InterviewScheduleService {
             Long id, CreateInterviewRequest request) {
         InterviewScheduleEntity entity = interviewScheduleMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException("面试日程不存在 id："+ id);
+            throw new BusinessException(ErrorCode.INTERVIEW_SCHEDULE_NOT_FOUND,"面试日程不存在 id："+ id);
         }
 
         BeanUtils.copyProperties(request, entity, "id", "status");
         int rows = interviewScheduleMapper.updateById(entity);
         if(rows != 1){
-            throw new BusinessException("更新面试日程失败 id："+ id);
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR,"更新面试日程失败 id："+ id);
         }
         return getById(id);
     }
@@ -79,7 +80,7 @@ public class InterviewScheduleService {
     public void delete(Long id) {
         int rows = interviewScheduleMapper.deleteById(id);
         if (rows == 0) {
-            throw new BusinessException("面试日程不存在，ID：" + id);
+            throw new BusinessException(ErrorCode.INTERVIEW_SCHEDULE_NOT_FOUND,"面试日程不存在，ID：" + id);
         }
     }
     @Transactional
@@ -87,12 +88,12 @@ public class InterviewScheduleService {
             Long id, InterviewStatus status) {
         InterviewScheduleEntity entity = interviewScheduleMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException("面试日程不存在 id："+ id);
+            throw new BusinessException(ErrorCode.INTERVIEW_SCHEDULE_NOT_FOUND,"面试日程不存在 id："+ id);
         }
         entity.setStatus(status);
         int rows = interviewScheduleMapper.updateById(entity);
         if(rows != 1){
-            throw new BusinessException("更新面试日程状态失败 id："+ id);
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR,"更新面试日程状态失败 id："+ id);
         }
         return toDTO(entity);
 
