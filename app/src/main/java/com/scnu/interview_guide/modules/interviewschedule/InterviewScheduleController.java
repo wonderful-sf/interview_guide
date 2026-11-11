@@ -8,8 +8,10 @@ import com.scnu.interview_guide.modules.interviewschedule.service.InterviewSched
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Slf4j
@@ -45,13 +47,18 @@ public class InterviewScheduleController {
     }
 
     /**
-     * 获取所有面试记录
+     * 按状态和面试时间范围查询；不传条件时返回全部记录
      *
      * @return 所有面试记录
      */
     @GetMapping
-    public Result<List<InterviewScheduleDTO>> getAll() {
-        return Result.success(scheduleService.getAll());
+    public Result<List<InterviewScheduleDTO>> getAll(
+            @RequestParam(required = false) InterviewStatus status,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime start,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end) {
+        return Result.success(scheduleService.getAll(status, start, end));
     }
     /**
      * 更新面试记录

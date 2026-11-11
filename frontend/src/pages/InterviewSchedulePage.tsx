@@ -5,6 +5,7 @@ import { View } from 'react-big-calendar';
 import dayjs from 'dayjs';
 import { useInterviewSchedule } from '../hooks/useInterviewSchedule';
 import { ScheduleHeader } from '../components/interviewschedule/ScheduleHeader';
+import { ScheduleFilters } from '../components/interviewschedule/ScheduleFilters';
 import { ScheduleCalendar } from '../components/interviewschedule/ScheduleCalendar';
 import { ScheduleList } from '../components/interviewschedule/ScheduleList';
 import { InterviewFormModal } from '../components/interviewschedule/InterviewFormModal';
@@ -17,6 +18,8 @@ export const InterviewSchedulePage: React.FC = () => {
     interviews,
     loading,
     error,
+    filters,
+    fetchInterviews,
     createInterview,
     updateInterview,
     deleteInterview,
@@ -145,24 +148,8 @@ export const InterviewSchedulePage: React.FC = () => {
     setIsConfirmOpen(false);
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[50vh]">
-        <div className="w-10 h-10 border-3 border-slate-200 border-t-primary-500 rounded-full animate-spin" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="text-center py-12 text-red-500">
-        <p>{error}</p>
-      </div>
-    );
-  }
-
   return (
-    <div className="max-w-7xl mx-auto p-6">
+    <div className="max-w-7xl mx-auto sm:p-6">
       <ScheduleHeader
         view={view}
         onViewChange={setView}
@@ -171,7 +158,24 @@ export const InterviewSchedulePage: React.FC = () => {
         onAddClick={handleAddClick}
       />
 
-      {view === 'list' ? (
+      <ScheduleFilters filters={filters} loading={loading}
+        resultCount={interviews.length} onApply={fetchInterviews} />
+
+      {loading ? (
+        <div role="status" aria-label="正在加载日程" className="flex items-center justify-center min-h-[30vh]">
+          <div className="w-10 h-10 border-3 border-slate-200 border-t-primary-500 rounded-full animate-spin" />
+        </div>
+      ) : error ? (
+        <div role="alert" className="rounded-2xl border border-red-200 dark:border-red-900 p-8 text-center text-red-600 dark:text-red-400">
+          <p>{error}</p>
+          <button type="button" onClick={() => void fetchInterviews()} className="mt-3 underline">重试查询</button>
+        </div>
+      ) : interviews.length === 0 && (filters.status || filters.start || filters.end) ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 p-12 text-center">
+          <p className="font-medium text-slate-700 dark:text-slate-200">没有符合条件的日程</p>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">请调整筛选条件，或点击重置查看全部日程。</p>
+        </div>
+      ) : view === 'list' ? (
         <ScheduleList
           interviews={interviews}
           onEdit={handleEditClick}

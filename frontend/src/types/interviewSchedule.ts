@@ -4,6 +4,12 @@ export type InterviewStatus = 'PENDING' | 'COMPLETED' | 'CANCELLED' | 'RESCHEDUL
 
 export type InterviewType = 'ONSITE' | 'VIDEO' | 'PHONE';
 
+export interface InterviewScheduleFilters {
+  status?: InterviewStatus;
+  start?: string;
+  end?: string;
+}
+
 export interface InterviewSchedule {
   id: number;
   companyName: string;

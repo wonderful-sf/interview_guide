@@ -6,7 +6,8 @@ import type {
   CreateInterviewRequest,
   ParseRequest,
   ParseResponse,
-  InterviewStatus
+  InterviewStatus,
+  InterviewScheduleFilters
 } from '../types/interviewSchedule';
 
 export const interviewScheduleApi = {
@@ -23,11 +24,7 @@ export const interviewScheduleApi = {
     return await request.get<InterviewSchedule>(`/api/interview-schedule/${id}`);
   },
 
-  getAll: async (params?:{
-    status?: string;
-    start?: string;
-    end?: string;
-  }): Promise<InterviewSchedule[]> => {
+  getAll: async (params?: InterviewScheduleFilters): Promise<InterviewSchedule[]> => {
     return await request.get<InterviewSchedule[]>('/api/interview-schedule', { params });
   },
 

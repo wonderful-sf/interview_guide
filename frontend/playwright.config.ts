@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  // 真实后端和数据库测试通过 playwright.schedule.config.ts 单独运行。
+  testIgnore: '**/schedule-filters.spec.ts',
   timeout: 30_000,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

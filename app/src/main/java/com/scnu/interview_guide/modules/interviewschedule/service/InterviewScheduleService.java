@@ -38,11 +38,19 @@ public class InterviewScheduleService {
         return toDTO(entity);
     }
 
-    public List<InterviewScheduleDTO> getAll() {
+    public List<InterviewScheduleDTO> getAll(
+            InterviewStatus status, LocalDateTime start, LocalDateTime end) {
+        if (start != null && end != null && start.isAfter(end)) {
+            throw new BusinessException("开始时间不能晚于结束时间");
+        }
+
         LambdaQueryWrapper<InterviewScheduleEntity> query =
                 new LambdaQueryWrapper<>();
 
-        query.orderByAsc(InterviewScheduleEntity::getInterviewTime)
+        query.eq(status != null, InterviewScheduleEntity::getStatus, status)
+                .ge(start != null, InterviewScheduleEntity::getInterviewTime, start)
+                .le(end != null, InterviewScheduleEntity::getInterviewTime, end)
+                .orderByAsc(InterviewScheduleEntity::getInterviewTime)
                 .orderByAsc(InterviewScheduleEntity::getId);
 
         List<InterviewScheduleEntity> entities =
