@@ -64,6 +64,36 @@ test('真实接口支持 AND 组合、单边时间、包含边界和错误参数
   }
 });
 
+test('错误码区分接口不存在、方法不支持和日程不存在', async ({ request }) => {
+  const missingResource = await request.get('/api/error-code-test-missing-resource');
+  expect(missingResource.status()).toBe(200);
+  expect((await missingResource.json()).code).toBe(404);
+
+  const wrongMethod = await request.patch(api);
+  expect(wrongMethod.status()).toBe(200);
+  expect((await wrongMethod.json()).code).toBe(405);
+
+  // 删除本测试自己的记录，确定后续使用的是不存在的 ID。
+  const id = records[0].id;
+  const deleted = await request.delete(`${api}/${id}`);
+  expect((await deleted.json()).code).toBe(200);
+
+  const responses = [
+    await request.get(`${api}/${id}`),
+    await request.put(`${api}/${id}`, { data: {
+      companyName: '不存在日程测试', position: 'Java后端', interviewTime: start,
+    } }),
+    await request.delete(`${api}/${id}`),
+    await request.patch(`${api}/${id}/status`, { params: { status: 'PENDING' } }),
+  ];
+  for (const response of responses) {
+    expect(response.status()).toBe(200);
+    const result = await response.json();
+    expect(result.code).toBe(9001);
+    expect(result.data).toBeNull();
+  }
+});
+
 test('页面筛选、范围校验、无结果、重置及查询失败后恢复', async ({ page }) => {
   await page.goto('/interview-schedule');
   await page.getByRole('button', { name: '列表', exact: true }).click();

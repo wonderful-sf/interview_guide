@@ -31,7 +31,6 @@ public class InterviewScheduleController {
     public Result<InterviewScheduleDTO> create(@Valid @RequestBody CreateInterviewRequest request) {
         log.info("创建面试记录: {} - {}", request.getCompanyName(), request.getPosition());
         InterviewScheduleDTO dto = scheduleService.create(request);
-        log.info("创建的面试记录: {}", dto);
         return Result.success(dto);
     }
     /**
@@ -71,7 +70,7 @@ public class InterviewScheduleController {
     public Result<InterviewScheduleDTO> update(
             @PathVariable Long id,
             @Valid @RequestBody CreateInterviewRequest request) {
-
+        log.info("更新面试记录: ID={}", id);
         return Result.success(scheduleService.update(id, request));
     }
 
@@ -83,6 +82,7 @@ public class InterviewScheduleController {
      */
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
+        log.info("删除面试记录: ID={}", id);
         scheduleService.delete(id);
         return Result.success(null);
     }
@@ -98,7 +98,7 @@ public class InterviewScheduleController {
     public Result<InterviewScheduleDTO> updateStatus(
             @PathVariable Long id,
             @RequestParam InterviewStatus status) {
-
+        log.info("更新面试状态: ID={}, status={}", id, status);
         return Result.success(scheduleService.updateStatus(id, status));
     }
 }

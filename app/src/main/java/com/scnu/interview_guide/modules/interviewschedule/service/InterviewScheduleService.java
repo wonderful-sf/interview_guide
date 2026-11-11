@@ -1,6 +1,7 @@
 package com.scnu.interview_guide.modules.interviewschedule.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.modules.interviewschedule.dto.CreateInterviewRequest;
@@ -97,6 +98,20 @@ public class InterviewScheduleService {
         }
         return toDTO(entity);
 
+    }
+    @Transactional
+    public int updateExpiredInterviews() {
+        LocalDateTime now = LocalDateTime.now();
+
+        LambdaUpdateWrapper<InterviewScheduleEntity> update =
+                new LambdaUpdateWrapper<>();
+
+        update.eq(InterviewScheduleEntity::getStatus, InterviewStatus.PENDING)
+                .lt(InterviewScheduleEntity::getInterviewTime, now)
+                .set(InterviewScheduleEntity::getStatus, InterviewStatus.CANCELLED)
+                .set(InterviewScheduleEntity::getUpdatedAt, now);
+
+        return interviewScheduleMapper.update(null, update);
     }
     private InterviewScheduleDTO toDTO(InterviewScheduleEntity entity) {
         InterviewScheduleDTO dto = new InterviewScheduleDTO();

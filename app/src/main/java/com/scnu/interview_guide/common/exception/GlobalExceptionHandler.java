@@ -1,15 +1,21 @@
 package com.scnu.interview_guide.common.exception;
 
+import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.common.result.Result;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.BindException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
 
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -62,10 +68,59 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * 处理参数绑定异常
+     */
+    @ExceptionHandler(BindException.class)
+    public Result<Void> handleBindException(BindException e) {
+        String message = e.getBindingResult()
+                .getFieldErrors()
+                .stream()
+                .map(DefaultMessageSourceResolvable::getDefaultMessage)
+                .collect(Collectors.joining("，"));
+
+        return Result.error(ErrorCode.BAD_REQUEST.getCode(), message);
+    }
+
+    /**
+     * 处理非法参数异常
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public Result<Void> handleIllegalArgumentException(IllegalArgumentException e) {
+        return Result.error(ErrorCode.BAD_REQUEST.getCode(), e.getMessage());
+    }
+
+    /**
+     * 处理接口不存在异常
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public Result<Void> handleNoResourceFoundException(NoResourceFoundException e) {
+        return Result.error(ErrorCode.NOT_FOUND.getCode(), "API 接口不存在");
+    }
+
+    /**
+     * 处理请求方法不支持异常
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public Result<Void> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException e) {
+
+        return Result.error(
+                ErrorCode.METHOD_NOT_ALLOWED.getCode(),
+                "请求方法不支持：" + e.getMethod()
+        );
+    }
+
+    /**
      * 处理其他未捕获的异常
      */
     @ExceptionHandler(Exception.class)
     public Result<Void> handleException(Exception e) {
+        log.error(
+                "系统异常: {}",
+                ErrorLogSanitizer.summarize(e),
+                ErrorLogSanitizer.forLogging(e)
+        );
+
         return Result.error(
                 ErrorCode.INTERNAL_ERROR.getCode(),
                 "系统繁忙，请稍后重试"
