@@ -71,3 +71,9 @@ test-results/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+#文档
+AGENTS.md
+backend.md
+README.md
+docs/
