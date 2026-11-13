@@ -70,10 +70,11 @@ services:
   #     - 9001: 控制台端口，浏览器访问此端口管理文件
   # =========================================
   minio:
-    image: minio/minio
+    image: bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
     container_name: interview-minio
+    entrypoint: ["/opt/bitnami/minio/bin/minio"]
     # 启动命令：指定数据目录和控制台地址
-    command: server /data --console-address ":9001"
+    command: server /bitnami/minio/data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
@@ -81,7 +82,7 @@ services:
       - "9000:9000"
       - "9001:9001"
     volumes:
-      - minio_data:/data
+      - minio_data:/bitnami/minio/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 5s
@@ -100,20 +101,20 @@ services:
   #   - 解决了"谁来创建 Bucket"的问题，实现了基础设施的自动化配置，无需手动操作。
   # =========================================
   createbuckets:
-    image: minio/mc
+    image: bitnamilegacy/minio-client@sha256:00dcc4e58ada0df45bb7d9ee435af98295f96c27c3c68292ce78ec700a87b511
     depends_on:
       minio:
         condition: service_healthy # 必须等待 MinIO 服务健康（不仅仅是启动）
     entrypoint: >
       /bin/sh -c "
       set -eu;
-      /usr/bin/mc alias set myminio http://minio:9000 minioadmin minioadmin &&
+      mc alias set myminio http://minio:9000 minioadmin minioadmin &&
       (
-        /usr/bin/mc ls myminio/interview-guide > /dev/null 2>&1 ||
-        /usr/bin/mc mb myminio/interview-guide
+        mc ls myminio/interview-guide > /dev/null 2>&1 ||
+        mc mb myminio/interview-guide
       ) &&
-      /usr/bin/mc anonymous set public myminio/interview-guide &&
-      /usr/bin/mc ls myminio/interview-guide
+      mc anonymous set public myminio/interview-guide &&
+      mc ls myminio/interview-guide
       "
 
   # =========================================
