@@ -49,7 +49,10 @@ export default function InterviewDetailPanel({ interview }: InterviewDetailPanel
       {/* 评分卡片 */}
         <ScoreCard
         score={interview.overallScore}
-        feedback={interview.overallFeedback}
+        feedback={interview.overallFeedback || (interview.evaluateStatus === 'FAILED'
+          ? interview.evaluateError || '面试评估失败，请稍后查看。'
+          : interview.evaluateStatus === 'PENDING' || interview.evaluateStatus === 'PROCESSING'
+            ? '正在生成评估报告，完成后会自动更新。' : '暂无评估报告。')}
         scorePercent={scorePercent}
         circumference={circumference}
         strokeDashoffset={strokeDashoffset}
@@ -132,7 +135,7 @@ function ScoreCard({
 
         <h3 className="text-2xl font-bold mb-3">面试评估</h3>
         <p className="text-white/90 max-w-2xl leading-relaxed">
-          {feedback || '表现良好，展示了扎实的技术基础。'}
+          {feedback}
         </p>
       </div>
     </div>

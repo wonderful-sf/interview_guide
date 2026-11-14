@@ -8,6 +8,10 @@ public final class AsyncTaskStreamConstants {
     public static final String RESUME_ANALYZE_GROUP_NAME = "resume-analyze-group";
     public static final String RESUME_ANALYZE_CONSUMER_PREFIX = "resume-analyze-";
     public static final String FIELD_RESUME_ID = "resumeId";
+    public static final String INTERVIEW_EVALUATE_STREAM_KEY = "interview:evaluate:tasks";
+    public static final String INTERVIEW_EVALUATE_GROUP_NAME = "interview-evaluate-group";
+    public static final String INTERVIEW_EVALUATE_CONSUMER_PREFIX = "interview-evaluate-";
+    public static final String FIELD_SESSION_ID = "sessionId";
     public static final String FIELD_RETRY_COUNT = "retryCount";
     public static final int MAX_RETRY_COUNT = 3;
     // 模型分析同步执行，一次只取一条，避免后续消息在本地等待时被误回收。

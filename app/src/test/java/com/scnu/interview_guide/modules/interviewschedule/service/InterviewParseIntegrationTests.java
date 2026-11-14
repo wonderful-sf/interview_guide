@@ -8,11 +8,8 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.file.Path;
 
@@ -46,9 +43,5 @@ class InterviewParseIntegrationTests {
     @EnableConfigurationProperties(AiConfigProperties.class)
     @Import({AiConfig.class, PromptSanitizer.class, InterviewParseService.class})
     static class TestConfig {
-        @Bean
-        ObjectMapper objectMapper() {
-            return JsonMapper.builder().build();
-        }
     }
 }

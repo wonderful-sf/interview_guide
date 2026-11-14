@@ -40,7 +40,7 @@ import static org.mockito.Mockito.*;
 /** 真实 HTTP、PostgreSQL、Redis 联调；模型与文件存储用可控替身，不发送真实简历。 */
 @EnabledIfSystemProperty(named = "resume.flow.integration", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "spring.data.redis.port=${resume.test.redis-port}", "app.resume.analysis.enabled=false",
+        "spring.data.redis.port=${resume.test.redis-port}", "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "app.ai.api-key=test-ai-key", "app.ai.model=test-model",
         "app.storage.access-key=test-access", "app.storage.secret-key=test-secret"})
 class ResumeFlowIntegrationTests {

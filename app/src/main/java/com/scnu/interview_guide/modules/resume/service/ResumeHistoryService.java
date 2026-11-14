@@ -12,6 +12,7 @@ import com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import com.scnu.interview_guide.modules.resume.dto.ResumeDetailDTO;
 import com.scnu.interview_guide.modules.resume.dto.ResumeListItemDTO;
+import com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ public class ResumeHistoryService {
     private final ResumePersistenceService persistenceService;
     private final ObjectMapper objectMapper;
     private final PdfExportService pdfExportService;
+    private final InterviewPersistenceService interviews;
 
     /** 查询最新报告并生成 PDF；没有分析结果时返回明确的业务错误。 */
     public ExportResult exportAnalysisPdf(Long id) {
@@ -93,7 +95,7 @@ public class ResumeHistoryService {
                 resume.getAccessCount(),
                 latestScore,
                 lastAnalyzedAt,
-                0,     // interviewCount - 暂无面试功能
+                interviews.list(resume.getId()).size(),
                 analyzeStatus,          // 分析状态（枚举）
                 resume.getAnalyzeError()    // 分析错误信息
             );
@@ -129,7 +131,9 @@ public class ResumeHistoryService {
             resume.getAnalyzeStatusEnum(),
             resume.getAnalyzeError(),
             analysisHistory,
-            List.of()   // interviews - 暂无面试功能
+            interviews.list(id).stream().map(e -> new ResumeDetailDTO.InterviewHistoryItemDTO(
+                    e.getId(), e.getSessionId(), e.getTotalQuestions(), e.getStatus(), e.getEvaluateStatus(),
+                    e.getEvaluateError(), e.getOverallScore(), e.getCreatedAt(), e.getCompletedAt())).toList()
         );
     }
 

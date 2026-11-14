@@ -13,7 +13,6 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 
@@ -31,7 +30,7 @@ class InterviewParseControllerTests {
         modelReply = "{}";
         ChatModel model = prompt -> new ChatResponse(List.of(new Generation(new AssistantMessage(modelReply))));
         InterviewParseService parser = new InterviewParseService(ChatClient.builder(model).build(),
-                JsonMapper.builder().build(), new PromptSanitizer());
+                new PromptSanitizer());
         // 不提供日程持久化服务，确保解析路径可以独立工作，不触发创建。
         mvc = MockMvcBuilders.standaloneSetup(new InterviewScheduleController(null, parser))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();

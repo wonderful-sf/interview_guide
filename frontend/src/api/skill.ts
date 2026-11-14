@@ -36,6 +36,6 @@ export const skillApi = {
   },
 
   async parseJd(jdText: string): Promise<CategoryDTO[]> {
-    return request.post<CategoryDTO[]>('/api/interview/skills/parse-jd', { jdText });
+    return request.post<CategoryDTO[]>('/api/interview/skills/parse-jd', { jdText }, { timeout: 180000 });
   },
 };

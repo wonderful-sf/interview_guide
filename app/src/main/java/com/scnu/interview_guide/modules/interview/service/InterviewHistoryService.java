@@ -1,0 +1,45 @@
+package com.scnu.interview_guide.modules.interview.service;
+
+import com.scnu.interview_guide.infrastructure.redis.InterviewSessionCache;
+import com.scnu.interview_guide.infrastructure.export.PdfExportService;
+import com.scnu.interview_guide.modules.interview.dto.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class InterviewHistoryService {
+    private final InterviewPersistenceService persistence;
+    private final InterviewSessionCache cache;
+    private final PdfExportService pdf;
+
+    /** 返回轻量面试列表，供页面轮询评估进度。 */
+    public List<SessionListItemDTO> list() { return persistence.list(null).stream().map(SessionListItemDTO::from).toList(); }
+
+    /** 返回题目、草稿、逐题评价以及最终报告。 */
+    public InterviewDetailDTO detail(String id) {
+        var e = persistence.require(id);
+        var questions = persistence.questionsWithAnswers(e);
+        var report = e.getReportJson() == null ? null : persistence.report(e);
+        var answerDetails = persistence.findAnswers(id).stream().map(a -> {
+            var q = questions.get(a.getQuestionIndex());
+            var reference = report == null ? null : report.referenceAnswers().stream()
+                    .filter(r -> r.questionIndex() == a.getQuestionIndex()).findFirst().orElse(null);
+            return new InterviewDetailDTO.AnswerDetailDTO(q.questionIndex(), q.question(), q.category(), a.getUserAnswer(),
+                    a.getScore(), a.getFeedback(), reference == null ? null : reference.referenceAnswer(),
+                    reference == null ? List.of() : reference.keyPoints(), a.getAnsweredAt());
+        }).toList();
+        return new InterviewDetailDTO(e.getId(), id, e.getTotalQuestions(), e.getStatus(), e.getEvaluateStatus(),
+                e.getEvaluateError(), e.getOverallScore(), e.getResumeId() == null ? "GENERAL" : "RESUME", null,
+                report == null ? null : report.overallFeedback(), e.getCreatedAt(), e.getCompletedAt(), questions,
+                report == null ? List.of() : report.strengths(), report == null ? List.of() : report.improvements(),
+                report == null ? List.of() : report.referenceAnswers(), answerDetails);
+    }
+
+    /** 导出已经保存的报告，不在 GET 中重新评估。 */
+    public byte[] export(String id) { return pdf.exportInterview(persistence.report(persistence.require(id))); }
+
+    /** 先删除数据库，再尽力清除缓存。 */
+    public void delete(String id) { persistence.delete(id); cache.evict(id); }
+}

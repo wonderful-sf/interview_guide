@@ -230,7 +230,8 @@ class ResumePersistenceServiceTests {
         persistenceService.claimAnalysis(resume.getId(), "attempt");
         persistenceService.failAnalysis(resume.getId(), "attempt", false);
         ResumeHistoryService history = new ResumeHistoryService(persistenceService,
-                new com.fasterxml.jackson.databind.ObjectMapper(), null);
+                new com.fasterxml.jackson.databind.ObjectMapper(), null,
+                org.mockito.Mockito.mock(com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService.class));
         var detail = history.getResumeDetail(resume.getId());
         assertThat(detail.analyzeStatus()).isEqualTo(AsyncTaskStatus.FAILED);
         assertThat(detail.analyzeError()).isEqualTo("简历分析失败，请稍后重新分析");

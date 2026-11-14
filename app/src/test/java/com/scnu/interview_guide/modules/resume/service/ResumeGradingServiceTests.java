@@ -11,6 +11,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.core.io.DefaultResourceLoader;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -46,6 +47,20 @@ class ResumeGradingServiceTests {
         assertThatThrownBy(() -> service(JSON).analyzeResume(" "))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESUME_PARSE_FAILED));
+    }
+
+    @Test
+    void entityAddsOutputSchemaWithoutDuplicatingItInSystemPrompt() {
+        AtomicReference<org.springframework.ai.chat.prompt.Prompt> captured = new AtomicReference<>();
+        ChatModel model = prompt -> {
+            captured.set(prompt);
+            return new ChatResponse(List.of(new Generation(new AssistantMessage(JSON))));
+        };
+        new ResumeGradingService(ChatClient.create(model), new DefaultResourceLoader())
+                .analyzeResume("合成简历正文");
+        String contents = captured.get().getContents();
+        assertThat(contents).contains("\"properties\"", "\"overallScore\"", "\"scoreDetail\"");
+        assertThat(captured.get().getSystemMessage().getText()).doesNotContain("\"$schema\"", "# Output Format");
     }
 
     private ResumeGradingService service(String output) {

@@ -327,15 +327,30 @@ function InterviewDetailPageWrapper() {
       navigate(backTarget);
       return;
     }
-    historyApi.getInterviewDetail(sessionId)
-      .then(detail => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setLoading(true);
+    setError('');
+    const load = async () => {
+      try {
+        const detail = await historyApi.getInterviewDetail(sessionId);
+        if (cancelled) return;
         setInterview(detail);
-        setLoading(false);
-      })
-      .catch(() => {
-        setError('加载面试详情失败');
-        setLoading(false);
-      });
+        setError('');
+        if (detail.evaluateStatus === 'PENDING' || detail.evaluateStatus === 'PROCESSING') {
+          timer = setTimeout(load, 3000);
+        }
+      } catch {
+        if (!cancelled) setError('加载面试详情失败');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [sessionId, navigate, backTarget]);
 
   if (loading) {

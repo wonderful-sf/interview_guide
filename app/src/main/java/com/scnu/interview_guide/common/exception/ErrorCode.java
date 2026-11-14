@@ -17,6 +17,13 @@ public enum ErrorCode {
     RESUME_UPLOAD_FAILED(2003, "简历上传失败"),
     RESUME_ANALYSIS_FAILED(2004, "简历分析失败"),
     RESUME_ANALYSIS_NOT_FOUND(2008, "简历分析结果不存在"),
+    INTERVIEW_SESSION_NOT_FOUND(3001, "面试会话不存在"),
+    INTERVIEW_QUESTION_NOT_FOUND(3002, "面试题目不存在"),
+    INTERVIEW_QUESTION_GENERATION_FAILED(3003, "面试出题失败"),
+    INTERVIEW_EVALUATION_FAILED(3004, "面试评估失败"),
+    INTERVIEW_NOT_COMPLETED(3005, "面试尚未完成"),
+    INTERVIEW_ALREADY_COMPLETED(3006, "面试已结束"),
+    INTERVIEW_REPORT_NOT_READY(3007, "面试报告尚未生成"),
     // ========== 文件存储错误 4xxx ==========
     STORAGE_UPLOAD_FAILED(4001, "文件上传失败"),
     STORAGE_DELETE_FAILED(4003, "文件删除失败"),

@@ -44,9 +44,13 @@ public record ResumeDetailDTO(
      */
     public record InterviewHistoryItemDTO(
         Long id,
-        String companyName,
-        String position,
-        LocalDateTime interviewTime,
-        String status
+        String sessionId,
+        Integer totalQuestions,
+        String status,
+        String evaluateStatus,
+        String evaluateError,
+        Integer overallScore,
+        LocalDateTime createdAt,
+        LocalDateTime completedAt
     ) {}
 }

@@ -11,7 +11,6 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -46,7 +45,7 @@ class InterviewParseServiceTests {
 
     @Test
     void aiParsesFencedJsonAndReceivesCurrentDate() {
-        ParseResponse result = service("说明\n```json\n" + JSON + "```\n").parse("明天请来参加面试");
+        ParseResponse result = service("```json\n" + JSON + "```\n").parse("明天请来参加面试");
         assertThat(result.getSuccess()).isTrue();
         assertThat(result.getParseMethod()).isEqualTo("ai");
         assertThat(result.getData().getCompanyName()).isEqualTo("测试公司");
@@ -56,6 +55,7 @@ class InterviewParseServiceTests {
         assertThat(result.getData().getNotes()).isEqualTo("技术面，30分钟");
         assertThat(calls).hasValue(1);
         assertThat(promptText.get()).contains(LocalDate.now().toString(), "<data-boundary-", "明天请来参加面试");
+        assertThat(promptText.get()).contains("\"properties\"", "\"companyName\"", "\"roundNumber\"");
     }
 
     @Test
@@ -78,7 +78,7 @@ class InterviewParseServiceTests {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"not-json", "null", "{}", "[]", "{\"companyName\":\"测试公司\"}",
+    @ValueSource(strings = {"not-json", "说明\n```json\n{}\n```", "null", "{}", "[]", "{\"companyName\":\"测试公司\"}",
             "{\"companyName\":\" \",\"position\":\"Java\",\"interviewTime\":\"2026-12-01T14:00\"}",
             "{\"companyName\":{},\"position\":\"Java\",\"interviewTime\":\"2026-12-01T14:00\"}",
             "{\"companyName\":\"测试\",\"position\":\"Java\",\"interviewTime\":\"2026-02-30T14:00\"}"})
@@ -93,7 +93,7 @@ class InterviewParseServiceTests {
     void unavailableModelReturnsFailure() {
         ChatModel model = prompt -> { throw new IllegalStateException("simulated upstream failure"); };
         InterviewParseService service = new InterviewParseService(ChatClient.builder(model).build(),
-                JsonMapper.builder().build(), new PromptSanitizer());
+                new PromptSanitizer());
         assertThat(service.parse("自然语言邀约").getSuccess()).isFalse();
     }
 
@@ -106,12 +106,21 @@ class InterviewParseServiceTests {
         assertThat(result.getData().getRoundNumber()).isEqualTo(1);
     }
 
+    @Test
+    void structuredDtoKeepsChineseRoundAndAlternateDateNormalization() {
+        ParseResponse result = service(JSON.replace("\"roundNumber\":2", "\"roundNumber\":\"二\"")
+                .replace("2026-12-01T14:00", "2026/12/01 14:00")).parse("自然语言邀约");
+        assertThat(result.getSuccess()).isTrue();
+        assertThat(result.getData().getRoundNumber()).isEqualTo(2);
+        assertThat(result.getData().getInterviewTime()).hasToString("2026-12-01T14:00");
+    }
+
     private InterviewParseService service(String reply) {
         ChatModel model = prompt -> {
             calls.incrementAndGet();
             promptText.set(prompt.getContents());
             return new ChatResponse(List.of(new Generation(new AssistantMessage(reply == null ? "" : reply))));
         };
-        return new InterviewParseService(ChatClient.builder(model).build(), JsonMapper.builder().build(), new PromptSanitizer());
+        return new InterviewParseService(ChatClient.builder(model).build(), new PromptSanitizer());
     }
 }

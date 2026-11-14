@@ -7,6 +7,7 @@ import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.layout.Document;
 import com.itextpdf.layout.element.Cell;
+import com.itextpdf.layout.element.Div;
 import com.itextpdf.layout.element.Paragraph;
 import com.itextpdf.layout.element.Table;
 import com.itextpdf.layout.font.FontProvider;
@@ -17,6 +18,7 @@ import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
+import com.scnu.interview_guide.modules.interview.dto.InterviewReportDTO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -31,6 +33,38 @@ public class PdfExportService {
     private static final DeviceRgb ACCENT = new DeviceRgb(41, 128, 185);
     private static final DeviceRgb SECTION = new DeviceRgb(52, 73, 94);
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    /** 从持久化报告生成文字面试 PDF，保留中文、每题评价和参考答案。 */
+    public byte[] exportInterview(InterviewReportDTO report) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (Document document = new Document(new PdfDocument(new PdfWriter(output)), PageSize.A4)) {
+            configureFonts(document); document.setMargins(40, 42, 40, 42); document.setFontSize(11);
+            document.add(new Paragraph("模拟面试报告").setFontSize(24).setBold()
+                    .setTextAlignment(TextAlignment.CENTER).setFontColor(ACCENT));
+            document.add(text("会话编号：" + report.sessionId()));
+            document.add(section("综合评分：" + report.overallScore() + " / 100"));
+            document.add(text(report.overallFeedback()));
+            document.add(section("分类评分"));
+            for (var c : report.categoryScores()) document.add(text(c.category() + "：" + c.score() + "分（" + c.questionCount() + "题）"));
+            document.add(section("优势亮点")); report.strengths().forEach(s -> document.add(text("• " + s)));
+            document.add(section("改进建议")); report.improvements().forEach(s -> document.add(text("• " + s)));
+            for (var q : report.questionDetails()) {
+                Div question = new Div().setKeepTogether(true);
+                question.add(section("第" + (q.questionIndex() + 1) + "题 · " + q.category() + " · " + q.score() + "分"));
+                question.add(text(q.question())); question.add(text("回答：" + q.userAnswer()));
+                question.add(text("评价：" + q.feedback()));
+                report.referenceAnswers().stream().filter(r -> r.questionIndex() == q.questionIndex()).findFirst().ifPresent(r -> {
+                    question.add(text("参考答案：" + r.referenceAnswer()));
+                    question.add(text("核心要点：" + String.join("；", r.keyPoints())));
+                });
+                document.add(question);
+            }
+        } catch (Exception e) {
+            log.error("面试报告导出失败", ErrorLogSanitizer.forLogging(e));
+            throw new BusinessException(ErrorCode.EXPORT_PDF_FAILED);
+        }
+        return output.toByteArray();
+    }
 
     /** 将已持久化的分析结果排版为支持中文和自动分页的 PDF。 */
     public byte[] exportResumeAnalysis(ResumeEntity resume, ResumeAnalysisResponse analysis) {

@@ -62,10 +62,7 @@ export const interviewApi = {
   async submitAnswer(req: SubmitAnswerRequest): Promise<SubmitAnswerResponse> {
     return request.post<SubmitAnswerResponse>(
       `/api/interview/sessions/${req.sessionId}/answers`,
-      { questionIndex: req.questionIndex, answer: req.answer },
-      {
-        timeout: 180000, // 3分钟超时
-      }
+      { questionIndex: req.questionIndex, answer: req.answer }
     );
   },
 
@@ -73,9 +70,7 @@ export const interviewApi = {
    * 获取面试报告
    */
   async getReport(sessionId: string): Promise<InterviewReport> {
-    return request.get<InterviewReport>(`/api/interview/sessions/${sessionId}/report`, {
-      timeout: 180000, // 3分钟超时，AI评估需要时间
-    });
+    return request.get<InterviewReport>(`/api/interview/sessions/${sessionId}/report`);
   },
 
   /**

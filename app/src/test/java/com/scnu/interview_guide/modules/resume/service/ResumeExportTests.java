@@ -25,7 +25,7 @@ import static org.mockito.Mockito.*;
 class ResumeExportTests {
     private final ResumePersistenceService persistence = mock(ResumePersistenceService.class);
     private final ResumeHistoryService history = new ResumeHistoryService(persistence,
-            new ObjectMapper(), new PdfExportService());
+            new ObjectMapper(), new PdfExportService(), null);
 
     @Test
     void exportsChineseReportWithAllScoresAndSuggestionsAcrossPages() throws Exception {

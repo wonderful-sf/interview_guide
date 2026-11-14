@@ -10,7 +10,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.PromptTemplate;
-import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 
@@ -81,17 +80,10 @@ public class ResumeGradingService {
             variables.put("resumeText", resumeText);
             String userPrompt = userPromptTemplate.render(variables);
 
-            // 创建输出转换器
-            BeanOutputConverter<ResumeAnalysisResponseDTO> outputConverter =
-                new BeanOutputConverter<>(ResumeAnalysisResponseDTO.class);
-
-            // 添加格式指令到系统提示词
-            String systemPromptWithFormat = systemPrompt + "\n\n" + outputConverter.getFormat();
-
-            // 调用 AI
+            // entity 根据 DTO 自动补充格式要求并转换模型结果。
             log.debug("调用 AI 进行简历分析");
             ResumeAnalysisResponseDTO dto = chatClient.prompt()
-                .system(systemPromptWithFormat)
+                .system(systemPrompt)
                 .user(userPrompt)
                 .call()
                 .entity(ResumeAnalysisResponseDTO.class);

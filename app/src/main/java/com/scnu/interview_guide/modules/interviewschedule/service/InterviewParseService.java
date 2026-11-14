@@ -9,8 +9,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -19,8 +17,6 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 面试邀约解析服务，提取日程信息
@@ -31,8 +27,19 @@ import java.util.regex.Pattern;
 public class InterviewParseService {
 
     private final ChatClient chatClient;
-    private final ObjectMapper objectMapper;
     private final PromptSanitizer promptSanitizer;
+
+    /** 接收模型结构化结果，时间和轮次在转换为业务请求时统一规范化。 */
+    private record InterviewParseDTO(
+            String companyName,
+            String position,
+            String interviewTime,
+            String interviewType,
+            String meetingLink,
+            String roundNumber,
+            String interviewer,
+            String notes
+    ) {}
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter
             .ofPattern("uuuu-MM-dd H:mm").withResolverStyle(ResolverStyle.STRICT);
@@ -40,7 +47,6 @@ public class InterviewParseService {
             "一", 1, "二", 2, "三", 3, "四", 4, "五", 5,
             "六", 6, "七", 7, "八", 8, "九", 9, "十", 10);
     private static final Set<String> INTERVIEW_TYPES = Set.of("ONSITE", "VIDEO", "PHONE");
-    private static final Pattern JSON_BLOCK_PATTERN = Pattern.compile("```(?:json)?\\s*([\\s\\S]*?)\\s*```", Pattern.CASE_INSENSITIVE);
 
     private static final String PARSE_PROMPT = """
         你是一个专业的面试邀约信息提取助手。请仔细分析以下文本，提取面试相关信息。
@@ -54,22 +60,18 @@ public class InterviewParseService {
         4. interviewType（面试形式）：ONSITE（现场）/ VIDEO（视频）/ PHONE（电话）
         5. meetingLink（会议链接）：提取完整的会议链接或会议号+密码
         6. roundNumber（第几轮面试）：提取数字（1-10），如"二面"提取为2
-        7. notes（其他备注）：包含面试官姓名（如果不重要可忽略）、时长（**默认30分钟**）等。
+        7. interviewer（面试官）：提取面试官姓名，未提及时返回 null。
+        8. notes（其他备注）：包含面试官姓名（如果不重要可忽略）、时长（**默认30分钟**）等。
 
         **重要提示**：
-        - 面试官是谁不重要，只需在 notes 中提及。
+        - 面试官为辅助信息，提取到 interviewer，也可在 notes 中提及。
         - 优先保证 companyName、position、interviewTime 的准确性。
         - 如果文本中没说时长，默认设置为 30 分钟。
+        - 缺失且无法判断的字段返回 null，不要虚构公司、岗位和面试时间。
 
         **待解析文本**：
         %s
-
-        **返回格式**：
-        纯 JSON 格式，不要包含```json标记，示例：
-        {"companyName":"阿里巴巴","position":"Java工程师","interviewTime":"2026-04-10T14:00:00","interviewType":"VIDEO","meetingLink":"https://meeting.feishu.cn/xxx","roundNumber":2,"interviewer":"张三","notes":"技术面"}
         """;
-
-//    TODO : 实现格式化输出
 
     /**
      * 使用 AI 提取并校验面试邀约信息，返回待确认字段，不保存日程
@@ -87,7 +89,7 @@ public class InterviewParseService {
     }
 
     /**
-     * 调用单模型客户端，将 AI 返回的 JSON 转换为待确认的日程字段
+     * 使用 entity 接收模型结果，再转换为待确认的日程字段
      */
     private CreateInterviewRequest parseWithAI(String rawText) {
         try {
@@ -95,28 +97,21 @@ public class InterviewParseService {
             String prompt = String.format(PARSE_PROMPT, LocalDate.now(),
                     PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n"
                             + promptSanitizer.wrapWithDelimiters("parse-input", safeText));
-            String content = chatClient.prompt().user(prompt).call().content();
-            if (content == null || content.isBlank()) {
+            InterviewParseDTO dto = chatClient.prompt().user(prompt).call().entity(InterviewParseDTO.class);
+            if (dto == null) {
                 log.warn("AI 解析返回内容为空");
                 return null;
             }
 
-            String json = content.trim();
-            Matcher block = JSON_BLOCK_PATTERN.matcher(json);
-            if (block.find()) json = block.group(1).trim();
-            Map<String, Object> fields = objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {});
-            if (fields == null || fields.isEmpty()) return null;
-
             CreateInterviewRequest request = new CreateInterviewRequest();
-            request.setCompanyName(textField(fields, "companyName"));
-            request.setPosition(textField(fields, "position"));
-            request.setInterviewTime(parseDateTime(textField(fields, "interviewTime")));
-            request.setInterviewType(textField(fields, "interviewType"));
-            request.setMeetingLink(textField(fields, "meetingLink"));
-            Object round = fields.get("roundNumber");
-            if (round != null) request.setRoundNumber(parseRoundNumber(round.toString()));
-            request.setInterviewer(textField(fields, "interviewer"));
-            request.setNotes(textField(fields, "notes"));
+            request.setCompanyName(trim(dto.companyName()));
+            request.setPosition(trim(dto.position()));
+            request.setInterviewTime(parseDateTime(dto.interviewTime()));
+            request.setInterviewType(trim(dto.interviewType()));
+            request.setMeetingLink(trim(dto.meetingLink()));
+            if (dto.roundNumber() != null) request.setRoundNumber(parseRoundNumber(dto.roundNumber()));
+            request.setInterviewer(trim(dto.interviewer()));
+            request.setNotes(trim(dto.notes()));
             return request;
         } catch (RuntimeException error) {
             // 上游调用和 JSON 转换失败属于解析失败，按原协议返回 success=false。
@@ -127,10 +122,10 @@ public class InterviewParseService {
     }
 
     /**
-     * 获取并清理 JSON 字符串字段，避免把对象或数组当作公司、岗位等文本
+     * 清理模型文本字段的首尾空白，保留缺失字段的 null
      */
-    private String textField(Map<String, Object> fields, String key) {
-        return fields.get(key) instanceof String value ? value.trim() : null;
+    private String trim(String value) {
+        return value == null ? null : value.trim();
     }
 
     /**
