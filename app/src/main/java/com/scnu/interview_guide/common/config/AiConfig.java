@@ -11,6 +11,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.http.okhttp.SpringAiOpenAiHttpClient;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -70,7 +71,7 @@ public class AiConfig {
      * 沿用原项目的模型和温度配置，创建聊天模型
      */
     @Bean
-    public OpenAiChatModel chatModel(OpenAIClient openAiClient) {
+    public OpenAiChatModel chatModel(@Qualifier("openAiClient") OpenAIClient openAiClient) {
         return OpenAiChatModel.builder()
                 .openAiClient(openAiClient)
                 .openAiClientAsync(openAiClient.async())
