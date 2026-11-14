@@ -36,6 +36,12 @@ function StatusBadge({ status, processLabel }: { status: BatchUploadStatus; proc
   const styles = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium';
 
   switch (status) {
+    case 'NOT_INDEXED':
+      return (
+        <span className={`${styles} bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300`}>
+          <FileText className="h-3.5 w-3.5" />已保存 · 未向量化
+        </span>
+      );
     case 'READY':
       return (
         <span className={`${styles} bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300`}>
@@ -111,7 +117,9 @@ export default function BatchUploadList({
             文件列表（{items.length}/{MAX_BATCH_FILES}）
           </h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400" aria-live="polite">
-            已完成 {completedCount} 个{failedCount > 0 ? `，失败 ${failedCount} 个` : ''}
+            {items.some(item => item.status === 'NOT_INDEXED')
+              ? `已保存 ${items.filter(item => item.status === 'NOT_INDEXED').length} 个（未向量化）`
+              : `已完成 ${completedCount} 个`}{failedCount > 0 ? `，失败 ${failedCount} 个` : ''}
           </p>
         </div>
         <button
@@ -200,6 +208,7 @@ export default function BatchUploadList({
                 </div>
               </div>
 
+              {item.notice && <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{item.notice}</p>}
               {item.error && (
                 <div className="ml-0 mt-3 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300 md:ml-[52px]">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />

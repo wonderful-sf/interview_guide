@@ -3,7 +3,7 @@ import { streamSse } from './stream';
 import type { InterviewSession } from '../types/interview';
 
 // 向量化状态
-export type VectorStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+export type VectorStatus = 'NOT_INDEXED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
 export type QuestionGenStatus = 'NONE' | 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
 
 export interface KnowledgeBaseItem {
@@ -20,6 +20,7 @@ export interface KnowledgeBaseItem {
   vectorStatus: VectorStatus;
   vectorError: string | null;
   chunkCount: number;
+  textLength?: number;
   questionGenStatus: QuestionGenStatus;
   questionGenError: string | null;
 }
@@ -47,7 +48,7 @@ export interface UploadKnowledgeBaseResponse {
     fileKey: string;
     fileUrl: string;
   };
-  /** 任务是否成功投递到异步队列；false 时文件已保存但状态为 FAILED，可重试 */
+  /** 是否投递任务；NOT_INDEXED + false 表示仅保存文档，没有创建任务。 */
   enqueueAccepted: boolean;
   message: string;
   duplicate: boolean;
@@ -208,7 +209,7 @@ export const knowledgeBaseApi = {
   /**
    * 获取所有知识库列表
    */
-  async getAllKnowledgeBases(sortBy?: SortOption, vectorStatus?: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'): Promise<KnowledgeBaseItem[]> {
+  async getAllKnowledgeBases(sortBy?: SortOption, vectorStatus?: VectorStatus): Promise<KnowledgeBaseItem[]> {
     const params = new URLSearchParams();
     if (sortBy) {
       params.append('sortBy', sortBy);

@@ -14,6 +14,9 @@ import {
   UPLOAD_RETRY_COOLDOWN_MS,
   UPLOAD_START_INTERVAL_MS,
   validateUploadFile,
+  getUploadOutcome,
+  isProcessingActive,
+  normalizeProcessingStatus,
 } from './batchUpload.ts';
 
 const delay = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -26,7 +29,17 @@ test('文件校验限制格式、空文件和 50MB 大小', () => {
   assert.equal(validateUploadFile(file('guide.MD'), KNOWLEDGE_BASE_FILE_POLICY), null);
   assert.equal(validateUploadFile(file('empty.txt', 0), KNOWLEDGE_BASE_FILE_POLICY), '文件为空');
   assert.equal(validateUploadFile(file('large.docx', 50 * 1024 * 1024 + 1), KNOWLEDGE_BASE_FILE_POLICY), '文件超过 50MB');
-  assert.equal(validateUploadFile(file('archive.zip'), KNOWLEDGE_BASE_FILE_POLICY), '仅支持 PDF、DOCX、DOC、TXT、MD');
+  assert.equal(validateUploadFile(file('archive.zip'), KNOWLEDGE_BASE_FILE_POLICY), '仅支持 PDF、DOCX、DOC、TXT、MD、RTF');
+});
+
+test('仅保存的文档不误报投递失败，也不加入状态轮询', () => {
+  const status = normalizeProcessingStatus('NOT_INDEXED');
+  const outcome = getUploadOutcome(status, false, '文件和正文已保存', '向量化');
+  assert.equal(outcome.status, 'NOT_INDEXED');
+  assert.equal(outcome.error, undefined);
+  assert.equal(outcome.notice, '文件和正文已保存');
+  assert.equal(outcome.needsStatusRefresh, false);
+  assert.equal(isProcessingActive(outcome.status), false);
 });
 
 test('连续选择共用列表去重和 10 个文件上限', () => {

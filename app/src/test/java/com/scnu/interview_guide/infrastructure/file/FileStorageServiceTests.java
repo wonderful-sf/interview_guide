@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectResponse;
@@ -31,6 +34,7 @@ class FileStorageServiceTests {
     // S3Client 是接口，使用 JDK 代理模拟上传，不依赖本机 Java Agent 自附加。
     private BiFunction<PutObjectRequest, RequestBody, PutObjectResponse> upload;
     private Function<DeleteObjectRequest, DeleteObjectResponse> delete;
+    private Function<GetObjectRequest, ResponseBytes<GetObjectResponse>> download;
     private final S3Client client = (S3Client) Proxy.newProxyInstance(S3Client.class.getClassLoader(),
             new Class<?>[]{S3Client.class}, (proxy, method, args) -> {
                 if (method.getName().equals("putObject")) {
@@ -39,10 +43,37 @@ class FileStorageServiceTests {
                 if (method.getName().equals("deleteObject")) {
                     return delete.apply((DeleteObjectRequest) args[0]);
                 }
+                if (method.getName().equals("getObject")) {
+                    return download.apply((GetObjectRequest) args[0]);
+                }
                 throw new UnsupportedOperationException(method.getName());
             });
     private final StorageConfigProperties properties = new StorageConfigProperties();
     private final FileStorageService service = new FileStorageService(client, properties);
+
+    @Test
+    void downloadUsesConfiguredBucketAndKey() {
+        properties.setBucket("test-bucket");
+        byte[] content = "文档原文件".getBytes(StandardCharsets.UTF_8);
+        download = request -> {
+            assertThat(request.bucket()).isEqualTo("test-bucket");
+            assertThat(request.key()).isEqualTo("knowledgebase/doc.txt");
+            return ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), content);
+        };
+        assertThat(service.downloadFile("knowledgebase/doc.txt")).isEqualTo(content);
+    }
+
+    @Test
+    void downloadFailureIsSanitizedAndBlankKeysDoNotRequestStorage() {
+        download = request -> { throw SdkClientException.create("sensitive-detail"); };
+        for (String key : new String[]{null, "", " ", "knowledgebase/missing.txt"}) {
+            assertThatThrownBy(() -> service.downloadFile(key)).isInstanceOfSatisfying(BusinessException.class,
+                    error -> {
+                        assertThat(error.getErrorCode()).isEqualTo(ErrorCode.STORAGE_DOWNLOAD_FAILED);
+                        assertThat(error.getMessage()).doesNotContain("sensitive-detail");
+                    });
+        }
+    }
 
     @Test
     @DisplayName("删除只针对给定桶和文件键，空键不发送请求")

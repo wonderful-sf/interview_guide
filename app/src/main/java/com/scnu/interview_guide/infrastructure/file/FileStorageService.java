@@ -14,9 +14,11 @@ import net.sourceforge.pinyin4j.format.exception.BadHanyuPinyinOutputFormatCombi
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.core.sync.ResponseTransformer;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
@@ -44,6 +46,30 @@ public class FileStorageService {
      */
     public String uploadResume(MultipartFile file) {
         return uploadFile(file, "resumes");
+    }
+
+    /** 上传知识库原文件，使用独立目录。 */
+    public String uploadKnowledgeBase(MultipartFile file) {
+        return uploadFile(file, "knowledgebase");
+    }
+
+    /** 删除知识库原文件，也用于数据库保存失败后的补偿。 */
+    public void deleteKnowledgeBase(String fileKey) {
+        deleteFile(fileKey);
+    }
+
+    /** 根据数据库中的存储键下载原文件，不依赖公开访问 URL。 */
+    public byte[] downloadFile(String fileKey) {
+        if (fileKey == null || fileKey.isBlank()) {
+            throw new BusinessException(ErrorCode.STORAGE_DOWNLOAD_FAILED, "文件存储信息不存在");
+        }
+        try {
+            var request = GetObjectRequest.builder().bucket(storageConfig.getBucket()).key(fileKey).build();
+            return s3Client.getObject(request, ResponseTransformer.toBytes()).asByteArray();
+        } catch (S3Exception | SdkClientException e) {
+            log.error("下载对象存储文件失败", ErrorLogSanitizer.forLogging(e));
+            throw new BusinessException(ErrorCode.STORAGE_DOWNLOAD_FAILED, "文件下载失败");
+        }
     }
 
     /**

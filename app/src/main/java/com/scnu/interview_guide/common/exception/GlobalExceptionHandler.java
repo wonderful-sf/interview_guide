@@ -11,6 +11,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -25,6 +27,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public Result<Void> handleBusinessException(BusinessException e) {
         return Result.error(e.getErrorCode().getCode(), e.getMessage());
+    }
+
+    /** multipart 超出全局上限时返回明确的参数错误。 */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public Result<Void> handleUploadSize(MaxUploadSizeExceededException e) {
+        return Result.error(ErrorCode.BAD_REQUEST.getCode(), "上传文件超过大小限制，单个文档最多50MB");
+    }
+
+    /** 上传请求缺少 file 等必需字段时返回参数错误。 */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public Result<Void> handleMissingPart(MissingServletRequestPartException e) {
+        return Result.error(ErrorCode.BAD_REQUEST.getCode(), "上传请求缺少字段：" + e.getRequestPartName());
     }
     /**
      * 处理参数验证异常

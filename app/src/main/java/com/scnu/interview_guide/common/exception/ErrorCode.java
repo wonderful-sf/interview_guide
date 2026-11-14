@@ -26,9 +26,13 @@ public enum ErrorCode {
     INTERVIEW_REPORT_NOT_READY(3007, "面试报告尚未生成"),
     // ========== 文件存储错误 4xxx ==========
     STORAGE_UPLOAD_FAILED(4001, "文件上传失败"),
+    STORAGE_DOWNLOAD_FAILED(4002, "文件下载失败"),
     STORAGE_DELETE_FAILED(4003, "文件删除失败"),
     // ========== 报告导出错误 5xxx ==========
     EXPORT_PDF_FAILED(5001, "PDF导出失败"),
+    // ========== 知识库错误 6xxx ==========
+    KNOWLEDGE_BASE_NOT_FOUND(6001, "知识库不存在"),
+    KNOWLEDGE_BASE_PARSE_FAILED(6002, "知识库解析失败"),
     // ========== 面试日程错误 9xxx ==========
     INTERVIEW_SCHEDULE_NOT_FOUND(9001, "面试日程不存在");
 

@@ -7,10 +7,10 @@ export const UPLOAD_RETRY_COOLDOWN_MS = 2000;
 export const STATUS_POLL_INTERVAL_MS = 5000;
 
 export const KNOWLEDGE_BASE_FILE_POLICY: FileUploadPolicy = {
-  extensions: ['pdf', 'doc', 'docx', 'txt', 'md'],
+  extensions: ['pdf', 'doc', 'docx', 'txt', 'md', 'rtf'],
   maxFileSize: 50 * 1024 * 1024,
   maxSizeLabel: '50MB',
-  formatLabel: 'PDF、DOCX、DOC、TXT、MD',
+  formatLabel: 'PDF、DOCX、DOC、TXT、MD、RTF',
 };
 export const RESUME_FILE_POLICY: FileUploadPolicy = {
   extensions: ['pdf', 'doc', 'docx', 'txt'],
@@ -82,7 +82,7 @@ export function selectUploadFiles(
 }
 
 export function normalizeProcessingStatus(status?: string, fallback: ProcessingStatus = 'PENDING'): ProcessingStatus {
-  return status === 'PENDING' || status === 'PROCESSING' || status === 'COMPLETED' || status === 'FAILED'
+  return status === 'NOT_INDEXED' || status === 'PENDING' || status === 'PROCESSING' || status === 'COMPLETED' || status === 'FAILED'
     ? status : fallback;
 }
 
@@ -95,7 +95,10 @@ export function getUploadOutcome(
   enqueueAccepted: boolean | undefined,
   message: string | undefined,
   processLabel: string,
-): Pick<BatchUploadItem, 'status' | 'error' | 'needsStatusRefresh'> {
+): Pick<BatchUploadItem, 'status' | 'error' | 'notice' | 'needsStatusRefresh'> {
+  if (processStatus === 'NOT_INDEXED') {
+    return { status: 'NOT_INDEXED', notice: message || '文件已保存，尚未向量化', needsStatusRefresh: false };
+  }
   const enqueueFailed = enqueueAccepted === false;
   const status = enqueueFailed ? 'FAILED' : processStatus;
   return {
