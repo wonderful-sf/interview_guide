@@ -269,7 +269,7 @@ class ResumePersistenceServiceTests {
     @Configuration(proxyBeanMethods = false)
     @EnableAutoConfiguration
     @MapperScan(basePackageClasses = ResumeMapper.class)
-    @Import({FileHashService.class, ResumePersistenceService.class, com.scnu.interview_guide.config.JacksonConfig.class})
+    @Import({FileHashService.class, ResumePersistenceService.class, com.scnu.interview_guide.common.config.JacksonConfig.class})
     static class TestConfig {
     }
 }

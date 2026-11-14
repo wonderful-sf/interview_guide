@@ -1,4 +1,4 @@
-package com.scnu.interview_guide.config;
+package com.scnu.interview_guide.common.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;

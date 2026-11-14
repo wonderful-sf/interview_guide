@@ -1,13 +1,13 @@
 package com.scnu.interview_guide.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.scnu.interview_guide.common.config.JacksonConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.time.Duration;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -21,12 +21,12 @@ class RedisIntegrationTest {
 
     @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
     @org.springframework.boot.autoconfigure.EnableAutoConfiguration
-    @org.springframework.context.annotation.Import(RedisConfig.class)
+    @org.springframework.context.annotation.Import(JacksonConfig.class)
     static class TestConfig {
     }
 
     @Autowired
-    private RedisTemplate<String, Object> redisTemplate;
+    private ObjectMapper objectMapper;
 
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
@@ -34,11 +34,9 @@ class RedisIntegrationTest {
     @Test
     void testRedisConnection() {
         // 测试 Ping
-        String result = stringRedisTemplate.getConnectionFactory()
-                .getConnection()
-                .commands()
-                .ping();
-        assertEquals("PONG", result);
+        try (var connection = stringRedisTemplate.getConnectionFactory().getConnection()) {
+            assertEquals("PONG", connection.commands().ping());
+        }
     }
 
     @Test
@@ -81,19 +79,21 @@ class RedisIntegrationTest {
     }
 
     @Test
-    void testObjectSerialization() {
+    void testObjectSerialization() throws Exception {
         String key = "test:object";
         TestObject obj = new TestObject("Alice", 25);
 
-        // 存储对象
-        redisTemplate.opsForValue().set(key, obj);
-
-        // 读取对象
-        Object retrieved = redisTemplate.opsForValue().get(key);
-        assertNotNull(retrieved);
-
-        // 清理
-        redisTemplate.delete(key);
+        // 与业务缓存一致：显式转换 JSON，通过 StringRedisTemplate 存取。
+        try {
+            stringRedisTemplate.opsForValue().set(key, objectMapper.writeValueAsString(obj));
+            String json = stringRedisTemplate.opsForValue().get(key);
+            assertNotNull(json);
+            TestObject retrieved = objectMapper.readValue(json, TestObject.class);
+            assertEquals(obj.getName(), retrieved.getName());
+            assertEquals(obj.getAge(), retrieved.getAge());
+        } finally {
+            stringRedisTemplate.delete(key);
+        }
     }
 
     @Test

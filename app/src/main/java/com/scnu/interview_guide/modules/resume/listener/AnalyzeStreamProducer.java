@@ -13,7 +13,7 @@ import java.util.Map;
 public class AnalyzeStreamProducer extends AbstractStreamProducer<AnalyzeStreamProducer.AnalyzeTaskPayload> {
     private final ResumePersistenceService persistenceService;
 
-    record AnalyzeTaskPayload(Long resumeId, int retryCount) {
+    public record AnalyzeTaskPayload(Long resumeId, int retryCount) {
     }
 
     public AnalyzeStreamProducer(RedisService redisService, ResumePersistenceService persistenceService) {

@@ -10,7 +10,7 @@ import java.util.Map;
 @Component
 public class EvaluateStreamProducer extends AbstractStreamProducer<EvaluateStreamProducer.Task> {
     private final InterviewPersistenceService persistence;
-    record Task(String sessionId, int retryCount) {}
+    public record Task(String sessionId, int retryCount) {}
     public EvaluateStreamProducer(RedisService redis, InterviewPersistenceService persistence) {
         super(redis); this.persistence = persistence;
     }
