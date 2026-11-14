@@ -12,11 +12,16 @@ public enum ErrorCode {
     METHOD_NOT_ALLOWED(405, "请求方法不支持"),
     INTERNAL_ERROR(500, "服务内部错误"),
     // ========== 简历错误 2xxx ==========
+    RESUME_NOT_FOUND(2001, "简历不存在"),
     RESUME_PARSE_FAILED(2002, "简历解析失败"),
     RESUME_UPLOAD_FAILED(2003, "简历上传失败"),
+    RESUME_ANALYSIS_FAILED(2004, "简历分析失败"),
+    RESUME_ANALYSIS_NOT_FOUND(2008, "简历分析结果不存在"),
     // ========== 文件存储错误 4xxx ==========
     STORAGE_UPLOAD_FAILED(4001, "文件上传失败"),
     STORAGE_DELETE_FAILED(4003, "文件删除失败"),
+    // ========== 报告导出错误 5xxx ==========
+    EXPORT_PDF_FAILED(5001, "PDF导出失败"),
     // ========== 面试日程错误 9xxx ==========
     INTERVIEW_SCHEDULE_NOT_FOUND(9001, "面试日程不存在");
 

@@ -2,12 +2,17 @@ package com.scnu.interview_guide.modules.resume.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
+import com.scnu.interview_guide.common.model.AsyncTaskStatus;
 import com.scnu.interview_guide.infrastructure.file.FileHashService;
+import com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
+import com.scnu.interview_guide.modules.resume.mapper.ResumeAnalysisMapper;
 import com.scnu.interview_guide.modules.resume.mapper.ResumeMapper;
+import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -16,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -27,7 +33,9 @@ import java.util.Optional;
 public class ResumePersistenceService {
 
     private final ResumeMapper resumeMapper;
+    private final ResumeAnalysisMapper analysisMapper;
     private final FileHashService fileHashService;
+    private final ObjectMapper objectMapper;
 
     /**
      * 保存简历文件元数据与已提取的正文，初始化首次访问记录
@@ -55,6 +63,11 @@ public class ResumePersistenceService {
         resume.setLastAccessedAt(now);
         resume.setAccessCount(1);
 
+        // 初始化分析状态为 PENDING
+        resume.setAnalyzeStatusEnum(AsyncTaskStatus.PENDING);
+        resume.setAnalyzeUpdatedAt(now);
+        resume.setAnalyzeRecoveryCount(0);
+
         try {
             if (resumeMapper.insert(resume) != 1) {
                 throw new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "保存简历失败");
@@ -67,7 +80,7 @@ public class ResumePersistenceService {
     }
 
     /**
-     * 根据文件内容哈希查找已有简历，命中后增加访问次数并更新访问时间
+     * 根据文件内容哈希查找已有简历,命中后增加访问次数并更新访问时间
      *
      * @param file 上传的文件
      * @return 已有简历及更新后的访问记录，未找到时返回空
@@ -90,5 +103,229 @@ public class ResumePersistenceService {
         }
 
         return Optional.of(resumeMapper.selectById(existing.getId()));
+    }
+
+    /**
+     * 根据 ID 获取简历
+     */
+    public Optional<ResumeEntity> findById(Long id) {
+        return Optional.ofNullable(resumeMapper.selectById(id));
+    }
+
+    /**
+     * 获取所有简历列表
+     */
+    public List<ResumeEntity> findAllResumes() {
+        return resumeMapper.selectList(null);
+    }
+
+    /**
+     * 删除简历及其所有关联数据
+     */
+    @Transactional
+    public void deleteResume(Long id) {
+        Optional<ResumeEntity> resumeOpt = findById(id);
+        if (resumeOpt.isEmpty()) {
+            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND, "简历不存在");
+        }
+
+        // 删除简历记录
+        if (resumeMapper.deleteById(id) != 1) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "删除简历失败");
+        }
+
+        log.info("简历已删除: id={}, filename={}", id, resumeOpt.get().getOriginalFilename());
+    }
+
+    /**
+     * 更新简历分析状态
+     *
+     * @param resumeId 简历ID
+     * @param status 新状态
+     * @param error 错误信息（失败时）
+     */
+    @Transactional
+    public void updateAnalyzeStatus(Long resumeId, AsyncTaskStatus status, String error) {
+        LambdaUpdateWrapper<ResumeEntity> update = new LambdaUpdateWrapper<>();
+        update.eq(ResumeEntity::getId, resumeId)
+                .set(ResumeEntity::getAnalyzeStatus, status.name())
+                .set(ResumeEntity::getAnalyzeError, error)
+                .set(ResumeEntity::getAnalyzeUpdatedAt, LocalDateTime.now());
+
+        if (resumeMapper.update(null, update) != 1) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "更新分析状态失败");
+        }
+
+        log.info("简历分析状态已更新: resumeId={}, status={}", resumeId, status);
+    }
+
+    /**
+     * 保存简历分析结果
+     */
+    @Transactional
+    public ResumeAnalysisEntity saveAnalysis(ResumeEntity resume, ResumeAnalysisResponse analysis) {
+        return saveAnalysisInternal(resume, analysis);
+    }
+
+    /** 复用结果写入逻辑，由外部入口的方法决定事务边界。 */
+    private ResumeAnalysisEntity saveAnalysisInternal(ResumeEntity resume, ResumeAnalysisResponse analysis) {
+        try {
+            ResumeAnalysisEntity entity = new ResumeAnalysisEntity();
+            entity.setResumeId(resume.getId());
+            entity.setOverallScore(analysis.overallScore());
+            entity.setContentScore(analysis.scoreDetail().contentScore());
+            entity.setStructureScore(analysis.scoreDetail().structureScore());
+            entity.setSkillMatchScore(analysis.scoreDetail().skillMatchScore());
+            entity.setExpressionScore(analysis.scoreDetail().expressionScore());
+            entity.setProjectScore(analysis.scoreDetail().projectScore());
+            entity.setSummary(analysis.summary());
+
+            // 序列化 JSON 字段
+            entity.setStrengthsJson(objectMapper.writeValueAsString(analysis.strengths()));
+            entity.setSuggestionsJson(objectMapper.writeValueAsString(analysis.suggestions()));
+            entity.setAnalyzedAt(LocalDateTime.now());
+
+            if (analysisMapper.insert(entity) != 1) {
+                throw new BusinessException(ErrorCode.INTERNAL_ERROR, "保存分析结果失败");
+            }
+
+            log.info("简历分析结果已保存: analysisId={}, resumeId={}, score={}",
+                    entity.getId(), resume.getId(), analysis.overallScore());
+
+            return entity;
+        } catch (Exception e) {
+            log.error("保存简历分析结果失败: {}", ErrorLogSanitizer.summarize(e), ErrorLogSanitizer.forLogging(e));
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "保存分析结果失败");
+        }
+    }
+
+    /**
+     * 获取简历的最新分析结果
+     */
+    public Optional<ResumeAnalysisEntity> getLatestAnalysis(Long resumeId) {
+        LambdaQueryWrapper<ResumeAnalysisEntity> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ResumeAnalysisEntity::getResumeId, resumeId)
+               .orderByDesc(ResumeAnalysisEntity::getAnalyzedAt)
+               .last("LIMIT 1");
+        return Optional.ofNullable(analysisMapper.selectOne(wrapper));
+    }
+
+    /**
+     * 获取简历的所有分析记录，按时间倒序
+     */
+    public List<ResumeAnalysisEntity> findAnalysesByResumeId(Long resumeId) {
+        LambdaQueryWrapper<ResumeAnalysisEntity> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ResumeAnalysisEntity::getResumeId, resumeId)
+               .orderByDesc(ResumeAnalysisEntity::getAnalyzedAt);
+        return analysisMapper.selectList(wrapper);
+    }
+
+    /** 原子领取待处理任务，重复消息和多实例只有一个能够取得执行权。 */
+    @Transactional
+    public boolean claimAnalysis(Long id, String attemptId) {
+        return resumeMapper.update(null, new LambdaUpdateWrapper<ResumeEntity>()
+                .eq(ResumeEntity::getId, id)
+                .eq(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.PENDING.name())
+                .set(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.PROCESSING.name())
+                .set(ResumeEntity::getAnalyzeAttemptId, attemptId)
+                .set(ResumeEntity::getAnalyzeError, null)
+                .set(ResumeEntity::getAnalyzeUpdatedAt, LocalDateTime.now())) == 1;
+    }
+
+    /** 仅为当前仍在运行的执行者续期，旧执行者和终态任务不能刷新时间。 */
+    @Transactional
+    public boolean renewAnalysis(Long id, String attemptId) {
+        return resumeMapper.update(null, ownedTask(id, attemptId)
+                .set(ResumeEntity::getAnalyzeUpdatedAt, LocalDateTime.now())) == 1;
+    }
+
+    /** 只有当前执行者能写入结果；结果与完成状态在同一事务提交。 */
+    @Transactional
+    public boolean completeAnalysis(Long id, String attemptId, ResumeAnalysisResponse analysis) {
+        if (resumeMapper.update(null, ownedTask(id, attemptId)
+                .set(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.COMPLETED.name())
+                .set(ResumeEntity::getAnalyzeError, null)
+                .set(ResumeEntity::getAnalyzeAttemptId, null)
+                .set(ResumeEntity::getAnalyzeUpdatedAt, LocalDateTime.now())) != 1) {
+            return false;
+        }
+        ResumeEntity resume = new ResumeEntity();
+        resume.setId(id);
+        saveAnalysisInternal(resume, analysis);
+        return true;
+    }
+
+    /** 当前执行者失败后重置为待重试或最终失败，旧任务不得覆盖新结果。 */
+    @Transactional
+    public boolean failAnalysis(Long id, String attemptId, boolean retry) {
+        return resumeMapper.update(null, ownedTask(id, attemptId)
+                .set(ResumeEntity::getAnalyzeStatus,
+                        retry ? AsyncTaskStatus.PENDING.name() : AsyncTaskStatus.FAILED.name())
+                .set(ResumeEntity::getAnalyzeError, retry ? null : "简历分析失败，请稍后重新分析")
+                .set(ResumeEntity::getAnalyzeAttemptId, null)
+                .set(ResumeEntity::getAnalyzeUpdatedAt, LocalDateTime.now())) == 1;
+    }
+
+    /** 投递失败仅更新尚未被消费者领取的任务。 */
+    @Transactional
+    public void markEnqueueFailed(Long id) {
+        resumeMapper.update(null, new LambdaUpdateWrapper<ResumeEntity>()
+                .eq(ResumeEntity::getId, id)
+                .eq(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.PENDING.name())
+                .set(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.FAILED.name())
+                .set(ResumeEntity::getAnalyzeError, "分析任务投递失败，请稍后重新分析")
+                .set(ResumeEntity::getAnalyzeUpdatedAt, LocalDateTime.now()));
+    }
+
+    /** 手动重试清零恢复次数；已排队或正在分析时保持当前任务。 */
+    @Transactional
+    public boolean prepareReanalysis(Long id) {
+        if (findById(id).isEmpty()) {
+            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND, "简历不存在");
+        }
+        return resumeMapper.update(null, new LambdaUpdateWrapper<ResumeEntity>()
+                .eq(ResumeEntity::getId, id)
+                .in(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.COMPLETED.name(), AsyncTaskStatus.FAILED.name())
+                .set(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.PENDING.name())
+                .set(ResumeEntity::getAnalyzeError, null)
+                .set(ResumeEntity::getAnalyzeAttemptId, null)
+                .set(ResumeEntity::getAnalyzeRecoveryCount, 0)
+                .set(ResumeEntity::getAnalyzeUpdatedAt, LocalDateTime.now())) == 1;
+    }
+
+    /** 有界恢复过期任务，条件更新时间防止多实例重复补投，并使旧执行权失效。 */
+    @Transactional
+    public List<Long> recoverStaleAnalyses(LocalDateTime pendingBefore, LocalDateTime processingBefore, int maxRecoveries) {
+        List<ResumeEntity> stale = resumeMapper.selectList(new LambdaQueryWrapper<ResumeEntity>()
+                .and(w -> w.eq(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.PENDING.name())
+                        .lt(ResumeEntity::getAnalyzeUpdatedAt, pendingBefore))
+                .or(w -> w.eq(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.PROCESSING.name())
+                        .lt(ResumeEntity::getAnalyzeUpdatedAt, processingBefore))
+                .orderByAsc(ResumeEntity::getAnalyzeUpdatedAt).last("LIMIT 10"));
+        List<Long> ready = new java.util.ArrayList<>();
+        for (ResumeEntity resume : stale) {
+            int count = resume.getAnalyzeRecoveryCount() == null ? 0 : resume.getAnalyzeRecoveryCount();
+            boolean exhausted = count >= maxRecoveries;
+            int changed = resumeMapper.update(null, new LambdaUpdateWrapper<ResumeEntity>()
+                    .eq(ResumeEntity::getId, resume.getId())
+                    .eq(ResumeEntity::getAnalyzeStatus, resume.getAnalyzeStatus())
+                    .eq(ResumeEntity::getAnalyzeUpdatedAt, resume.getAnalyzeUpdatedAt())
+                    .set(ResumeEntity::getAnalyzeStatus,
+                            exhausted ? AsyncTaskStatus.FAILED.name() : AsyncTaskStatus.PENDING.name())
+                    .set(ResumeEntity::getAnalyzeAttemptId, null)
+                    .set(ResumeEntity::getAnalyzeError, exhausted ? "自动恢复次数达到上限，请重新分析" : null)
+                    .set(ResumeEntity::getAnalyzeRecoveryCount, exhausted ? count : count + 1)
+                    .set(ResumeEntity::getAnalyzeUpdatedAt, LocalDateTime.now()));
+            if (changed == 1 && !exhausted) ready.add(resume.getId());
+        }
+        return ready;
+    }
+
+    /** 限定当前处理任务的执行权，供完成与失败条件更新复用。 */
+    private LambdaUpdateWrapper<ResumeEntity> ownedTask(Long id, String attemptId) {
+        return new LambdaUpdateWrapper<ResumeEntity>()
+                .eq(ResumeEntity::getId, id)
+                .eq(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.PROCESSING.name())
+                .eq(ResumeEntity::getAnalyzeAttemptId, attemptId);
     }
 }

@@ -38,14 +38,12 @@ export interface CreateInterviewRequest {
 
 export interface ParseRequest {
   rawText: string;
-  source?: 'feishu' | 'tencent' | 'zoom' | 'other';
 }
 
 export interface ParseResponse {
   success: boolean;
   data: CreateInterviewRequest | null;
-  confidence: number;
-  parseMethod: 'rule' | 'ai';
+  parseMethod: 'ai' | 'none';
   log: string;
 }
 

@@ -36,6 +36,8 @@ export default defineConfig(({ mode }) => {
         },
         '/api': {
           target: apiProxyTarget,
+          timeout: 180000,
+          proxyTimeout: 180000,
           // 保留浏览器的 Host，与 Origin 一致，避免同源上传被后端误判为跨域。
           changeOrigin: false,
           configure(proxy) {

@@ -22,6 +22,18 @@ public final class ErrorLogSanitizer {
         return e.getClass().getSimpleName();
     }
 
+    /** 保留最多八层异常类型用于区分超时和断连，不包含任何异常消息或业务正文。 */
+    public static String causeTypes(Throwable error) {
+        StringBuilder types = new StringBuilder();
+        java.util.Set<Throwable> visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable current = error; current != null && visited.size() < 8 && visited.add(current);
+                current = current.getCause()) {
+            if (!types.isEmpty()) types.append(" -> ");
+            types.append(current.getClass().getSimpleName());
+        }
+        return types.isEmpty() ? "unknown" : types.toString();
+    }
+
     /**
      * 将外部服务返回的自由文本归一为固定标记，避免响应正文或用户输入被回显。
      */

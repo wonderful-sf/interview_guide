@@ -30,7 +30,12 @@ public class AiConfigProperties {
 
     private Duration connectTimeout = Duration.ofSeconds(10);
 
-    private Duration readTimeout = Duration.ofSeconds(60);
+    private Duration readTimeout = Duration.ofSeconds(180);
 
-    private int maxRetries = 1;
+    private Duration writeTimeout = Duration.ofSeconds(30);
+
+    private Duration requestTimeout = Duration.ofSeconds(180);
+
+    // 简历消费者负责有界重试，避免 SDK 内部重试叠加单次等待时间。
+    private int maxRetries = 0;
 }

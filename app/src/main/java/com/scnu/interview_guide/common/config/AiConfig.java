@@ -6,6 +6,7 @@ import com.openai.core.ClientOptions;
 import com.openai.core.Timeout;
 import com.openai.credential.BearerTokenCredential;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -18,6 +19,7 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 @RequiredArgsConstructor
+@Slf4j
 public class AiConfig {
 
     private final AiConfigProperties aiConfig;
@@ -30,14 +32,36 @@ public class AiConfig {
         Timeout timeout = Timeout.builder()
                 .connect(aiConfig.getConnectTimeout())
                 .read(aiConfig.getReadTimeout())
+                .write(aiConfig.getWriteTimeout())
+                .request(aiConfig.getRequestTimeout())
                 .build();
+        SpringAiOpenAiHttpClient httpClient = SpringAiOpenAiHttpClient.builder()
+                .timeout(timeout)
+                .interceptor(chain -> {
+                    long started = System.nanoTime();
+                    try {
+                        return chain.proceed(chain.request());
+                    } catch (java.io.IOException error) {
+                        // 只记录耗时、实际超时值和异常类型，不输出 URL、请求体或异常消息。
+                        log.warn("AI 网络调用失败: elapsedMs={}, connectMs={}, readMs={}, writeMs={}, callMs={}, causes={}",
+                                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
+                                chain.connectTimeoutMillis(), chain.readTimeoutMillis(), chain.writeTimeoutMillis(),
+                                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(chain.call().timeout().timeoutNanos()),
+                                com.scnu.interview_guide.common.log.ErrorLogSanitizer.causeTypes(error));
+                        throw error;
+                    }
+                }).build();
+        var actualClient = httpClient.getOkHttpClient();
+        log.info("AI 客户端超时已配置: connectMs={}, readMs={}, writeMs={}, callMs={}, maxRetries={}",
+                actualClient.connectTimeoutMillis(), actualClient.readTimeoutMillis(), actualClient.writeTimeoutMillis(),
+                actualClient.callTimeoutMillis(), aiConfig.getMaxRetries());
         ClientOptions options = ClientOptions.Companion.builder()
                 .baseUrl(aiConfig.getBaseUrl())
                 .apiKey(aiConfig.getApiKey())
                 .credential(BearerTokenCredential.create(aiConfig.getApiKey()))
                 .timeout(timeout)
                 .maxRetries(aiConfig.getMaxRetries())
-                .httpClient(SpringAiOpenAiHttpClient.builder().timeout(timeout).build())
+                .httpClient(httpClient)
                 .build();
         return new OpenAIClientImpl(options);
     }
@@ -52,6 +76,8 @@ public class AiConfig {
                 .openAiClientAsync(openAiClient.async())
                 .options(OpenAiChatOptions.builder()
                         .model(aiConfig.getModel())
+                        .timeout(aiConfig.getRequestTimeout())
+                        .maxRetries(aiConfig.getMaxRetries())
                         .temperature(0.2)
                         .build())
                 .build();

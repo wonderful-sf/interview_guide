@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 
@@ -34,6 +35,10 @@ public class S3Config {
                 .region(Region.of(storageConfig.getRegion()))
                 .credentialsProvider(StaticCredentialsProvider.create(credentials))
                 .overrideConfiguration(clientOverrideConfiguration())
+                .httpClientBuilder(ApacheHttpClient.builder()
+                        .connectionTimeout(storageConfig.getApiCallAttemptTimeout())
+                        .connectionAcquisitionTimeout(storageConfig.getApiCallAttemptTimeout())
+                        .socketTimeout(storageConfig.getApiCallAttemptTimeout()))
                 // 使用 endpoint/bucket 路径，避免 bucket.localhost 的 DNS 解析问题。
                 .forcePathStyle(true)
                 .build();

@@ -3,8 +3,11 @@ package com.scnu.interview_guide.modules.interviewschedule;
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.modules.interviewschedule.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interviewschedule.dto.InterviewScheduleDTO;
+import com.scnu.interview_guide.modules.interviewschedule.dto.ParseRequest;
+import com.scnu.interview_guide.modules.interviewschedule.dto.ParseResponse;
 import com.scnu.interview_guide.modules.interviewschedule.enums.InterviewStatus;
 import com.scnu.interview_guide.modules.interviewschedule.service.InterviewScheduleService;
+import com.scnu.interview_guide.modules.interviewschedule.service.InterviewParseService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +23,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class InterviewScheduleController {
     private final InterviewScheduleService scheduleService;
+    private final InterviewParseService parseService;
+
+    /**
+     * 解析面试邀约文本，返回待用户确认的信息，不创建日程
+     */
+    @PostMapping("/parse")
+    public Result<ParseResponse> parse(@Valid @RequestBody ParseRequest request) {
+        return Result.success(parseService.parse(request.getRawText()));
+    }
 
     /**
      * 创建面试记录

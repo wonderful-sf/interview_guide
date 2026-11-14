@@ -3,6 +3,7 @@ package com.scnu.interview_guide.modules.resume.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.scnu.interview_guide.common.model.AsyncTaskStatus;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -37,4 +38,44 @@ public class ResumeEntity {
     private LocalDateTime lastAccessedAt;
 
     private Integer accessCount;
+
+    /**
+     * AI 分析状态
+     */
+    private String analyzeStatus;
+
+    /**
+     * 分析错误信息（失败时）
+     */
+    private String analyzeError;
+
+    private String analyzeAttemptId;
+
+    private LocalDateTime analyzeUpdatedAt;
+
+    private Integer analyzeRecoveryCount;
+
+    /**
+     * 获取分析状态枚举
+     */
+    public AsyncTaskStatus getAnalyzeStatusEnum() {
+        if (analyzeStatus == null) {
+            return AsyncTaskStatus.PENDING;
+        }
+        if ("SUCCESS".equals(analyzeStatus)) {
+            return AsyncTaskStatus.COMPLETED;
+        }
+        try {
+            return AsyncTaskStatus.valueOf(analyzeStatus);
+        } catch (IllegalArgumentException e) {
+            return AsyncTaskStatus.PENDING;
+        }
+    }
+
+    /**
+     * 设置分析状态
+     */
+    public void setAnalyzeStatusEnum(AsyncTaskStatus status) {
+        this.analyzeStatus = status != null ? status.name() : null;
+    }
 }

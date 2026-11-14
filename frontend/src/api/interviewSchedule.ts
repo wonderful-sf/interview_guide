@@ -11,9 +11,11 @@ import type {
 } from '../types/interviewSchedule';
 
 export const interviewScheduleApi = {
-  parse: async (rawText: string, source?: 'feishu' | 'tencent' | 'zoom' | 'other'): Promise<ParseResponse> => {
-    const payload: ParseRequest = { rawText, source };
-    return await request.post<ParseResponse>('/api/interview-schedule/parse', payload);
+  parse: async (rawText: string): Promise<ParseResponse> => {
+    const payload: ParseRequest = { rawText };
+    return await request.post<ParseResponse>('/api/interview-schedule/parse', payload, {
+      timeout: 180000, // 同步等待 AI 提取结果
+    });
   },
 
   create: async (data: CreateInterviewRequest): Promise<InterviewSchedule> => {

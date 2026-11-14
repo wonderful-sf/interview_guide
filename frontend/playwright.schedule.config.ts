@@ -5,7 +5,7 @@ const externalURL = process.env.SCHEDULE_TEST_BASE_URL;
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'schedule-filters.spec.ts',
+  testMatch: /schedule-(filters|parse)\.spec\.ts/,
   timeout: 45_000,
   workers: 1,
   reporter: 'list',

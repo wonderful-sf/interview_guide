@@ -194,7 +194,7 @@ export const request = {
    */
   upload<T>(url: string, formData: FormData, config?: AxiosRequestConfig): Promise<T> {
     return instance.post(url, formData, {
-      timeout: 300000, // 5分钟，与Nginx proxy_read_timeout对齐
+      timeout: 180000, // 文件传输与解析允许最多等待 3 分钟
       headers: { 'Content-Type': 'multipart/form-data' },
       ...config,
     }).then(res => res.data);
