@@ -4,6 +4,7 @@ import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.interviewschedule.dto.CreateInterviewRequest;
+import com.scnu.interview_guide.modules.interviewschedule.dto.InterviewParseDTO;
 import com.scnu.interview_guide.modules.interviewschedule.dto.ParseResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,18 +29,6 @@ public class InterviewParseService {
 
     private final ChatClient chatClient;
     private final PromptSanitizer promptSanitizer;
-
-    /** 接收模型结构化结果，时间和轮次在转换为业务请求时统一规范化。 */
-    private record InterviewParseDTO(
-            String companyName,
-            String position,
-            String interviewTime,
-            String interviewType,
-            String meetingLink,
-            String roundNumber,
-            String interviewer,
-            String notes
-    ) {}
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter
             .ofPattern("uuuu-MM-dd H:mm").withResolverStyle(ResolverStyle.STRICT);
@@ -97,7 +86,11 @@ public class InterviewParseService {
             String prompt = String.format(PARSE_PROMPT, LocalDate.now(),
                     PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n"
                             + promptSanitizer.wrapWithDelimiters("parse-input", safeText));
-            InterviewParseDTO dto = chatClient.prompt().user(prompt).call().entity(InterviewParseDTO.class);
+            InterviewParseDTO dto = chatClient.prompt()
+                    .system(PromptSecurityConstants.ANTI_INJECTION_INSTRUCTION)
+                    .user(prompt)
+                    .call()
+                    .entity(InterviewParseDTO.class);
             if (dto == null) {
                 log.warn("AI 解析返回内容为空");
                 return null;

@@ -17,6 +17,7 @@ public enum ErrorCode {
     RESUME_UPLOAD_FAILED(2003, "简历上传失败"),
     RESUME_ANALYSIS_FAILED(2004, "简历分析失败"),
     RESUME_ANALYSIS_NOT_FOUND(2008, "简历分析结果不存在"),
+    // ========== 面试模块错误 3xxx ==========
     INTERVIEW_SESSION_NOT_FOUND(3001, "面试会话不存在"),
     INTERVIEW_QUESTION_NOT_FOUND(3002, "面试题目不存在"),
     INTERVIEW_QUESTION_GENERATION_FAILED(3003, "面试出题失败"),
