@@ -156,7 +156,7 @@ export default function UnifiedInterviewModal({
                           value: 'voice' as InterviewMode,
                           label: '语音面试',
                           icon: Mic,
-                          desc: '实时语音对话，偏临场模拟',
+                          desc: '本版本暂未开放',
                           recommended: false,
                         },
                       ]).map(opt => {
@@ -165,8 +165,9 @@ export default function UnifiedInterviewModal({
                         return (
                           <button
                             key={opt.value}
+                            disabled={opt.value === 'voice'}
                             onClick={() => config.setMode(opt.value)}
-                            className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all duration-200 text-left
+                            className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all duration-200 text-left disabled:opacity-50 disabled:cursor-not-allowed
                               ${selected
                                 ? 'border-primary-500 bg-primary-50/80 dark:bg-primary-900/20'
                                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600'

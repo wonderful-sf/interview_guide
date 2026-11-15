@@ -24,6 +24,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,6 +37,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(GlobalExceptionHandlerTests.ErrorTestController.class)
 class GlobalExceptionHandlerTests {
+
+    @Test
+    void originalPutStatusAliasReachesBusinessHandler() throws Exception {
+        mockMvc.perform(put("/api/interview-schedule/-1/status").param("status", "PENDING"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(9001));
+    }
 
     @Autowired
     private MockMvc mockMvc;

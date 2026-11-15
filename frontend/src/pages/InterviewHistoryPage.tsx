@@ -4,7 +4,7 @@ import {AnimatePresence, motion} from 'framer-motion';
 import {CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {historyApi} from '../api/history';
 import {interviewApi, type TextSessionMeta} from '../api/interview';
-import {voiceInterviewApi, SessionMeta} from '../api/voiceInterview';
+import {voiceInterviewApi} from '../api/voiceInterview';
 import {formatDate, formatDateOnly} from '../utils/date';
 import {getScoreProgressColor} from '../utils/score';
 import {
@@ -261,14 +261,7 @@ export default function InterviewHistoryPage({
       const scopedTextInterviews = isKnowledgeBaseView
         ? textInterviews.filter(item => item.knowledgeBaseId === knowledgeBaseFilterId)
         : textInterviews.filter(item => item.sourceType !== 'KNOWLEDGE_BASE');
-      const voiceSessions = isKnowledgeBaseView ? [] : await loadVoiceInterviews();
-
-      const voiceWithNames = voiceSessions.map(item => {
-        const skillName = getTemplateName(item.title, loadedSkills);
-        return skillName !== item.title ? { ...item, title: skillName } : item;
-      });
-
-      const all = [...scopedTextInterviews, ...voiceWithNames];
+      const all = scopedTextInterviews;
       all.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
       setItems(prev => {
@@ -305,29 +298,6 @@ export default function InterviewHistoryPage({
         resumeId: session.resumeId ?? undefined,
         knowledgeBaseId: session.knowledgeBaseId ?? undefined,
         interviewCategory: session.interviewCategory ?? null,
-      }));
-    } catch {
-      return [];
-    }
-  }
-
-  // Load voice interviews from voice API
-  async function loadVoiceInterviews(): Promise<UnifiedInterviewItem[]> {
-    try {
-      const sessions = await voiceInterviewApi.getAllSessions();
-      return sessions.map((session: SessionMeta) => ({
-        id: `voice-${session.sessionId}`,
-        type: 'voice' as const,
-        title: session.roleType,
-        sessionId: String(session.sessionId),
-        status: session.status,
-        evaluateStatus: session.evaluateStatus,
-        evaluateError: session.evaluateError,
-        evaluateStatusUpdatedAt: session.updatedAt,
-        overallScore: null,
-        actualDuration: session.actualDuration,
-        createdAt: session.createdAt,
-        voiceSessionId: session.sessionId,
       }));
     } catch {
       return [];
@@ -631,7 +601,6 @@ export default function InterviewHistoryPage({
         {([
           { key: 'all', label: '全部' },
           { key: 'text', label: '文字面试' },
-          { key: 'voice', label: '语音面试' },
         ] as const).map(tab => (
           <button
             key={tab.key}

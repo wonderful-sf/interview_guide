@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { type SkillDTO } from '../api/skill';
 import { interviewApi, type TextSessionMeta } from '../api/interview';
-import { voiceInterviewApi, type SessionMeta } from '../api/voiceInterview';
 import { getSkillIcon } from '../utils/skillIcons';
 import { getTemplateName } from '../utils/voiceInterview';
 import { getScoreTextColor } from '../utils/score';
@@ -44,10 +43,7 @@ export default function InterviewHubPage() {
   const loadRecentInterviews = useCallback(async (allSkills: SkillDTO[]) => {
     setLoadingRecent(true);
     try {
-      const [textSessions, voiceSessions] = await Promise.all([
-        interviewApi.listSessions().catch(() => [] as TextSessionMeta[]),
-        voiceInterviewApi.getAllSessions().catch(() => [] as SessionMeta[]),
-      ]);
+      const textSessions = await interviewApi.listSessions().catch(() => [] as TextSessionMeta[]);
 
       const items: RecentInterviewItem[] = [
         ...textSessions.map(s => ({
@@ -58,15 +54,6 @@ export default function InterviewHubPage() {
           evaluateStatus: s.evaluateStatus,
           overallScore: s.overallScore,
           createdAt: s.createdAt,
-        })),
-        ...voiceSessions.map(s => ({
-          id: `voice-${s.sessionId}`,
-          type: 'voice' as const,
-          title: s.roleType || '语音面试',
-          status: s.status,
-          overallScore: null,
-          createdAt: s.createdAt,
-          voiceSessionId: s.sessionId,
         })),
       ];
 
@@ -163,7 +150,7 @@ export default function InterviewHubPage() {
                   value: 'voice' as InterviewMode,
                   label: '语音面试',
                   icon: Mic,
-                  desc: '实时语音对话，更偏临场模拟',
+                  desc: '本版本暂未开放',
                   recommended: false,
                 },
               ]).map(opt => {
@@ -172,8 +159,9 @@ export default function InterviewHubPage() {
                 return (
                   <button
                     key={opt.value}
+                    disabled={opt.value === 'voice'}
                     onClick={() => config.setMode(opt.value)}
-                    className={`flex items-center gap-3 p-4 rounded-xl border-2 transition-all duration-200 text-left
+                    className={`flex items-center gap-3 p-4 rounded-xl border-2 transition-all duration-200 text-left disabled:opacity-50 disabled:cursor-not-allowed
                       ${selected
                         ? 'border-primary-500 bg-primary-50/80 dark:bg-primary-900/20'
                         : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600'

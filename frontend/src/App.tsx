@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
 import { useEffect, useState, Suspense, lazy } from 'react';
 import { historyApi, type InterviewDetail } from './api/history';
@@ -19,8 +19,6 @@ const KnowledgeBaseManagePage = lazy(() => import('./pages/KnowledgeBaseManagePa
 const KnowledgeBaseInterviewPage = lazy(() => import('./pages/KnowledgeBaseInterviewLandingPage'));
 const KnowledgeBaseInterviewQuestionsPage = lazy(() => import('./pages/KnowledgeBaseInterviewQuestionsPage'));
 const KnowledgeBaseInterviewSessionPage = lazy(() => import('./pages/KnowledgeBaseInterviewSessionPage'));
-const VoiceInterviewPage = lazy(() => import('./pages/VoiceInterviewPage'));
-const VoiceInterviewEvaluationPage = lazy(() => import('./pages/VoiceInterviewEvaluationPage'));
 const InterviewSchedulePage = lazy(() => import('./pages/InterviewSchedulePage'));
 const InterviewHubPage = lazy(() => import('./pages/InterviewHubPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
@@ -220,10 +218,10 @@ function App() {
             <Route path="interview/:resumeId" element={<InterviewWrapper />} />
 
             {/* 语音面试 */}
-            <Route path="voice-interview" element={<VoiceInterviewPageWrapper />} />
+            <Route path="voice-interview" element={<VoiceUnavailablePage />} />
 
             {/* 语音面试评估报告 */}
-            <Route path="voice-interview/:sessionId/evaluation" element={<VoiceInterviewEvaluationPage />} />
+            <Route path="voice-interview/:sessionId/evaluation" element={<VoiceUnavailablePage />} />
 
             {/* 知识库管理 */}
             <Route path="knowledgebase" element={<KnowledgeBaseManagePageWrapper />} />
@@ -442,9 +440,14 @@ function KnowledgeBaseUploadPageWrapper() {
   return <KnowledgeBaseUploadPage onBack={handleBack} />;
 }
 
-// 语音面试页面包装器
-function VoiceInterviewPageWrapper() {
-  return <VoiceInterviewPage />;
+function VoiceUnavailablePage() {
+  return (
+    <div className="max-w-xl mx-auto py-16 text-center">
+      <h1 className="text-2xl font-bold text-slate-800 dark:text-white">语音模块暂未开放</h1>
+      <p className="mt-3 text-slate-500">当前版本支持文字面试、简历分析和知识库问答。</p>
+      <Link to="/interview-hub" className="inline-block mt-6 text-primary-600">前往文字面试</Link>
+    </div>
+  );
 }
 
 export default App;

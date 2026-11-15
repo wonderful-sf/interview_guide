@@ -1,0 +1,6 @@
+# 后端镜像只接收已打包JAR，不发送.env、密钥、数据库文件或源码。
+**
+!app/
+!app/Dockerfile
+!app/target/
+!app/target/interview_guide-0.0.1-SNAPSHOT.jar

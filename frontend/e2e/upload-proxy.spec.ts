@@ -1,13 +1,18 @@
 import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
-import { createServer, type ViteDevServer } from 'vite';
+import { fork, type ChildProcess } from 'node:child_process';
+import { resolve } from 'node:path';
 
 let upstream: Server;
-let devServer: ViteDevServer;
+let devServer: ChildProcess;
 let baseURL: string;
 let forwardedHeaders: { host?: string; origin?: string };
 let rejectUploads = false;
+
+test.beforeEach(async ({ page }) => {
+  page.on('pageerror', error => console.error('代理测试页面异常:', error.message));
+});
 
 // 使用真实 Vite 代理，避免 page.route() 绕过 Host / Origin 转发和连接错误。
 test.beforeAll(async () => {
@@ -27,19 +32,28 @@ test.beforeAll(async () => {
   });
   await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
   const port = (upstream.address() as AddressInfo).port;
-  devServer = await createServer({
-    configFile: './vite.config.ts',
-    logLevel: 'silent',
-    server: { host: '127.0.0.1', port: 0, open: false,
-      proxy: { '/api': { target: `http://127.0.0.1:${port}` } },
-    },
+  // 单独Node进程避免Playwright的模块加载钩子干扰PostCSS动态加载。
+  devServer = fork(resolve('e2e/helpers/upload-proxy-vite.mjs'), [`http://127.0.0.1:${port}`], {
+    execArgv: [], windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });
-  await devServer.listen();
-  baseURL = `http://127.0.0.1:${(devServer.httpServer!.address() as AddressInfo).port}`;
+  let errors = '';
+  devServer.stderr?.on('data', data => { errors += data.toString(); });
+  baseURL = await new Promise<string>((resolveReady, reject) => {
+    const timer = setTimeout(() => reject(new Error(`代理测试Vite启动超时: ${errors}`)), 20_000);
+    devServer.once('error', error => { clearTimeout(timer); reject(error); });
+    devServer.once('exit', code => { clearTimeout(timer); reject(new Error(`Vite退出 ${code}: ${errors}`)); });
+    devServer.once('message', (message: { url: string }) => { clearTimeout(timer); resolveReady(message.url); });
+  });
+  const entry = await fetch(`${baseURL}/src/main.tsx`);
+  expect(entry.status, await entry.text()).toBe(200);
+  const styles = await fetch(`${baseURL}/src/index.css`);
+  expect(styles.status, await styles.text()).toBe(200);
 });
 
 test.afterAll(async () => {
-  await devServer?.close();
+  if (devServer && devServer.exitCode === null) {
+    await new Promise<void>(resolveExit => { devServer.once('exit', () => resolveExit()); devServer.kill(); });
+  }
   if (upstream?.listening) await new Promise<void>(resolve => upstream.close(() => resolve()));
 });
 

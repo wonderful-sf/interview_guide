@@ -2,7 +2,7 @@
 # 第一阶段：构建环境 (Builder Stage)
 # 作用：使用 Node.js 环境来安装依赖并编译前端代码
 # ==============================================================================
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 
 # 1. 优先复制依赖定义文件
@@ -14,7 +14,7 @@ COPY package.json pnpm-lock.yaml ./
 # npm install -g pnpm: 全局安装 pnpm 包管理器
 # pnpm install: 安装所有依赖（包括 devDependencies，构建需要 TypeScript、Vite 等）
 # 注意：不使用 --prod 标志，因为构建阶段需要完整的开发环境
-RUN npm install -g pnpm && pnpm install
+RUN npm install -g pnpm@10.26.2 && pnpm install --frozen-lockfile
 
 # 3. 复制源代码并构建
 COPY . .
@@ -33,7 +33,9 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 
 # 复制自定义的 Nginx 配置文件
 # 用于处理路由转发（解决 React/Vue 单页应用刷新 404 问题）和 API 反向代理
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+# 默认支持当前的本地后端；完整Compose通过环境变量改为app:8080。
+ENV BACKEND_UPSTREAM=host.docker.internal:8080
 
 # 暴露 80 端口
 EXPOSE 80

@@ -36,7 +36,8 @@ test('真实上传向量化、连续问答、刷新恢复、改名置顶、取�
     expect((await detail()).messages).toHaveLength(4);
     await page.reload();
     await page.getByText(`${tag} 问答`, { exact: true }).click();
-    await expect(page.getByText('参考片段', { exact: false })).toBeVisible();
+    // 多轮历史包含多条来源尾注，等待最后一条显示，避免严格模式匹配多个节点。
+    await expect(page.getByText('参考片段', { exact: false }).last()).toBeVisible();
     await page.locator('[data-virtuoso-scroller="true"]').evaluate(el => { el.scrollTop = 0; });
     await expect(page.getByText('事务第一问', { exact: true })).toBeVisible();
     const sessionRow = page.locator('div.group').filter({ has: page.getByText(`${tag} 问答`, { exact: true }) });
