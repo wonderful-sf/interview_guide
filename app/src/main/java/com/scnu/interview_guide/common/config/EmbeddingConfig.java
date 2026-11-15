@@ -47,10 +47,10 @@ public class EmbeddingConfig {
 
     /** 创建可注入知识库服务的模型；创建 Bean 本身不会请求远程接口。 */
     @Bean
-    public OpenAiEmbeddingModel embeddingModel(
+    public org.springframework.ai.embedding.EmbeddingModel embeddingModel(
             @Qualifier("embeddingOpenAiClient") OpenAIClient client,
-            EmbeddingConfigProperties properties) {
-        return OpenAiEmbeddingModel.builder()
+            EmbeddingConfigProperties properties,org.springframework.beans.factory.ObjectProvider<com.scnu.interview_guide.common.ai.LlmProviderRegistry> providers) {
+        var model=OpenAiEmbeddingModel.builder()
                 .openAiClient(client)
                 .metadataMode(MetadataMode.EMBED)
                 .options(OpenAiEmbeddingOptions.builder()
@@ -61,5 +61,7 @@ public class EmbeddingConfig {
                         .maxRetries(0)
                         .build())
                 .build();
+        var registry=providers.getIfAvailable();
+        return registry==null ? model : registry.routingEmbeddingModel(model);
     }
 }

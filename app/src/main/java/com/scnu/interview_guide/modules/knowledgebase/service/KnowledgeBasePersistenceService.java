@@ -70,7 +70,11 @@ public class KnowledgeBasePersistenceService {
     /** 每次有效检索后给选中文档各加一次提问参与数；无命中或后续生成失败也计数。 */
     @Transactional
     public void incrementQuestionCounts(List<Long> ids) {
-        List<Long> uniqueIds = ids.stream().distinct().toList();
+        List<Long> uniqueIds = ids.stream().distinct().sorted().toList();
+        // 多个范围重叠的提问按相同ID顺序领取行锁，避免批量UPDATE选择不同顺序后互相等待。
+        var locked=mapper.selectList(Wrappers.<KnowledgeBaseEntity>lambdaQuery().select(KnowledgeBaseEntity::getId)
+                .in(KnowledgeBaseEntity::getId,uniqueIds).orderByAsc(KnowledgeBaseEntity::getId).last("FOR UPDATE"));
+        if(locked.size()!=uniqueIds.size()) throw new BusinessException(ErrorCode.BAD_REQUEST,"选中的知识库已不存在，请刷新后重试");
         int updated = mapper.update(null, Wrappers.<KnowledgeBaseEntity>lambdaUpdate()
                 .in(KnowledgeBaseEntity::getId, uniqueIds).setSql("question_count=question_count+1"));
         if (updated != uniqueIds.size()) {

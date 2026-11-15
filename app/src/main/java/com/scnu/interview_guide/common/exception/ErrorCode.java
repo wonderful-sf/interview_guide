@@ -38,7 +38,12 @@ public enum ErrorCode {
     KNOWLEDGE_BASE_QUERY_FAILED(6004, "知识库查询失败"),
     KNOWLEDGE_BASE_VECTORIZATION_FAILED(6006, "知识库向量化失败"),
     // ========== 面试日程错误 9xxx ==========
-    INTERVIEW_SCHEDULE_NOT_FOUND(9001, "面试日程不存在");
+    INTERVIEW_SCHEDULE_NOT_FOUND(9001, "面试日程不存在"),
+    PROVIDER_NOT_FOUND(11001, "LLM Provider不存在"),
+    PROVIDER_ALREADY_EXISTS(11002, "LLM Provider已存在"),
+    PROVIDER_CONFIG_READ_FAILED(11004, "读取Provider配置失败"),
+    PROVIDER_CONFIG_WRITE_FAILED(11005, "写入Provider配置失败"),
+    PROVIDER_DEFAULT_CANNOT_DELETE(11007, "默认Provider不可删除");
 
     private final Integer code;
     private final String message;

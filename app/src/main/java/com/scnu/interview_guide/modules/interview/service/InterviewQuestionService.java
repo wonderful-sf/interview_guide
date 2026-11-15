@@ -100,6 +100,10 @@ public class InterviewQuestionService {
         this.followUpCount = Math.max(0, Math.min(properties.getFollowUpCount(), MAX_FOLLOW_UP_COUNT));
     }
 
+    private com.scnu.interview_guide.common.ai.LlmProviderRegistry registry;
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRegistry(com.scnu.interview_guide.common.ai.LlmProviderRegistry registry) {this.registry=registry;}
+
     /** 读取并初始化出题提示词模板。 */
     private static PromptTemplate loadTemplate(ResourceLoader loader, String location) throws IOException {
         return new PromptTemplate(loader.getResource(location).getContentAsString(StandardCharsets.UTF_8));
@@ -124,7 +128,7 @@ public class InterviewQuestionService {
 
         SkillDTO skill = resolveSkill(skillId, customCategories, jdText);
         String difficultyDesc = resolveDifficulty(difficulty);
-        ChatClient questionChatClient = chatClient;
+        ChatClient questionChatClient = registry==null ? chatClient : registry.select(llmProvider,chatClient);
 
         boolean hasResume = resumeText != null && !resumeText.isBlank();
         String historicalSection = buildHistoricalSection(historicalQuestions);

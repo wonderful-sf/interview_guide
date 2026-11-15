@@ -30,6 +30,11 @@ public class AiConfig {
      */
     @Bean
     public OpenAIClient openAiClient() {
+        return createClient(aiConfig.getBaseUrl(),aiConfig.getApiKey(),aiConfig);
+    }
+
+    /** 环境模型与动态供应商使用同一网络配置，防止恢复为SDK默认一分钟超时。 */
+    public static OpenAIClient createClient(String baseUrl,String apiKey,AiConfigProperties aiConfig) {
         Timeout timeout = Timeout.builder()
                 .connect(aiConfig.getConnectTimeout())
                 .read(aiConfig.getReadTimeout())
@@ -57,9 +62,9 @@ public class AiConfig {
                 actualClient.connectTimeoutMillis(), actualClient.readTimeoutMillis(), actualClient.writeTimeoutMillis(),
                 actualClient.callTimeoutMillis(), aiConfig.getMaxRetries());
         ClientOptions options = ClientOptions.Companion.builder()
-                .baseUrl(aiConfig.getBaseUrl())
-                .apiKey(aiConfig.getApiKey())
-                .credential(BearerTokenCredential.create(aiConfig.getApiKey()))
+                .baseUrl(baseUrl)
+                .apiKey(apiKey)
+                .credential(BearerTokenCredential.create(apiKey))
                 .timeout(timeout)
                 .maxRetries(aiConfig.getMaxRetries())
                 .httpClient(httpClient)
@@ -88,7 +93,8 @@ public class AiConfig {
      * 创建供简历分析等业务调用的聊天客户端
      */
     @Bean
-    public ChatClient chatClient(OpenAiChatModel chatModel) {
-        return ChatClient.builder(chatModel).build();
+    public ChatClient chatClient(OpenAiChatModel chatModel,org.springframework.beans.factory.ObjectProvider<com.scnu.interview_guide.common.ai.LlmProviderRegistry> providers) {
+        var registry=providers.getIfAvailable();
+        return ChatClient.builder(registry==null ? chatModel : registry.routingChatModel(chatModel)).build();
     }
 }

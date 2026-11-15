@@ -26,6 +26,9 @@ public class AnswerEvaluationService {
     private final PromptSanitizer sanitizer;
     private final InterviewSkillService skills;
     private final InterviewEvaluationProperties properties;
+    private com.scnu.interview_guide.common.ai.LlmProviderRegistry registry;
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRegistry(com.scnu.interview_guide.common.ai.LlmProviderRegistry registry) {this.registry=registry;}
 
     private record BatchReportDTO(String overallFeedback, List<String> strengths,
             List<String> improvements, List<QuestionEvalDTO> questionEvaluations) {}
@@ -35,7 +38,13 @@ public class AnswerEvaluationService {
 
     /** 按题号校验每批结果，在 Java 内计算分数，避免采用模型编造的题面和平均分。 */
     public InterviewReportDTO evaluateInterview(String id, String resumeText, List<InterviewQuestionDTO> questions, String skillId) {
+        return evaluateInterview(id,resumeText,questions,skillId,null);
+    }
+
+    /** 保留会话显式供应商；普通空选择按执行时默认模型评分。 */
+    public InterviewReportDTO evaluateInterview(String id,String resumeText,List<InterviewQuestionDTO> questions,String skillId,String provider) {
         try {
+            ChatClient selected=registry==null ? chatClient : registry.select(provider,chatClient);
             String resume = data("resume", limit(resumeText, 3000));
             String reference = questionReferences(questions);
             if(reference.isBlank()) reference = skills.buildEvaluationReferenceSectionSafe(skillId);
@@ -49,7 +58,7 @@ public class AnswerEvaluationService {
                         + (q.userAnswer() == null ? "（未作答）" : q.userAnswer())).collect(Collectors.joining("\n\n"));
                 String user = template("interview-evaluation-user.st").render(Map.of(
                         "resumeText", resume, "qaRecords", data("qa", records), "referenceContext", reference));
-                BatchReportDTO result = chatClient.prompt().system(template("interview-evaluation-system.st").render())
+                BatchReportDTO result = selected.prompt().system(template("interview-evaluation-system.st").render())
                         .user(user).call().entity(BatchReportDTO.class);
                 validateBatch(result, batch);
                 reports.add(result);
@@ -75,7 +84,7 @@ public class AnswerEvaluationService {
             SummaryDTO summary = new SummaryDTO(reports.stream().map(BatchReportDTO::overallFeedback).collect(Collectors.joining("\n")),
                     reports.stream().flatMap(b -> b.strengths().stream()).distinct().toList(),
                     reports.stream().flatMap(b -> b.improvements().stream()).distinct().toList());
-            if (reports.size() > 1) summary = summarize(summary, details, scores);
+            if (reports.size() > 1) summary = summarize(selected,summary, details, scores);
             return new InterviewReportDTO(id, questions.size(), (int)details.stream().mapToInt(QuestionEvaluation::score).average().orElse(0),
                     scores, details, summary.overallFeedback(), summary.strengths(), summary.improvements(), references);
         } catch (Exception e) {
@@ -131,9 +140,9 @@ public class AnswerEvaluationService {
     }
 
     /** 多批次额外汇总；汇总失败保留已经校验成功的逐题评价。 */
-    private SummaryDTO summarize(SummaryDTO fallback, List<QuestionEvaluation> details, List<CategoryScore> categories) {
+    private SummaryDTO summarize(ChatClient selected,SummaryDTO fallback, List<QuestionEvaluation> details, List<CategoryScore> categories) {
         try {
-            SummaryDTO result = chatClient.prompt().system("基于逐题评价总结面试表现，不编造经历，给出整体反馈、优势和改进方向。")
+            SummaryDTO result = selected.prompt().system("基于逐题评价总结面试表现，不编造经历，给出整体反馈、优势和改进方向。")
                     .user(data("evaluation", "分类分数：" + categories + "\n逐题评价：" + details + "\n初始结论：" + fallback))
                     .call().entity(SummaryDTO.class);
             if (result != null && result.overallFeedback() != null && !result.overallFeedback().isBlank()

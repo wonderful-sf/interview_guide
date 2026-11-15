@@ -113,9 +113,9 @@ class KnowledgeBaseInterviewIntegrationTests {
         long kb=document();add(kb,"Redis","A","mid",1,QuestionStatus.ACTIVE);
         for(String query:List.of("mainQuestionCount=0","mainQuestionCount=21","difficulty=expert"))
             assertThat(api("GET","/api/knowledgebase/"+kb+"/interview-capacity?"+query,null).path("code").asInt()).isEqualTo(400);
-        for(var body:List.of(request(kb,null,0,0),request(kb,null,1,6),Map.of("knowledgeBaseId",kb,"mainQuestionCount",1,"difficulty","expert"),
-                Map.of("knowledgeBaseId",kb,"mainQuestionCount",1,"llmProvider","not-configured")))
+        for(var body:List.of(request(kb,null,0,0),request(kb,null,1,6),Map.of("knowledgeBaseId",kb,"mainQuestionCount",1,"difficulty","expert")))
             assertThat(api("POST","/api/knowledgebase-interviews/sessions",body).path("code").asInt()).isEqualTo(400);
+        assertThat(api("POST","/api/knowledgebase-interviews/sessions",Map.of("knowledgeBaseId",kb,"mainQuestionCount",1,"followUpCount",0,"llmProvider","not-configured")).path("code").asInt()).isEqualTo(11001);
         assertThat(api("POST","/api/knowledgebase-interviews/sessions",request(99999999L,null,1,0)).path("code").asInt()).isEqualTo(6001);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM interview_sessions WHERE knowledge_base_id=?",Integer.class,kb)).isZero();
     }

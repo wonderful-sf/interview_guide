@@ -185,8 +185,8 @@ export default function SettingsPage() {
   );
 
   // Voice config state
-  const [asrConfig, setAsrConfig] = useState<AsrConfig | null>(null);
-  const [ttsConfig, setTtsConfig] = useState<TtsConfig | null>(null);
+  const [asrConfig] = useState<AsrConfig | null>(null);
+  const [ttsConfig] = useState<TtsConfig | null>(null);
   const [showVoiceModal, setShowVoiceModal] = useState<'asr' | 'tts' | null>(null);
   const [testingAsr, setTestingAsr] = useState(false);
   const [asrTestResult, setAsrTestResult] = useState<ProviderTestResult | null>(null);
@@ -214,19 +214,15 @@ export default function SettingsPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [providerList, defaultProvider, asr, tts] = await Promise.all([
+      const [providerList, defaultProvider] = await Promise.all([
         llmProviderApi.list(),
         llmProviderApi.getDefaultProvider(),
-        llmProviderApi.getAsrConfig(),
-        llmProviderApi.getTtsConfig(),
       ]);
       setProviders(providerList);
       setDefaultProviderId(defaultProvider.defaultProvider);
       setDefaultEmbeddingProviderId(defaultProvider.defaultEmbeddingProvider);
-      setAsrConfig(asr);
-      setTtsConfig(tts);
     } catch (err) {
-      console.error('Failed to load settings:', err);
+      console.error('Failed to load settings:');
       showToast('加载数据失败', 'error');
     } finally {
       setLoading(false);
@@ -307,7 +303,7 @@ export default function SettingsPage() {
       closeModal();
       await loadData();
     } catch (err) {
-      console.error('Failed to create provider:', err);
+      console.error('Failed to create provider:');
       showToast(err instanceof Error ? err.message : '创建失败', 'error');
     } finally {
       setSaving(false);
@@ -352,7 +348,7 @@ export default function SettingsPage() {
       closeModal();
       await loadData();
     } catch (err) {
-      console.error('Failed to update provider:', err);
+      console.error('Failed to update provider:');
       showToast(err instanceof Error ? err.message : '更新失败', 'error');
     } finally {
       setSaving(false);
@@ -368,7 +364,7 @@ export default function SettingsPage() {
       setDeleteConfirmId(null);
       await loadData();
     } catch (err) {
-      console.error('Failed to delete provider:', err);
+      console.error('Failed to delete provider:');
       showToast(err instanceof Error ? err.message : '删除失败', 'error');
     } finally {
       setDeleting(false);
@@ -418,7 +414,7 @@ export default function SettingsPage() {
       setPendingDefaultProviderId(null);
       await loadData();
     } catch (err) {
-      console.error('Failed to set default:', err);
+      console.error('Failed to set default:');
       showToast(err instanceof Error ? err.message : '设置默认 Provider 失败', 'error');
     } finally {
       setSettingDefault(false);
@@ -447,7 +443,7 @@ export default function SettingsPage() {
       setPendingDefaultEmbeddingProviderId(null);
       await loadData();
     } catch (err) {
-      console.error('Failed to set embedding default:', err);
+      console.error('Failed to set embedding default:');
       showToast(err instanceof Error ? err.message : '设置默认向量 Provider 失败', 'error');
     } finally {
       setSettingEmbeddingDefault(false);
@@ -738,6 +734,7 @@ export default function SettingsPage() {
                 <h2 className="text-lg font-bold text-slate-800 dark:text-white mb-4">
                   语音服务
                 </h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400">本版本暂未开放语音模块。</p>
                 <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2">
                   {/* ASR Card */}
                   {asrConfig && (
@@ -885,6 +882,8 @@ export default function SettingsPage() {
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 20 }}
                 onClick={(e) => e.stopPropagation()}
+                role="dialog"
+                aria-label={editingProvider ? '编辑 Provider' : '新增 Provider'}
                 className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-lg w-full p-6"
               >
                 <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-5">
@@ -892,6 +891,11 @@ export default function SettingsPage() {
                 </h3>
 
                 <div className="space-y-4">
+                  {editingProvider?.defaultEmbeddingProvider && (
+                    <p className="text-sm text-amber-600 dark:text-amber-400">
+                      修改当前默认向量服务的地址或向量模型会清除旧向量，需要重新向量化文档后才能问答。
+                    </p>
+                  )}
                   {/* Provider ID */}
                   <div>
                     <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
@@ -1396,7 +1400,7 @@ export default function SettingsPage() {
       <ConfirmDialog
         open={pendingDefaultEmbeddingProviderId !== null}
         title="设为默认向量服务"
-        message={`确定要将 "${pendingDefaultEmbeddingProviderId ?? ''}" 的向量模型 "${pendingEmbeddingProvider?.embeddingModel ?? ''}"（${pendingEmbeddingProvider?.embeddingDimensions ?? 1024}维）设为知识库默认向量服务吗？后续上传和重新向量化会使用这个向量模型，不会使用聊天模型。`}
+        message={`确定要将 "${pendingDefaultEmbeddingProviderId ?? ''}" 的向量模型 "${pendingEmbeddingProvider?.embeddingModel ?? ''}"（${pendingEmbeddingProvider?.embeddingDimensions ?? 1024}维）设为知识库默认向量服务吗？已有文档会变为未索引，需要重新向量化后才能问答。有向量化或出题任务时请等待完成。`}
         confirmText="确认设置"
         cancelText="取消"
         loading={settingEmbeddingDefault}

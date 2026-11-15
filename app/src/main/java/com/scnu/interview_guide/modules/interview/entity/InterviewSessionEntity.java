@@ -16,6 +16,7 @@ public class InterviewSessionEntity {
     private String resumeText;
     private String skillId;
     private String difficulty;
+    private String llmProvider;
     private String sourceType;
     private Long knowledgeBaseId;
     private String interviewCategory;

@@ -34,12 +34,20 @@ public class KnowledgeBaseVectorService {
     private final KnowledgeBaseVectorMapper vectorMapper;
     private final KnowledgeBasePersistenceService persistence;
     private final KnowledgeBaseVectorTaskService tasks;
+    private com.scnu.interview_guide.common.ai.EmbeddingAccess modelAccess=new com.scnu.interview_guide.common.ai.EmbeddingAccess();
+    @org.springframework.beans.factory.annotation.Autowired
+    void setModelAccess(com.scnu.interview_guide.common.ai.EmbeddingAccess access) { modelAccess=access; }
 
     /**
      * 将问题向量化并检索选中知识库的正式分块，返回正文、来源 metadata 和相似度分数。
      * 空范围或未完成文档会被拒绝，不允许无过滤检索临时数据；未命中返回空列表。
      */
     public List<Document> similaritySearch(String query, List<Long> knowledgeBaseIds, int topK, double minScore) {
+        return modelAccess.read(() -> searchInternal(query,knowledgeBaseIds,topK,minScore));
+    }
+
+    /** 同一次检索持有模型读锁，避免查询向量生成后默认模型和正式向量被切换。 */
+    private List<Document> searchInternal(String query,List<Long> knowledgeBaseIds,int topK,double minScore) {
         if (query == null || query.isBlank() || knowledgeBaseIds == null || knowledgeBaseIds.isEmpty()
                 || knowledgeBaseIds.stream().anyMatch(id -> id == null || id <= 0)
                 || topK < 1 || !Double.isFinite(minScore) || minScore < 0 || minScore > 1) {
@@ -82,6 +90,11 @@ public class KnowledgeBaseVectorService {
 
     /** 为已保存文档生成向量；全部批次成功才替换旧结果，返回实际分块数。 */
     public int vectorizeAndStore(Long id, String attemptId) {
+        return modelAccess.read(() -> vectorizeInternal(id,attemptId));
+    }
+
+    /** 所有批次与最终激活使用同一默认向量空间。 */
+    private int vectorizeInternal(Long id,String attemptId) {
         Assert.isTrue(id != null && id > 0, "知识库 ID 必须有效");
         var entity = knowledgeBaseMapper.selectById(id);
         if (entity == null) throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);

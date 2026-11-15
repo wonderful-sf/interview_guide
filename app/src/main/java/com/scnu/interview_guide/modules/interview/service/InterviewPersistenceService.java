@@ -76,8 +76,8 @@ public class InterviewPersistenceService {
     /** 保存知识库抽题结果及来源，不依赖原题记录，删除或重建题库不影响面试。 */
     @Transactional
     public InterviewSessionEntity createFromQuestions(List<InterviewQuestionDTO> questions,String skillId,
-            String difficulty,Long knowledgeBaseId,String category) {
-        var request=new CreateInterviewRequest("",questions.size(),null,null,null,skillId,difficulty,null,null,null);
+            String difficulty,Long knowledgeBaseId,String category,String provider) {
+        var request=new CreateInterviewRequest("",questions.size(),null,null,provider,skillId,difficulty,null,null,null);
         return insertSession(request,"",questions,knowledgeBaseId,category);
     }
 
@@ -85,6 +85,7 @@ public class InterviewPersistenceService {
     private InterviewSessionEntity insertSession(CreateInterviewRequest request,String resumeText,List<InterviewQuestionDTO> questions,
             Long knowledgeBaseId,String category) {
         InterviewSessionEntity e = new InterviewSessionEntity();
+        e.setLlmProvider(request.llmProvider());
         e.setKnowledgeBaseId(knowledgeBaseId); e.setInterviewCategory(category);
         e.setSourceType(knowledgeBaseId!=null ? "KNOWLEDGE_BASE" : request.resumeId()==null ? "GENERAL" : "RESUME");
         e.setSessionId(UUID.randomUUID().toString().replace("-", "").substring(0, 16));
