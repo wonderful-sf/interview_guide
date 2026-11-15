@@ -14,7 +14,7 @@ public class KnowledgeBaseDeleteService {
     private final KnowledgeBasePersistenceService persistence;
     private final FileStorageService storage;
 
-    /** 删除文档与正文；存储清理失败记录可补偿键，不回滚已经提交的数据库删除。 */
+    /** 删除文档、正文与向量；存储清理失败记录可补偿键，不回滚已经提交的数据库删除。 */
     public void deleteKnowledgeBase(Long id) {
         String key = persistence.deleteRecord(id);
         try {

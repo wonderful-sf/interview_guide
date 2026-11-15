@@ -34,6 +34,7 @@ public enum ErrorCode {
     // ========== 知识库错误 6xxx ==========
     KNOWLEDGE_BASE_NOT_FOUND(6001, "知识库不存在"),
     KNOWLEDGE_BASE_PARSE_FAILED(6002, "知识库解析失败"),
+    KNOWLEDGE_BASE_VECTORIZATION_FAILED(6006, "知识库向量化失败"),
     // ========== 面试日程错误 9xxx ==========
     INTERVIEW_SCHEDULE_NOT_FOUND(9001, "面试日程不存在");
 

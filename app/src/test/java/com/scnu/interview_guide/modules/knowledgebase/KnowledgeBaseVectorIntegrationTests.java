@@ -1,0 +1,252 @@
+package com.scnu.interview_guide.modules.knowledgebase;
+
+import com.scnu.interview_guide.common.exception.BusinessException;
+import com.scnu.interview_guide.common.exception.ErrorCode;
+import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
+import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseMapper;
+import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseVectorMapper;
+import com.scnu.interview_guide.modules.knowledgebase.service.*;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
+import tools.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.*;
+
+import static org.assertj.core.api.Assertions.*;
+
+/** 隔离PostgreSQL/pgvector + 本地Embedding HTTP替身，实际运行Spring AI与数据库事务。 */
+@EnabledIfSystemProperty(named = "knowledgebase.vector.integration", matches = "true")
+@SpringBootTest(properties = {
+        "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
+        "app.ai.api-key=test-chat-key", "app.ai.model=test-chat",
+        "app.embedding.enabled=true", "app.embedding.api-key=test-embedding-key",
+        "app.embedding.model=test-embedding", "app.embedding.dimensions=1024",
+        "app.storage.access-key=test-access", "app.storage.secret-key=test-secret"})
+class KnowledgeBaseVectorIntegrationTests {
+    private static HttpServer server;
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final List<Integer> BATCHES = new CopyOnWriteArrayList<>();
+    private static final AtomicInteger CALLS = new AtomicInteger();
+    private static final AtomicInteger INPUTS_SEEN = new AtomicInteger();
+    private static final AtomicInteger FAIL_AFTER_INPUTS = new AtomicInteger(Integer.MAX_VALUE);
+    private static final AtomicInteger OUTPUT_DIMENSIONS = new AtomicInteger(1024);
+    private static final AtomicReference<Runnable> DURING_CALL = new AtomicReference<>();
+
+    @Autowired KnowledgeBasePersistenceService persistence;
+    @Autowired KnowledgeBaseVectorService service;
+    @Autowired KnowledgeBaseChunkService chunks;
+    @Autowired KnowledgeBaseMapper mapper;
+    @Autowired KnowledgeBaseVectorMapper vectorMapper;
+    @Autowired VectorStore vectorStore;
+    @Autowired JdbcTemplate jdbc;
+    private final List<Long> ids = new ArrayList<>();
+
+    @DynamicPropertySource
+    static void localEmbedding(DynamicPropertyRegistry registry) throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/compatible-mode/v1/embeddings", exchange -> {
+            CALLS.incrementAndGet();
+            int status = 200;
+            byte[] response;
+            try {
+                var request = JSON.readTree(exchange.getRequestBody().readAllBytes());
+                if (!"Bearer test-embedding-key".equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                        || !"test-embedding".equals(request.path("model").asText())
+                        || request.path("dimensions").asInt() != 1024) {
+                    throw new IllegalStateException("unexpected embedding request");
+                }
+                var inputs = request.path("input");
+                BATCHES.add(inputs.size());
+                int seen = INPUTS_SEEN.addAndGet(inputs.size());
+                Runnable hook = DURING_CALL.getAndSet(null);
+                if (hook != null) hook.run();
+                if (seen > FAIL_AFTER_INPUTS.get()) {
+                    status = 500;
+                    response = "{\"error\":{\"message\":\"injected test failure\",\"type\":\"test\"}}"
+                            .getBytes(StandardCharsets.UTF_8);
+                } else {
+                    List<Map<String, Object>> data = new ArrayList<>();
+                    for (int i = 0; i < inputs.size(); i++) {
+                        float[] vector = new float[OUTPUT_DIMENSIONS.get()];
+                        // 固定测试向量，仅验证存取与过滤，不评估真实模型语义质量。
+                        vector[inputs.get(i).asText().contains("事务") ? 0 : 1] = 1;
+                        data.add(Map.of("object", "embedding", "index", i, "embedding", vector));
+                    }
+                    response = JSON.writeValueAsBytes(Map.of("object", "list", "model", "test-embedding",
+                            "data", data, "usage", Map.of("prompt_tokens", 1, "total_tokens", 1)));
+                }
+            } catch (Exception error) {
+                status = 500;
+                response = "{\"error\":{\"message\":\"test handler failure\"}}".getBytes(StandardCharsets.UTF_8);
+            }
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, response.length);
+            try (var output = exchange.getResponseBody()) { output.write(response); }
+            finally { exchange.close(); }
+        });
+        server.start();
+        registry.add("app.embedding.base-url", () -> "http://127.0.0.1:" + server.getAddress().getPort()
+                + "/compatible-mode/v1");
+    }
+
+    @BeforeEach
+    void reset() {
+        assertThat(jdbc.getDataSource()).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT inet_server_port()", Integer.class)).isEqualTo(5432);
+        // 测试只允许连接显式指定的隔离映射端口。
+        assertThat(System.getProperty("spring.datasource.url")).contains(":55439/");
+        CALLS.set(0); BATCHES.clear(); INPUTS_SEEN.set(0);
+        FAIL_AFTER_INPUTS.set(Integer.MAX_VALUE); OUTPUT_DIMENSIONS.set(1024); DURING_CALL.set(null);
+    }
+
+    @AfterEach
+    void cleanup() {
+        for (Long id : ids) {
+            if (mapper.selectById(id) != null) persistence.deleteRecord(id);
+            vectorMapper.deleteBySource(id.toString());
+        }
+    }
+
+    @AfterAll
+    static void stopHttpServer() { if (server != null) server.stop(0); }
+
+    @Test
+    void storeSearchReplaceAndDeleteRealVectors() {
+        var transactions = saved("Java事务保证数据一致性。");
+        var cache = saved("Redis缓存提高读取性能。");
+        assertThat(CALLS.get()).isZero();
+        assertThat(service.vectorizeAndStore(transactions.getId())).isEqualTo(1);
+        assertThat(service.vectorizeAndStore(cache.getId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT bool_and(vector_dims(embedding)=1024) FROM vector_store", Boolean.class)).isTrue();
+        assertThat(mapper.selectById(transactions.getId()).getVectorStatus()).isEqualTo("COMPLETED");
+        assertThat(mapper.selectById(transactions.getId()).getChunkCount()).isEqualTo(1);
+        assertThat(countPending(transactions.getId())).isZero();
+        var hits = vectorStore.similaritySearch(SearchRequest.builder().query("事务隔离")
+                .filterExpression("kb_id == '" + transactions.getId() + "'").topK(5).build());
+        assertThat(hits).hasSize(1);
+        assertThat(hits.getFirst().getText()).isEqualTo(transactions.getDocumentText());
+        assertThat(hits.getFirst().getMetadata()).containsEntry("source_kb_id", transactions.getId().toString());
+
+        String oldId = jdbc.queryForObject("SELECT id::text FROM vector_store WHERE metadata->>'kb_id'=?",
+                String.class, transactions.getId().toString());
+        service.vectorizeAndStore(transactions.getId());
+        assertThat(activeIds(transactions.getId())).hasSize(1).doesNotContain(oldId);
+        persistence.deleteRecord(transactions.getId());
+        assertThat(activeIds(transactions.getId())).isEmpty();
+        assertThat(activeIds(cache.getId())).hasSize(1);
+    }
+
+    @Test
+    void secondBatchFailureKeepsPreviousVectorsThenSuccessfulRetryReplacesThem() {
+        var entity = saved("Java事务原有已完成向量。");
+        service.vectorizeAndStore(entity.getId());
+        List<String> oldIds = activeIds(entity.getId());
+        entity.setDocumentText("Java事务保证一致性。索引加快检索速度；缓存改善性能！".repeat(700));
+        entity.setTextLength(entity.getDocumentText().length());
+        mapper.update(null, com.baomidou.mybatisplus.core.toolkit.Wrappers.<KnowledgeBaseEntity>lambdaUpdate()
+                .eq(KnowledgeBaseEntity::getId, entity.getId())
+                .set(KnowledgeBaseEntity::getDocumentText, entity.getDocumentText())
+                .set(KnowledgeBaseEntity::getTextLength, entity.getTextLength()));
+        int expected = chunks.split(entity).size();
+        assertThat(expected).isGreaterThan(10);
+
+        CALLS.set(0); BATCHES.clear(); INPUTS_SEEN.set(0); FAIL_AFTER_INPUTS.set(10);
+        assertThatThrownBy(() -> service.vectorizeAndStore(entity.getId()))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> {
+                            assertThat(error.getErrorCode()).isEqualTo(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED);
+                            assertThat(error.getErrorCode().getCode()).isEqualTo(6006);
+                        });
+        assertThat(CALLS.get()).isGreaterThanOrEqualTo(2);
+        assertThat(BATCHES).allSatisfy(size -> assertThat(size).isBetween(1, 10));
+        assertThat(BATCHES.subList(0, BATCHES.size() - 1).stream().mapToInt(Integer::intValue).sum()).isEqualTo(10);
+        assertThat(activeIds(entity.getId())).containsExactlyElementsOf(oldIds);
+        assertThat(countPending(entity.getId())).isZero();
+        assertThat(mapper.selectById(entity.getId()).getChunkCount()).isEqualTo(1);
+
+        CALLS.set(0); BATCHES.clear(); INPUTS_SEEN.set(0); FAIL_AFTER_INPUTS.set(Integer.MAX_VALUE);
+        assertThat(service.vectorizeAndStore(entity.getId())).isEqualTo(expected);
+        assertThat(BATCHES).allSatisfy(size -> assertThat(size).isBetween(1, 10));
+        assertThat(BATCHES.stream().mapToInt(Integer::intValue).sum()).isEqualTo(expected);
+        assertThat(activeIds(entity.getId())).hasSize(expected).doesNotContainAnyElementsOf(oldIds);
+        assertThat(countPending(entity.getId())).isZero();
+    }
+
+    @Test
+    void mismatchedDimensionsFailAndRetainOldVectors() {
+        var entity = saved("Java事务保证数据一致性。");
+        service.vectorizeAndStore(entity.getId());
+        List<String> old = activeIds(entity.getId());
+        OUTPUT_DIMENSIONS.set(3);
+        assertThatThrownBy(() -> service.vectorizeAndStore(entity.getId())).isInstanceOf(BusinessException.class);
+        assertThat(activeIds(entity.getId())).containsExactlyElementsOf(old);
+        assertThat(countPending(entity.getId())).isZero();
+    }
+
+    @Test
+    void deletionWhileEmbeddingDoesNotResurrectDocumentOrVectors() {
+        var entity = saved("Java事务保证数据一致性。");
+        DURING_CALL.set(() -> persistence.deleteRecord(entity.getId()));
+        assertThatThrownBy(() -> service.vectorizeAndStore(entity.getId()))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND));
+        assertThat(mapper.selectById(entity.getId())).isNull();
+        assertThat(activeIds(entity.getId())).isEmpty();
+        assertThat(countPending(entity.getId())).isZero();
+    }
+
+    @Test
+    void activationCountMismatchRollsBackOldVectorDeletion() {
+        var entity = saved("Java事务保证数据一致性。");
+        service.vectorizeAndStore(entity.getId());
+        List<String> old = activeIds(entity.getId());
+        assertThatThrownBy(() -> persistence.activateVectorJob(entity.getId(), UUID.randomUUID().toString(), 1))
+                .isInstanceOf(BusinessException.class);
+        assertThat(activeIds(entity.getId())).containsExactlyElementsOf(old);
+        assertThat(mapper.selectById(entity.getId()).getChunkCount()).isEqualTo(1);
+    }
+
+    @Test
+    void tooShortAndMissingDocumentsNeverCallEmbedding() {
+        var entity = saved("12345");
+        assertThatThrownBy(() -> service.vectorizeAndStore(entity.getId())).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.vectorizeAndStore(Long.MAX_VALUE))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND));
+        assertThat(CALLS.get()).isZero();
+        assertThat(mapper.selectById(entity.getId()).getVectorStatus()).isEqualTo("NOT_INDEXED");
+    }
+
+    private KnowledgeBaseEntity saved(String text) {
+        var entity = new KnowledgeBaseEntity();
+        entity.setName("向量测试"); entity.setOriginalFilename("vector-test.txt");
+        entity.setFileHash(UUID.randomUUID().toString()); entity.setFileSize(100L); entity.setContentType("text/plain");
+        entity.setStorageKey("test/" + UUID.randomUUID()); entity.setStorageUrl("http://test.invalid/file");
+        entity.setDocumentText(text); entity.setTextLength(text.length());
+        persistence.save(entity); ids.add(entity.getId());
+        return entity;
+    }
+
+    private List<String> activeIds(Long id) {
+        return jdbc.queryForList("SELECT id::text FROM vector_store WHERE metadata->>'kb_id'=? ORDER BY id",
+                String.class, id.toString());
+    }
+
+    private int countPending(Long id) {
+        return jdbc.queryForObject("SELECT count(*) FROM vector_store WHERE metadata->>'source_kb_id'=? "
+                + "AND metadata->>'kb_vector_job_id' IS NOT NULL", Integer.class, id.toString());
+    }
+}

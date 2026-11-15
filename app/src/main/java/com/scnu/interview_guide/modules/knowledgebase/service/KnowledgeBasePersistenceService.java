@@ -6,6 +6,7 @@ import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
 import com.scnu.interview_guide.modules.knowledgebase.entity.VectorStatus;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseMapper;
+import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseVectorMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class KnowledgeBasePersistenceService {
     private final KnowledgeBaseMapper mapper;
+    private final KnowledgeBaseVectorMapper vectorMapper;
 
     /** 根据文件内容哈希查找已有文档。 */
     public Optional<KnowledgeBaseEntity> findByHash(String hash) {
@@ -59,7 +61,26 @@ public class KnowledgeBasePersistenceService {
     public String deleteRecord(Long id) {
         KnowledgeBaseEntity entity = mapper.findForUpdate(id);
         if (entity == null) throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);
+        vectorMapper.deleteBySource(id.toString());
         mapper.deleteById(id);
         return entity.getStorageKey();
+    }
+
+    /** 锁定文档后原子替换正式向量并保存分块数；模型调用必须已在事务外完成。 */
+    @Transactional
+    public void activateVectorJob(Long id, String jobId, int chunkCount) {
+        if (mapper.findForUpdate(id) == null) {
+            throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);
+        }
+        vectorMapper.deleteActive(id.toString());
+        int activated = vectorMapper.activateJob(id.toString(), jobId);
+        if (activated != chunkCount) {
+            throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED, "向量分块数量不一致");
+        }
+        mapper.update(null, Wrappers.<KnowledgeBaseEntity>lambdaUpdate()
+                .eq(KnowledgeBaseEntity::getId, id)
+                .set(KnowledgeBaseEntity::getChunkCount, chunkCount)
+                .set(KnowledgeBaseEntity::getVectorStatus, VectorStatus.COMPLETED.name())
+                .set(KnowledgeBaseEntity::getVectorError, null));
     }
 }
