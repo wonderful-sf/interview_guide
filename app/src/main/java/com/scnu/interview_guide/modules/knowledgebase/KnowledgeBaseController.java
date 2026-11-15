@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
+import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.modules.knowledgebase.dto.*;
@@ -32,23 +33,31 @@ public class KnowledgeBaseController {
     private final KnowledgeBaseQueryService queryService;
 
     @PostMapping("/query")
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 10)
     public Result<QueryResponse> query(@Valid @RequestBody QueryRequest request) {
         return Result.success(queryService.queryKnowledgeBase(request));
     }
 
     @PostMapping(value = "/query/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
     public Flux<ServerSentEvent<String>> queryStream(@Valid @RequestBody QueryRequest request) {
         return queryService.answerQuestionStream(request, List.of()).map(RagStreamEvents::data)
                 .onErrorResume(error -> Flux.just(RagStreamEvents.error(error)));
     }
 
     @PostMapping("/{id}/revectorize")
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 2)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 2)
     public Result<Void> revectorize(@PathVariable Long id) {
         enqueue.revectorize(id);
         return Result.success(null);
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 3)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 3)
     public Result<Map<String, Object>> upload(@RequestParam("file") MultipartFile file,
             @RequestParam(required = false) String name, @RequestParam(required = false) String category) {
         return Result.success(uploadService.uploadKnowledgeBase(file, name, category));

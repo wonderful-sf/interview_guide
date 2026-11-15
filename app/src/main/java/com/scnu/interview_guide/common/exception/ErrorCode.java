@@ -37,6 +37,8 @@ public enum ErrorCode {
     KNOWLEDGE_BASE_PARSE_FAILED(6002, "知识库解析失败"),
     KNOWLEDGE_BASE_QUERY_FAILED(6004, "知识库查询失败"),
     KNOWLEDGE_BASE_VECTORIZATION_FAILED(6006, "知识库向量化失败"),
+    // ========== 限流错误 8xxx ==========
+    RATE_LIMIT_EXCEEDED(8001, "请求过于频繁，请稍后再试"),
     // ========== 面试日程错误 9xxx ==========
     INTERVIEW_SCHEDULE_NOT_FOUND(9001, "面试日程不存在"),
     PROVIDER_NOT_FOUND(11001, "LLM Provider不存在"),

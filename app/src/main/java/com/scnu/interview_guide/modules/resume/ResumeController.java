@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.resume;
 
+import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.modules.resume.dto.ResumeDetailDTO;
 import com.scnu.interview_guide.modules.resume.dto.ResumeListItemDTO;
@@ -43,6 +44,8 @@ public class ResumeController {
      */
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "上传简历", description = "上传简历文件并提取文本内容，支持 PDF、Word、TXT 格式")
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
     public Result<Map<String, Object>> upload(@RequestParam("file") MultipartFile file) {
         log.info("收到简历上传请求: filename={}, size={}", file.getOriginalFilename(), file.getSize());
 
@@ -108,6 +111,8 @@ public class ResumeController {
     /** 重新分析简历，供失败后的手动重试使用。 */
     @PostMapping("/{id}/reanalyze")
     @Operation(summary = "重新分析简历")
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 2)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 2)
     public Result<Void> reanalyze(@PathVariable Long id) {
         uploadService.reanalyze(id);
         return Result.success();

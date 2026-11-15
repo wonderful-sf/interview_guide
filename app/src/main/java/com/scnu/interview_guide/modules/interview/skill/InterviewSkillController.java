@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.interview.skill;
 
+import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -33,6 +34,7 @@ public class InterviewSkillController {
     }
 
     @PostMapping("/parse-jd")
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
     public Result<List<InterviewSkillService.CategoryDTO>> parseJd(@Valid @RequestBody ParseJdRequest request) {
         return Result.success(skillService.parseJd(request.jdText()));
     }

@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.llmprovider;
 
+import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO;
 import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.*;
@@ -14,14 +15,24 @@ import java.util.List;
 @RequiredArgsConstructor
 public class LlmProviderController {
     private final LlmProviderConfigService service;
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 30)
     @GetMapping("/list") public Result<List<ProviderDTO>> list() {return Result.success(service.listProviders());}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 30)
     @GetMapping("/{id}") public Result<ProviderDTO> get(@PathVariable String id) {return Result.success(service.getProvider(id));}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @PostMapping public Result<Void> create(@Valid @RequestBody CreateRequest r) {service.createProvider(r);return Result.success(null);}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @PutMapping("/{id}") public Result<Void> update(@PathVariable String id,@Valid @RequestBody UpdateRequest r) {service.updateProvider(id,r);return Result.success(null);}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @DeleteMapping("/{id}") public Result<Void> delete(@PathVariable String id) {service.deleteProvider(id);return Result.success(null);}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
     @PostMapping("/{id}/test") public Result<TestResult> test(@PathVariable String id) {return Result.success(service.testProvider(id));}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @PostMapping("/reload") public Result<Void> reload() {service.reloadProviders();return Result.success(null);}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 30)
     @GetMapping("/default-provider") public Result<DefaultProvider> defaults() {return Result.success(service.getDefaultProvider());}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @PutMapping("/default-provider") public Result<Void> defaultChat(@RequestBody DefaultProvider r) {service.updateDefaultProvider(r);return Result.success(null);}
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @PutMapping("/default-embedding-provider") public Result<Void> defaultEmbedding(@RequestBody DefaultProvider r) {service.updateDefaultEmbeddingProvider(r);return Result.success(null);}
 }

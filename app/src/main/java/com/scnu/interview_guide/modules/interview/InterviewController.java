@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.interview;
 
+import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.modules.interview.dto.*;
 import com.scnu.interview_guide.modules.interview.service.*;
@@ -17,6 +18,8 @@ public class InterviewController {
     private final InterviewSessionService sessions;
     private final InterviewHistoryService history;
     @GetMapping public Result<List<SessionListItemDTO>> list() { return Result.success(history.list()); }
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
     @PostMapping public Result<InterviewSessionDTO> create(@Valid @RequestBody CreateInterviewRequest request) {
         return Result.success(sessions.createSession(request));
     }
@@ -27,6 +30,7 @@ public class InterviewController {
     @GetMapping("/{id}/question") public Result<Map<String,Object>> question(@PathVariable String id) {
         return Result.success(sessions.currentQuestion(id));
     }
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
     @PostMapping("/{id}/answers") public Result<SubmitAnswerResponse> submit(@PathVariable String id, @Valid @RequestBody AnswerRequest request) {
         return Result.success(sessions.submit(id, request));
     }

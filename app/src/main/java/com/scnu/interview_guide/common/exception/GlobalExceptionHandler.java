@@ -5,6 +5,8 @@ import com.scnu.interview_guide.common.result.Result;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -20,6 +22,13 @@ import java.util.stream.Collectors;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    /** 限流发生在流启动之前；明确返回 JSON，避免 SSE 内容协商导致错误提示丢失。 */
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<Result<Void>> handleRateLimit(RateLimitExceededException e) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                .body(Result.error(e.getErrorCode().getCode(), e.getMessage()));
+    }
 
     /**
      * 处理业务异常

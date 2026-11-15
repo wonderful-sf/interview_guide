@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
+import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.*;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
@@ -31,6 +32,8 @@ public class KnowledgeBaseQuestionController {
     @DeleteMapping("/questions/{questionId}")
     public Result<Void> delete(@PathVariable Long questionId) { service.deleteQuestion(questionId); return Result.success(null); }
     @PostMapping("/{id}/questions/generate")
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 2)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 2)
     public Result<GenerationStatus> generate(@PathVariable Long id,@Valid @RequestBody GenerateRequest request) { return Result.success(generation.submit(id,request)); }
     @GetMapping("/{id}/questions/generation-status")
     public Result<GenerationStatus> generationStatus(@PathVariable Long id) { return Result.success(generation.getStatus(id)); }
