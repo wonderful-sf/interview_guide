@@ -16,6 +16,14 @@ public class InterviewSessionEntity {
     private String resumeText;
     private String skillId;
     private String difficulty;
+    private String sourceType;
+    private Long knowledgeBaseId;
+    private String interviewCategory;
+
+    /** 兼容旧的内存记录，数据库记录由V12补齐来源。 */
+    public String getSourceType() {
+        return sourceType!=null ? sourceType : resumeId==null ? "GENERAL" : "RESUME";
+    }
     private Integer totalQuestions;
     private Integer currentQuestionIndex;
     private String questionsJson;

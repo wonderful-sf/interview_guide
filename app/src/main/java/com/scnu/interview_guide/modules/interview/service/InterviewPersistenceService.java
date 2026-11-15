@@ -70,7 +70,23 @@ public class InterviewPersistenceService {
     /** 出题成功后短事务保存会话，不把模型请求放入事务。 */
     @Transactional
     public InterviewSessionEntity create(CreateInterviewRequest request, String resumeText, List<InterviewQuestionDTO> questions) {
+        return insertSession(request,resumeText,questions,null,null);
+    }
+
+    /** 保存知识库抽题结果及来源，不依赖原题记录，删除或重建题库不影响面试。 */
+    @Transactional
+    public InterviewSessionEntity createFromQuestions(List<InterviewQuestionDTO> questions,String skillId,
+            String difficulty,Long knowledgeBaseId,String category) {
+        var request=new CreateInterviewRequest("",questions.size(),null,null,null,skillId,difficulty,null,null,null);
+        return insertSession(request,"",questions,knowledgeBaseId,category);
+    }
+
+    /** 两种创建入口共用持久化字段和题面快照，调用方负责事务。 */
+    private InterviewSessionEntity insertSession(CreateInterviewRequest request,String resumeText,List<InterviewQuestionDTO> questions,
+            Long knowledgeBaseId,String category) {
         InterviewSessionEntity e = new InterviewSessionEntity();
+        e.setKnowledgeBaseId(knowledgeBaseId); e.setInterviewCategory(category);
+        e.setSourceType(knowledgeBaseId!=null ? "KNOWLEDGE_BASE" : request.resumeId()==null ? "GENERAL" : "RESUME");
         e.setSessionId(UUID.randomUUID().toString().replace("-", "").substring(0, 16));
         e.setRequestId(request.requestId()); e.setResumeId(request.resumeId()); e.setResumeText(resumeText);
         e.setSkillId(request.skillId()); e.setDifficulty(request.difficulty() == null ? "mid" : request.difficulty());

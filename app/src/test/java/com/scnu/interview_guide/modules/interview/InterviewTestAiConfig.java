@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 public class InterviewTestAiConfig {
     public static class State {
         public final AtomicInteger questionCalls = new AtomicInteger();
+        public final AtomicReference<String> evaluationPrompt = new AtomicReference<>();
         public final AtomicInteger evaluationCalls = new AtomicInteger();
         public final AtomicBoolean failEvaluation = new AtomicBoolean();
         public volatile CountDownLatch started = new CountDownLatch(0);
@@ -29,6 +30,7 @@ public class InterviewTestAiConfig {
             String content = prompt.getContents();
             String result;
             if (content.contains("\"questionEvaluations\"")) {
+                state.evaluationPrompt.set(content);
                 state.evaluationCalls.incrementAndGet(); state.started.countDown();
                 if (state.delayMillis > 0) try { Thread.sleep(state.delayMillis); }
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }

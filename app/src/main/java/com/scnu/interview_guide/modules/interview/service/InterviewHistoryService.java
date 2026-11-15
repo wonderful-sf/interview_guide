@@ -31,7 +31,7 @@ public class InterviewHistoryService {
                     reference == null ? List.of() : reference.keyPoints(), a.getAnsweredAt());
         }).toList();
         return new InterviewDetailDTO(e.getId(), id, e.getTotalQuestions(), e.getStatus(), e.getEvaluateStatus(),
-                e.getEvaluateError(), e.getOverallScore(), e.getResumeId() == null ? "GENERAL" : "RESUME", null,
+                e.getEvaluateError(), e.getOverallScore(), e.getSourceType(), e.getKnowledgeBaseId(),
                 report == null ? null : report.overallFeedback(), e.getCreatedAt(), e.getCompletedAt(), questions,
                 report == null ? List.of() : report.strengths(), report == null ? List.of() : report.improvements(),
                 report == null ? List.of() : report.referenceAnswers(), answerDetails);

@@ -44,7 +44,7 @@ public class KnowledgeBaseBrowserTestServer {
     }
 
     /** 仅测试入口使用：一次调用等待一秒，让浏览器能观察到处理中状态。 */
-    private static HttpServer startEmbeddingStub() throws Exception {
+    public static HttpServer startEmbeddingStub() throws Exception {
         var json = new ObjectMapper();
         var allowFailureCase = new AtomicBoolean(false);
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 18091), 0);

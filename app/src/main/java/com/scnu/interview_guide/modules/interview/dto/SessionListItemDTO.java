@@ -10,7 +10,7 @@ public record SessionListItemDTO(String sessionId, String skillId, String diffic
     public static SessionListItemDTO from(InterviewSessionEntity e) {
         return new SessionListItemDTO(e.getSessionId(), e.getSkillId(), e.getDifficulty(), e.getResumeId(),
                 e.getTotalQuestions(), e.getStatus(), e.getEvaluateStatus(), e.getEvaluateError(),
-                e.getOverallScore(), e.getResumeId() == null ? "GENERAL" : "RESUME", null, null,
+                e.getOverallScore(), e.getSourceType(), e.getKnowledgeBaseId(), e.getInterviewCategory(),
                 e.getCreatedAt(), e.getCompletedAt());
     }
 }

@@ -119,13 +119,16 @@ export default function StartKnowledgeBaseInterviewModal({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               onClick={e => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="start-kb-interview-title"
               className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-lg w-full"
             >
               <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-700">
                 <div className="flex items-center gap-2">
                   <Play className="w-5 h-5 text-primary-500" />
                   <div>
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">开始知识库面试</h3>
+                    <h3 id="start-kb-interview-title" className="text-lg font-bold text-slate-900 dark:text-white">开始知识库面试</h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       仅从 <span className="font-medium">{knowledgeBase?.name}</span> 的已启用题目抽题
                     </p>

@@ -53,6 +53,15 @@ public class InterviewSessionService {
         return dto(persistence.create(request, text, generated));
     }
 
+    /** 题库入口复用文字面试，保存已抽出的题面，不经过AI生成或简历幂等逻辑。 */
+    public InterviewSessionDTO createSessionFromQuestions(List<InterviewQuestionDTO> questions,String provider,
+            String skillId,String difficulty,Long knowledgeBaseId,String category) {
+        if(provider!=null && !provider.isBlank())
+            throw new BusinessException(ErrorCode.BAD_REQUEST,"多模型选择尚未接入，请使用默认模型");
+        if(questions==null || questions.isEmpty()) throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_NOT_FOUND);
+        return dto(persistence.createFromQuestions(questions,skillId,difficulty,knowledgeBaseId,category));
+    }
+
     /** 查询会话并合并已持久化的草稿与评分。 */
     public InterviewSessionDTO getSession(String id) { return dto(persistence.require(id)); }
 
@@ -97,6 +106,6 @@ public class InterviewSessionService {
     /** 组装与原前端一致的会话结构。 */
     private InterviewSessionDTO dto(InterviewSessionEntity e) {
         return new InterviewSessionDTO(e.getSessionId(), e.getResumeText(), e.getTotalQuestions(),
-                e.getCurrentQuestionIndex(), persistence.questionsWithAnswers(e), e.getStatus(), null, null);
+                e.getCurrentQuestionIndex(), persistence.questionsWithAnswers(e), e.getStatus(), e.getKnowledgeBaseId(), e.getInterviewCategory());
     }
 }

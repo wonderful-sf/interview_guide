@@ -37,7 +37,9 @@ public class AnswerEvaluationService {
     public InterviewReportDTO evaluateInterview(String id, String resumeText, List<InterviewQuestionDTO> questions, String skillId) {
         try {
             String resume = data("resume", limit(resumeText, 3000));
-            String reference = skills.buildEvaluationReferenceSectionSafe(skillId);
+            String reference = questionReferences(questions);
+            if(reference.isBlank()) reference = skills.buildEvaluationReferenceSectionSafe(skillId);
+            else reference = data("question-references",reference);
             var evaluations = new HashMap<Integer, QuestionEvalDTO>();
             var reports = new ArrayList<BatchReportDTO>();
             for (var batch : batches(questions)) {
@@ -63,7 +65,9 @@ public class AnswerEvaluationService {
                 String category = q.category() == null ? "综合能力" : q.category();
                 details.add(new QuestionEvaluation(q.questionIndex(), q.question(), category, answer, score,
                         answer.isBlank() ? "未作答，计0分。" : evaluation.feedback()));
-                references.add(new ReferenceAnswer(q.questionIndex(), q.question(), evaluation.referenceAnswer(), evaluation.keyPoints()));
+                references.add(new ReferenceAnswer(q.questionIndex(), q.question(),
+                        q.referenceAnswer()==null || q.referenceAnswer().isBlank() ? evaluation.referenceAnswer() : q.referenceAnswer(),
+                        q.referenceAnswer()==null || q.referenceAnswer().isBlank() ? evaluation.keyPoints() : q.keyPoints()==null ? List.of() : q.keyPoints()));
                 categories.computeIfAbsent(category, key -> new ArrayList<>()).add(score);
             }
             var scores = categories.entrySet().stream().map(e -> new CategoryScore(e.getKey(),
@@ -78,6 +82,16 @@ public class AnswerEvaluationService {
             log.error("面试评估失败: sessionId={}", id, ErrorLogSanitizer.forLogging(e));
             throw new BusinessException(ErrorCode.INTERVIEW_EVALUATION_FAILED, "面试评估失败，请稍后重试");
         }
+    }
+
+    /** 优先使用题面快照里的答案、要点和评分规则，缺省时才使用Skill参考资料。 */
+    private String questionReferences(List<InterviewQuestionDTO> questions) {
+        return questions.stream().filter(q -> (q.referenceAnswer()!=null && !q.referenceAnswer().isBlank())
+                        || (q.scoringRubric()!=null && !q.scoringRubric().isBlank()) || (q.keyPoints()!=null && !q.keyPoints().isEmpty()))
+                .map(q -> "问题"+(q.questionIndex()+1)+"："+q.question()
+                        +"\n参考答案："+(q.referenceAnswer()==null ? "" : q.referenceAnswer())
+                        +"\n评分要点："+(q.keyPoints()==null ? List.of() : q.keyPoints())
+                        +"\n评分规则："+(q.scoringRubric()==null ? "" : q.scoringRubric())).collect(Collectors.joining("\n\n"));
     }
 
     /** 主问题和它的追问不拆开，避免模型丢失上下文。 */

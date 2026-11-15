@@ -25,6 +25,7 @@ public enum ErrorCode {
     INTERVIEW_NOT_COMPLETED(3005, "面试尚未完成"),
     INTERVIEW_ALREADY_COMPLETED(3006, "面试已结束"),
     INTERVIEW_REPORT_NOT_READY(3007, "面试报告尚未生成"),
+    INTERVIEW_QUESTION_INSUFFICIENT(3009, "符合条件的面试问题不足"),
     // ========== 文件存储错误 4xxx ==========
     STORAGE_UPLOAD_FAILED(4001, "文件上传失败"),
     STORAGE_DOWNLOAD_FAILED(4002, "文件下载失败"),
