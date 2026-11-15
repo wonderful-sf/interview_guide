@@ -6,6 +6,10 @@ import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity
 import com.scnu.interview_guide.modules.knowledgebase.mapper.*;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeAll;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
@@ -21,6 +25,10 @@ import static org.mockito.Mockito.*;
 
 /** 验证输入边界、执行范围和失败语义；实际向量SQL另由隔离pgvector集成测试验证。 */
 class KnowledgeBaseVectorSearchTests {
+    @BeforeAll static void initializeLambdaMetadata() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "unit-test"),
+                KnowledgeBaseEntity.class);
+    }
     private final KnowledgeBaseMapper mapper = mock(KnowledgeBaseMapper.class);
     private final VectorStore store = mock(VectorStore.class);
     private final KnowledgeBaseVectorService service = new KnowledgeBaseVectorService(mapper,
@@ -80,7 +88,7 @@ class KnowledgeBaseVectorSearchTests {
 
     @Test void noHitsAreEmptyButUpstreamFailuresAre6004WithoutUnfilteredRetry() {
         when(mapper.selectList(any())).thenReturn(List.of(entity(1L)));
-        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(), null)
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of()).thenReturn(null)
                 .thenThrow(new IllegalStateException("test secret and question must not escape"));
         assertThat(service.similaritySearch("事务", List.of(1L), 8, .28)).isEmpty();
         assertThat(service.similaritySearch("事务", List.of(1L), 8, 1)).isEmpty();

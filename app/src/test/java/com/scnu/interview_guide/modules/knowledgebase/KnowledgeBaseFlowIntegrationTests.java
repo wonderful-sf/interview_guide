@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.*;
 @EnabledIfSystemProperty(named = "knowledgebase.flow.integration", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.knowledge-base.vectorization.enabled=false",
+        "app.embedding.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "app.ai.api-key=test-ai-key", "app.ai.model=test-model",
         "app.storage.endpoint=http://127.0.0.1:${knowledgebase.test.storage-port}",
@@ -107,7 +108,9 @@ class KnowledgeBaseFlowIntegrationTests {
         assertThat(stats.path("processingCount").asLong()).isZero();
         assertThat(request("PUT", "/" + first + "/category", "{\"category\":\"" + "x".repeat(101) + "\"}").path("code").asInt()).isEqualTo(400);
         assertThat(request("POST", "/" + first + "/revectorize", "{}").path("code").asInt()).isEqualTo(400);
-        assertThat(request("POST", "/query", "{}").path("code").asInt()).isEqualTo(405);
+        assertThat(request("POST", "/query", "{}").path("code").asInt()).isEqualTo(400);
+        assertThat(request("POST", "/query", "{\"knowledgeBaseIds\":[" + first + "],\"question\":\"事务\"}")
+                .path("message").asText()).contains("Embedding");
     }
 
     @Test void rejectsUnsupportedBlankScannedAndMissingDocuments() throws Exception {

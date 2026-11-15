@@ -1,4 +1,4 @@
-package com.scnu.interview_guide.modules.knowledgebase.controller;
+package com.scnu.interview_guide.modules.knowledgebase;
 
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/** 文档管理与后台向量化接口；语义问答与题库接口尚未开放。 */
+/** 文档管理、后台向量化与同步 RAG 问答接口。 */
 @RestController
 @RequestMapping("/api/knowledgebase")
 @RequiredArgsConstructor
@@ -27,6 +27,12 @@ public class KnowledgeBaseController {
     private final KnowledgeBaseDeleteService deleteService;
     private final FileStorageService storage;
     private final KnowledgeBaseVectorEnqueueService enqueue;
+    private final KnowledgeBaseQueryService queryService;
+
+    @PostMapping("/query")
+    public Result<QueryResponse> query(@Valid @RequestBody QueryRequest request) {
+        return Result.success(queryService.queryKnowledgeBase(request));
+    }
 
     @PostMapping("/{id}/revectorize")
     public Result<Void> revectorize(@PathVariable Long id) {

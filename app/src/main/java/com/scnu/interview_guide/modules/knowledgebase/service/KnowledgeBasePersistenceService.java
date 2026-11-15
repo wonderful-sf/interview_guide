@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.List;
 
 /** 只管理短数据库事务，不在事务中解析文档或请求对象存储。 */
 @Service
@@ -64,6 +65,17 @@ public class KnowledgeBasePersistenceService {
         int updated = mapper.update(null, Wrappers.<KnowledgeBaseEntity>lambdaUpdate()
                 .eq(KnowledgeBaseEntity::getId, id).set(KnowledgeBaseEntity::getCategory, category));
         if (updated == 0) throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);
+    }
+
+    /** 每次有效检索后给选中文档各加一次提问参与数；无命中或后续生成失败也计数。 */
+    @Transactional
+    public void incrementQuestionCounts(List<Long> ids) {
+        List<Long> uniqueIds = ids.stream().distinct().toList();
+        int updated = mapper.update(null, Wrappers.<KnowledgeBaseEntity>lambdaUpdate()
+                .in(KnowledgeBaseEntity::getId, uniqueIds).setSql("question_count=question_count+1"));
+        if (updated != uniqueIds.size()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "选中的知识库已不存在，请刷新后重试");
+        }
     }
 
     /** 锁定并删除记录，返回待清理的文件键；远程删除由调用者在提交后执行。 */

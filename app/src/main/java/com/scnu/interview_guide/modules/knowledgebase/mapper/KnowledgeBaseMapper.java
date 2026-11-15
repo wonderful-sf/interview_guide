@@ -20,6 +20,9 @@ public interface KnowledgeBaseMapper extends BaseMapper<KnowledgeBaseEntity> {
     @Select("SELECT COALESCE(SUM(access_count),0) FROM knowledge_bases")
     long sumAccessCount();
 
+    @Select("SELECT COALESCE(SUM(question_count),0) FROM knowledge_bases")
+    long sumQuestionCount();
+
     @Select("SELECT * FROM knowledge_bases WHERE id=#{id} FOR UPDATE")
     KnowledgeBaseEntity findForUpdate(@Param("id") Long id);
 }

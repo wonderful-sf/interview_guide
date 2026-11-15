@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /** 列表、分类、关键词搜索与统计，不触发解析或模型请求。 */
 @Service
@@ -79,9 +81,21 @@ public class KnowledgeBaseListService {
                 .orderByDesc(KnowledgeBaseEntity::getUploadedAt, KnowledgeBaseEntity::getId));
     }
 
-    /** 汇总文档和访问量；未接入 RAG 时提问次数如实为零。 */
+    /** 按选择顺序返回知识库名称，不加载正文；重复ID只保留一次。 */
+    public List<String> getKnowledgeBaseNames(List<Long> ids) {
+        Map<Long, String> names = mapper.selectList(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
+                        .select(KnowledgeBaseEntity::getId, KnowledgeBaseEntity::getName)
+                        .in(KnowledgeBaseEntity::getId, ids)).stream()
+                .collect(Collectors.toMap(KnowledgeBaseEntity::getId, KnowledgeBaseEntity::getName));
+        if (names.size() != ids.stream().distinct().count()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "选中的知识库已不存在，请刷新后重试");
+        }
+        return ids.stream().distinct().map(names::get).toList();
+    }
+
+    /** 汇总文档、提问参与次数和访问量。 */
     public KnowledgeBaseStatsDTO getStatistics() {
-        return new KnowledgeBaseStatsDTO(mapper.selectCount(null), 0, mapper.sumAccessCount(),
+        return new KnowledgeBaseStatsDTO(mapper.selectCount(null), mapper.sumQuestionCount(), mapper.sumAccessCount(),
                 mapper.selectCount(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
                         .eq(KnowledgeBaseEntity::getVectorStatus, VectorStatus.COMPLETED.name())),
                 mapper.selectCount(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
