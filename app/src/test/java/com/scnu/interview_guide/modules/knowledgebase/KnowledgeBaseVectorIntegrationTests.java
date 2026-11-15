@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import tools.jackson.databind.ObjectMapper;
 
@@ -45,6 +46,7 @@ class KnowledgeBaseVectorIntegrationTests {
     private static final AtomicInteger FAIL_AFTER_INPUTS = new AtomicInteger(Integer.MAX_VALUE);
     private static final AtomicInteger OUTPUT_DIMENSIONS = new AtomicInteger(1024);
     private static final AtomicReference<Runnable> DURING_CALL = new AtomicReference<>();
+    private static final AtomicReference<String> LAST_INPUT = new AtomicReference<>();
 
     @Autowired KnowledgeBasePersistenceService persistence;
     @Autowired KnowledgeBaseVectorService service;
@@ -71,6 +73,7 @@ class KnowledgeBaseVectorIntegrationTests {
                     throw new IllegalStateException("unexpected embedding request");
                 }
                 var inputs = request.path("input");
+                LAST_INPUT.set(inputs.toString());
                 BATCHES.add(inputs.size());
                 int seen = INPUTS_SEEN.addAndGet(inputs.size());
                 Runnable hook = DURING_CALL.getAndSet(null);
@@ -84,7 +87,9 @@ class KnowledgeBaseVectorIntegrationTests {
                     for (int i = 0; i < inputs.size(); i++) {
                         float[] vector = new float[OUTPUT_DIMENSIONS.get()];
                         // 固定测试向量，仅验证存取与过滤，不评估真实模型语义质量。
-                        vector[inputs.get(i).asText().contains("事务") ? 0 : 1] = 1;
+                        String input = inputs.get(i).asText();
+                        if (input.contains("混合")) { vector[0] = .8f; vector[1] = .6f; }
+                        else vector[input.contains("事务") ? 0 : 1] = 1;
                         data.add(Map.of("object", "embedding", "index", i, "embedding", vector));
                     }
                     response = JSON.writeValueAsBytes(Map.of("object", "list", "model", "test-embedding",
@@ -232,6 +237,97 @@ class KnowledgeBaseVectorIntegrationTests {
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND));
         assertThat(CALLS.get()).isZero();
         assertThat(mapper.selectById(entity.getId()).getVectorStatus()).isEqualTo("FAILED");
+    }
+
+    @Test
+    void semanticSearchEmbedsQuestionRanksScoresAndReturnsSelectedSources() {
+        var transactions = saved("Java事务保证数据一致性。");
+        var mixed = saved("混合索引和持久化知识。");
+        var cache = saved("Redis缓存提高读取性能。");
+        for (var entity : List.of(transactions, mixed, cache)) vectorize(entity.getId());
+        var scope = List.of(transactions.getId(), mixed.getId(), cache.getId());
+        int before = CALLS.get();
+
+        var hits = service.similaritySearch("  事务隔离级别  ", scope, 8, .28);
+        assertThat(CALLS.get()).isEqualTo(before + 1);
+        assertThat(LAST_INPUT.get()).isEqualTo("[\"事务隔离级别\"]");
+        assertThat(hits).hasSize(2);
+        assertThat(hits.getFirst().getText()).isEqualTo(transactions.getDocumentText());
+        assertThat(hits.getFirst().getScore()).isCloseTo(1, within(.0001));
+        assertThat(hits.get(1).getScore()).isCloseTo(.8, within(.0001));
+        assertThat(hits.getFirst().getMetadata())
+                .containsEntry("kb_id", transactions.getId().toString())
+                .containsEntry("source_kb_id", transactions.getId().toString())
+                .containsEntry("source_name", "向量测试")
+                .containsEntry("source_filename", "vector-test.txt")
+                .containsEntry("chunk_index", 0).containsEntry("total_chunks", 1)
+                .doesNotContainKeys("kb_vector_job_id", "kb_vector_attempt_id");
+        assertThat(service.similaritySearch("事务隔离", scope, 1, .28)).hasSize(1)
+                .first().extracting(Document::getText).isEqualTo(transactions.getDocumentText());
+        assertThat(service.similaritySearch("事务隔离", scope, 8, .9)).hasSize(1);
+        assertThat(service.similaritySearch("事务隔离", List.of(cache.getId()), 8, .28)).isEmpty();
+        assertThat(mapper.selectById(transactions.getId()).getQuestionCount()).isZero();
+        assertThat(mapper.selectById(transactions.getId()).getAccessCount()).isEqualTo(1);
+    }
+
+    @Test
+    void databaseFilterExcludesTemporaryAndOtherSourcesBeforeLimit() {
+        var selected = saved("混合索引和持久化知识。");
+        var other = saved("Java事务保证数据一致性。");
+        vectorize(selected.getId()); vectorize(other.getId());
+        var pending = new Document("事务临时块不能召回", Map.of(
+                "kb_id", "pending:" + selected.getId() + ":test",
+                "source_kb_id", selected.getId().toString(), "kb_vector_job_id", "test-pending"));
+        vectorStore.add(List.of(pending));
+
+        var hits = service.similaritySearch("事务隔离", List.of(selected.getId()), 1, .28);
+        assertThat(hits).hasSize(1);
+        assertThat(hits.getFirst().getText()).isEqualTo(selected.getDocumentText());
+        assertThat(hits.getFirst().getScore()).isCloseTo(.8, within(.0001));
+        assertThat(countPending(selected.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void unfinishedOrMissingKnowledgeBasesRejectSearchWithoutModelCall() {
+        var entity = saved("Java事务保证数据一致性。");
+        for (String status : List.of("NOT_INDEXED", "PENDING", "PROCESSING", "FAILED")) {
+            jdbc.update("UPDATE knowledge_bases SET vector_status=? WHERE id=?", status, entity.getId());
+            assertThatThrownBy(() -> service.similaritySearch("事务", List.of(entity.getId()), 8, .28))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST));
+        }
+        assertThatThrownBy(() -> service.similaritySearch("事务", List.of(Long.MAX_VALUE), 8, .28))
+                .isInstanceOf(BusinessException.class);
+        assertThat(CALLS.get()).isZero();
+    }
+
+    @Test
+    void embeddingSearchErrorIsNotAnEmptyAnswerOrAnUnfilteredRetry() {
+        var entity = saved("Java事务保证数据一致性。");
+        vectorize(entity.getId());
+        var old = activeIds(entity.getId());
+        int before = CALLS.get(); FAIL_AFTER_INPUTS.set(0);
+        assertThatThrownBy(() -> service.similaritySearch("事务", List.of(entity.getId()), 8, .28))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED));
+        assertThat(CALLS.get()).isEqualTo(before + 1);
+        assertThat(activeIds(entity.getId())).containsExactlyElementsOf(old);
+        assertThat(mapper.selectById(entity.getId()).getVectorStatus()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void deleteOrRequeueDuringQueryEmbeddingDoesNotReturnOldChunks() {
+        var deleted = saved("Java事务保证数据一致性。");
+        vectorize(deleted.getId());
+        DURING_CALL.set(() -> persistence.deleteRecord(deleted.getId()));
+        assertThat(service.similaritySearch("事务", List.of(deleted.getId()), 8, .28)).isEmpty();
+
+        var requeued = saved("Java事务保证数据一致性。");
+        vectorize(requeued.getId());
+        DURING_CALL.set(() -> tasks.prepare(requeued.getId()));
+        assertThat(service.similaritySearch("事务", List.of(requeued.getId()), 8, .28)).isEmpty();
+        assertThat(activeIds(requeued.getId())).hasSize(1);
+        assertThat(mapper.selectById(requeued.getId()).getVectorStatus()).isEqualTo("PENDING");
     }
 
     private int vectorize(Long id) {
