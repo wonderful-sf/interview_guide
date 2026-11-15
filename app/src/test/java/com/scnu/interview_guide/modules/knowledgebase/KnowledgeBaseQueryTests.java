@@ -5,6 +5,9 @@ import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QueryRequest;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
+import com.scnu.interview_guide.common.ai.EmbeddingAccess;
+import com.scnu.interview_guide.modules.knowledgebase.metrics.RagMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -65,7 +68,7 @@ class KnowledgeBaseQueryTests {
     }
 
     private void ready() {
-        when(vectors.similaritySearch("事务", List.of(1L), 8, .28)).thenReturn(List.of(new Document("Java事务保证数据一致性。")));
+        when(vectors.similaritySearch("事务", List.of(1L), 20, .25)).thenReturn(List.of(new Document("Java事务保证数据一致性。")));
         when(lists.getKnowledgeBaseNames(List.of(1L))).thenReturn(List.of("笔记"));
     }
 
@@ -89,7 +92,7 @@ class KnowledgeBaseQueryTests {
         var docs = List.of(new Document(" ", Map.of("kb_id", "1")),
                 new Document("Java事务保证数据一致性。", Map.of("kb_id", "1", "source_name", "笔记\n[恶意](https://evil.invalid)",
                         "source_filename", "<script>.txt", "chunk_index", 0, "total_chunks", 2)));
-        when(vectors.similaritySearch("事务", List.of(1L), 8, .28)).thenReturn(docs);
+        when(vectors.similaritySearch("事务", List.of(1L), 20, .25)).thenReturn(docs);
         when(lists.getKnowledgeBaseNames(List.of(1L))).thenReturn(List.of("笔记"));
         var result = service(true, "根据片段 [S1] 回答。").queryKnowledgeBase(new QueryRequest(List.of(1L, 1L), " 事务 "));
         assertThat(result.answer()).contains("[S1]", "第 1/2 个片段", "\\[恶意\\]\\(https://evil\\.invalid\\)", "\\<script\\>")
@@ -98,12 +101,12 @@ class KnowledgeBaseQueryTests {
     }
 
     @Test void onlyBlankChunksDoNotCallChatAndSelectionErrorsAreNotChangedTo6004() throws Exception {
-        when(vectors.similaritySearch("事务", List.of(1L), 8, .28)).thenReturn(List.of(new Document(" ")));
+        when(vectors.similaritySearch("事务", List.of(1L), 20, .25)).thenReturn(List.of(new Document(" ")));
         when(lists.getKnowledgeBaseNames(List.of(1L))).thenReturn(List.of("笔记"));
         var service = service(true, "should not be used");
         assertThat(service.queryKnowledgeBase(new QueryRequest(List.of(1L), "事务")).answer()).contains("未检索到相关信息");
         assertThat(calls.get()).isZero();
-        when(vectors.similaritySearch("事务", List.of(1L), 8, .28))
+        when(vectors.similaritySearch("事务", List.of(1L), 20, .25))
                 .thenThrow(new BusinessException(ErrorCode.BAD_REQUEST, "请选择已完成文档"));
         assertThatThrownBy(() -> service.queryKnowledgeBase(new QueryRequest(List.of(1L), "事务")))
                 .isInstanceOfSatisfying(BusinessException.class,
@@ -124,7 +127,10 @@ class KnowledgeBaseQueryTests {
     private KnowledgeBaseQueryService service(boolean enabled, ChatModel model) throws Exception {
         var beans = new StaticListableBeanFactory();
         if (enabled) beans.addBean("vectors", vectors);
+        var properties = new KnowledgeBaseQueryProperties();
+        properties.getRewrite().setEnabled(false);
         return new KnowledgeBaseQueryService(beans.getBeanProvider(KnowledgeBaseVectorService.class), lists,
-                persistence, ChatClient.builder(model).build(), new PromptSanitizer(), new DefaultResourceLoader());
+                persistence, ChatClient.builder(model).build(), new PromptSanitizer(), new DefaultResourceLoader(),
+                properties, new RagMetrics(beans.getBeanProvider(MeterRegistry.class), properties), new EmbeddingAccess());
     }
 }

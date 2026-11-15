@@ -56,7 +56,8 @@ public class KnowledgeBaseBrowserTestServer {
                 for (int i=1;i<=5;i++) items.add(Map.of("category","核心概念","question","知识库生成题目"+i,
                         "referenceAnswer","浏览器本地参考答案", "keyPoints",List.of("评分要点"),"scoringRubric","回答要点得分",
                         "followUps",List.of(Map.of("question","深入追问","referenceAnswer","追问答案","keyPoints",List.of("追问要点"),"scoringRubric","追问评分"))));
-                String content=json.writeValueAsString(Map.of("questions",items));
+                String content=request.path("messages").toString().contains("你是知识库检索查询改写助手")
+                        ? "事务" : json.writeValueAsString(Map.of("questions",items));
                 byte[] body=json.writeValueAsBytes(Map.of("id","browser-questions","object","chat.completion","created",1,
                         "model",request.path("model").asText(),"choices",List.of(Map.of("index",0,"message",Map.of("role","assistant","content",content),"finish_reason","stop"))));
                 exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(200,body.length);

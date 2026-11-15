@@ -64,6 +64,9 @@ class KnowledgeBaseVectorIntegrationTests {
     private static final AtomicInteger CHAT_STATUS = new AtomicInteger(200);
     private static final AtomicReference<String> CHAT_ANSWER = new AtomicReference<>();
     private static final AtomicReference<String> CHAT_MESSAGES = new AtomicReference<>();
+    private static final AtomicInteger REWRITE_CALLS = new AtomicInteger();
+    private static final AtomicInteger REWRITE_STATUS = new AtomicInteger(200);
+    private static final AtomicReference<String> REWRITE_ANSWER = new AtomicReference<>("事务");
     private static final AtomicReference<CountDownLatch> CHAT_GATE = new AtomicReference<>();
     private static volatile CountDownLatch chatStarted = new CountDownLatch(1);
     private static final AtomicReference<CountDownLatch> STREAM_GATE = new AtomicReference<>();
@@ -71,6 +74,7 @@ class KnowledgeBaseVectorIntegrationTests {
     private final HttpClient http = HttpClient.newHttpClient();
 
     @Autowired KnowledgeBasePersistenceService persistence;
+    @Autowired KnowledgeBaseQueryProperties queryProperties;
     @Autowired KnowledgeBaseVectorService service;
     @Autowired KnowledgeBaseVectorTaskService tasks;
     @Autowired KnowledgeBaseChunkService chunks;
@@ -138,8 +142,10 @@ class KnowledgeBaseVectorIntegrationTests {
         server.createContext("/compatible-mode/v1/chat/completions", exchange -> {
             CHAT_CALLS.incrementAndGet();
             var request = JSON.readTree(exchange.getRequestBody().readAllBytes());
-            CHAT_MESSAGES.set(request.path("messages").toString());
-            int status = CHAT_STATUS.get();
+            boolean rewrite = request.path("messages").toString().contains("你是知识库检索查询改写助手");
+            if (rewrite) REWRITE_CALLS.incrementAndGet();
+            else CHAT_MESSAGES.set(request.path("messages").toString());
+            int status = rewrite ? REWRITE_STATUS.get() : CHAT_STATUS.get();
             if (status == 200 && request.path("stream").asBoolean()) {
                 exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
                 exchange.sendResponseHeaders(200, 0);
@@ -170,7 +176,7 @@ class KnowledgeBaseVectorIntegrationTests {
                     ? "{\"error\":{\"message\":\"test secret must not escape\",\"type\":\"test\"}}".getBytes(StandardCharsets.UTF_8)
                     : JSON.writeValueAsBytes(Map.of("id", "test-rag", "object", "chat.completion",
                             "created", 1, "model", "test-chat", "choices", List.of(Map.of("index", 0,
-                            "message", Map.of("role", "assistant", "content", CHAT_ANSWER.get()), "finish_reason", "stop")),
+                            "message", Map.of("role", "assistant", "content", rewrite ? REWRITE_ANSWER.get() : CHAT_ANSWER.get()), "finish_reason", "stop")),
                             "usage", Map.of("prompt_tokens", 1, "completion_tokens", 1, "total_tokens", 2)));
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(status, response.length);
@@ -194,11 +200,15 @@ class KnowledgeBaseVectorIntegrationTests {
         CALLS.set(0); BATCHES.clear(); INPUTS_SEEN.set(0);
         FAIL_AFTER_INPUTS.set(Integer.MAX_VALUE); OUTPUT_DIMENSIONS.set(1024); DURING_CALL.set(null);
         CHAT_CALLS.set(0); CHAT_STATUS.set(200); CHAT_ANSWER.set("事务保证数据一致性 [S1]。"); CHAT_MESSAGES.set(null);
+        REWRITE_CALLS.set(0); REWRITE_STATUS.set(200); REWRITE_ANSWER.set("事务");
+        queryProperties.getRewrite().setEnabled(false);
+        queryProperties.getSearch().setMergeOriginalQuery(false);
         STREAM_GATE.set(null); CHAT_GATE.set(null); chatStarted = new CountDownLatch(1);
     }
 
     @AfterEach
     void cleanup() {
+        queryProperties.getRewrite().setEnabled(false);
         for (Long id : sessionIds) jdbc.update("DELETE FROM rag_chat_sessions WHERE id=?", id);
         for (Long id : ids) {
             if (mapper.selectById(id) != null) persistence.deleteRecord(id);
@@ -435,6 +445,55 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(mapper.selectById(other.getId()).getQuestionCount()).isZero();
         var stats = get("/stats");
         assertThat(stats.path("data").path("totalQuestionCount").asLong()).isEqualTo(2);
+    }
+
+    @Test
+    void ragMetricsEndpointExposesFiniteLabelsWithoutQuestionText() throws Exception {
+        var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
+        assertThat(query(List.of(entity.getId()), "事务隐私问题不要出现在指标中").path("code").asInt()).isEqualTo(200);
+        var result = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                + "/actuator/metrics/app.rag.requests")).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(result.statusCode()).isEqualTo(200);
+        assertThat(result.body()).contains("app.rag.requests", "sync", "success")
+                .doesNotContain("事务隐私问题", "knowledgeBaseId", "provider", "apiKey");
+    }
+
+    @Test
+    void rewriteSearchesExpandedQuestionButAnswerUsesOriginalQuestion() throws Exception {
+        var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
+        queryProperties.getRewrite().setEnabled(true);
+        var response = query(List.of(entity.getId()), "它呢");
+        assertThat(response.path("code").asInt()).isEqualTo(200);
+        assertThat(response.path("data").path("answer").asText()).contains("参考片段");
+        assertThat(LAST_INPUT.get()).contains("事务");
+        assertThat(CHAT_MESSAGES.get()).contains("它呢");
+        assertThat(REWRITE_CALLS.get()).isEqualTo(1);
+        assertThat(CHAT_CALLS.get()).isEqualTo(2);
+        assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void rewriteMissFallsBackToOriginalAndCountsOnlyOnce() throws Exception {
+        var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
+        queryProperties.getRewrite().setEnabled(true); REWRITE_ANSWER.set("Redis缓存");
+        int before = CALLS.get();
+        var response = query(List.of(entity.getId()), "事务");
+        assertThat(response.path("code").asInt()).isEqualTo(200);
+        assertThat(response.path("data").path("answer").asText()).contains("参考片段");
+        assertThat(CALLS.get() - before).isEqualTo(2);
+        assertThat(LAST_INPUT.get()).contains("事务");
+        assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void rewriteHttpFailureFallsBackWithoutLeakingUpstreamBody() throws Exception {
+        var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
+        queryProperties.getRewrite().setEnabled(true); REWRITE_STATUS.set(500);
+        var response = query(List.of(entity.getId()), "事务");
+        assertThat(response.path("code").asInt()).isEqualTo(200);
+        assertThat(response.toString()).contains("参考片段").doesNotContain("test secret");
+        assertThat(REWRITE_CALLS.get()).isEqualTo(1);
+        assertThat(CHAT_CALLS.get()).isEqualTo(2);
     }
 
     @Test

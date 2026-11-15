@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
@@ -11,4 +12,4 @@ import java.util.List;
 public record QueryRequest(
         @NotEmpty(message = "至少选择一个知识库")
         List<@NotNull(message = "知识库ID不能为空") @Positive(message = "知识库ID必须为正数") Long> knowledgeBaseIds,
-        @NotBlank(message = "问题不能为空") String question) {}
+        @NotBlank(message = "问题不能为空") @Size(max = 20000, message = "问题不能超过20000字符") String question) {}

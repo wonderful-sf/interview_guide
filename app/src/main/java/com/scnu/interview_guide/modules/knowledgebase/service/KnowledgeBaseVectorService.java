@@ -80,6 +80,13 @@ public class KnowledgeBaseVectorService {
     }
 
     /** 只读取选中文档的完成状态与编号，不加载大段正文，也不更新访问或提问次数。 */
+    public void validateScope(List<Long> ids) {
+        if (completedIds(ids).size() != ids.size()) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择存在且已完成向量化的知识库");
+        }
+    }
+
+    /** 只查询完成编号，供改写前校验及检索后复核。 */
     private Set<String> completedIds(List<Long> ids) {
         return knowledgeBaseMapper.selectList(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
                         .select(KnowledgeBaseEntity::getId)
