@@ -27,6 +27,14 @@ public class KnowledgeBasePersistenceService {
                 .eq(KnowledgeBaseEntity::getFileHash, hash)));
     }
 
+    /** 上传排队后刷新状态快照；不重复读取正文。 */
+    public void refreshVectorStatus(KnowledgeBaseEntity entity) {
+        var state = mapper.selectOne(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
+                .select(KnowledgeBaseEntity::getId, KnowledgeBaseEntity::getVectorStatus)
+                .eq(KnowledgeBaseEntity::getId, entity.getId()));
+        if (state != null) entity.setVectorStatus(state.getVectorStatus());
+    }
+
     /** 首次上传原子保存元数据与正文，未创建任务时状态为 NOT_INDEXED。 */
     @Transactional
     public KnowledgeBaseEntity save(KnowledgeBaseEntity entity) {
@@ -37,6 +45,8 @@ public class KnowledgeBasePersistenceService {
         entity.setQuestionCount(0);
         entity.setVectorStatus(VectorStatus.NOT_INDEXED.name());
         entity.setChunkCount(0);
+        entity.setVectorUpdatedAt(now);
+        entity.setVectorRecoveryCount(0);
         mapper.insert(entity);
         return entity;
     }
@@ -68,9 +78,14 @@ public class KnowledgeBasePersistenceService {
 
     /** 锁定文档后原子替换正式向量并保存分块数；模型调用必须已在事务外完成。 */
     @Transactional
-    public void activateVectorJob(Long id, String jobId, int chunkCount) {
-        if (mapper.findForUpdate(id) == null) {
+    public void activateVectorJob(Long id, String attemptId, String jobId, int chunkCount) {
+        var entity = mapper.findForUpdate(id);
+        if (entity == null) {
             throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);
+        }
+        if (!"PROCESSING".equals(entity.getVectorStatus()) || attemptId == null
+                || !attemptId.equals(entity.getVectorAttemptId())) {
+            throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED, "向量任务执行权已失效");
         }
         vectorMapper.deleteActive(id.toString());
         int activated = vectorMapper.activateJob(id.toString(), jobId);
@@ -81,6 +96,8 @@ public class KnowledgeBasePersistenceService {
                 .eq(KnowledgeBaseEntity::getId, id)
                 .set(KnowledgeBaseEntity::getChunkCount, chunkCount)
                 .set(KnowledgeBaseEntity::getVectorStatus, VectorStatus.COMPLETED.name())
-                .set(KnowledgeBaseEntity::getVectorError, null));
+                .set(KnowledgeBaseEntity::getVectorError, null)
+                .set(KnowledgeBaseEntity::getVectorAttemptId, null)
+                .set(KnowledgeBaseEntity::getVectorUpdatedAt, LocalDateTime.now()));
     }
 }

@@ -19,9 +19,10 @@ import static org.mockito.Mockito.*;
 class KnowledgeBaseUploadServiceTests {
     private final FileStorageService storage = mock(FileStorageService.class);
     private final KnowledgeBasePersistenceService persistence = mock(KnowledgeBasePersistenceService.class);
+    private final KnowledgeBaseVectorEnqueueService enqueue = mock(KnowledgeBaseVectorEnqueueService.class);
     private final KnowledgeBaseUploadService service = new KnowledgeBaseUploadService(new FileValidationService(),
             new FileHashService(), new KnowledgeBaseParseService(new ContentTypeDetectionService(),
-            new DocumentParseService(new TextCleaningService())), storage, persistence, new KnowledgeBaseUploadLimiter(2));
+            new DocumentParseService(new TextCleaningService())), storage, persistence, new KnowledgeBaseUploadLimiter(2), enqueue);
     private final MockMultipartFile file = new MockMultipartFile("file", "Java笔记.md", "text/plain",
             "# Java\n事务保证数据一致性".getBytes(StandardCharsets.UTF_8));
 
@@ -88,6 +89,21 @@ class KnowledgeBaseUploadServiceTests {
         when(persistence.handleDuplicate(1L)).thenReturn(winner);
         assertThat(service.uploadKnowledgeBase(file, null, null)).containsEntry("duplicate", true);
         verify(storage).deleteKnowledgeBase("knowledgebase/new.md");
+    }
+
+    @Test void queueFailureAfterSaveKeepsOriginalObjectAndReturnsFailedStatus() {
+        when(persistence.save(any())).thenAnswer(call -> {
+            KnowledgeBaseEntity entity = call.getArgument(0);
+            entity.setId(1L); entity.setVectorStatus("NOT_INDEXED"); return entity;
+        });
+        when(enqueue.enqueueUpload(1L)).thenReturn(false);
+        doAnswer(call -> {
+            ((KnowledgeBaseEntity) call.getArgument(0)).setVectorStatus("FAILED"); return null;
+        }).when(persistence).refreshVectorStatus(any());
+        var result = service.uploadKnowledgeBase(file, null, null);
+        assertThat(result).containsEntry("enqueueAccepted", false);
+        assertThat(((java.util.Map<?, ?>) result.get("knowledgeBase")).get("vectorStatus")).isEqualTo("FAILED");
+        verify(storage, never()).deleteKnowledgeBase(anyString());
     }
 
     private KnowledgeBaseEntity existing() {

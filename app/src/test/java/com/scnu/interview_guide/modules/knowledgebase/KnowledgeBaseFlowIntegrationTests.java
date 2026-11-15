@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.*;
 /** 仅对隔离 PostgreSQL/MinIO 运行；真实 HTTP/Tika/S3/数据库，无模型替身或模型请求。 */
 @EnabledIfSystemProperty(named = "knowledgebase.flow.integration", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.knowledge-base.vectorization.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "app.ai.api-key=test-ai-key", "app.ai.model=test-model",
         "app.storage.endpoint=http://127.0.0.1:${knowledgebase.test.storage-port}",
@@ -105,7 +106,7 @@ class KnowledgeBaseFlowIntegrationTests {
         assertThat(stats.path("completedCount").asLong()).isZero();
         assertThat(stats.path("processingCount").asLong()).isZero();
         assertThat(request("PUT", "/" + first + "/category", "{\"category\":\"" + "x".repeat(101) + "\"}").path("code").asInt()).isEqualTo(400);
-        assertThat(request("POST", "/" + first + "/revectorize", "{}").path("code").asInt()).isEqualTo(404);
+        assertThat(request("POST", "/" + first + "/revectorize", "{}").path("code").asInt()).isEqualTo(400);
         assertThat(request("POST", "/query", "{}").path("code").asInt()).isEqualTo(405);
     }
 

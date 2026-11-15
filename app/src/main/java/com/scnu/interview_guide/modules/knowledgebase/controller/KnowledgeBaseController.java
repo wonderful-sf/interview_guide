@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/** 文档管理接口。本阶段没有向量化、语义问答或题库生成接口。 */
+/** 文档管理与后台向量化接口；语义问答与题库接口尚未开放。 */
 @RestController
 @RequestMapping("/api/knowledgebase")
 @RequiredArgsConstructor
@@ -26,6 +26,13 @@ public class KnowledgeBaseController {
     private final KnowledgeBaseListService listService;
     private final KnowledgeBaseDeleteService deleteService;
     private final FileStorageService storage;
+    private final KnowledgeBaseVectorEnqueueService enqueue;
+
+    @PostMapping("/{id}/revectorize")
+    public Result<Void> revectorize(@PathVariable Long id) {
+        enqueue.revectorize(id);
+        return Result.success(null);
+    }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Result<Map<String, Object>> upload(@RequestParam("file") MultipartFile file,

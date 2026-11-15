@@ -24,7 +24,7 @@ test('真实文档上传、重复上传、分类、搜索、下载和删除，�
     await page.getByLabel(`${tag}.md的名称`).fill(tag);
     await page.getByRole('button', { name: '加入上传队列 1 个文件' }).click();
     await expect(page.getByText('已保存 · 未向量化', { exact: true })).toBeVisible();
-    await expect(page.getByText('文件和正文已保存；尚未向量化，暂不能用于知识库问答', { exact: true })).toBeVisible();
+    await expect(page.getByText('文档已保存；未开启后台向量化', { exact: true })).toBeVisible();
     await page.locator('input[type=file]').setInputFiles(fixture(`${tag}-duplicate.md`));
     await page.getByRole('button', { name: '加入上传队列 1 个文件' }).click();
     await expect(page.getByText('已存在', { exact: true })).toBeVisible();
@@ -34,7 +34,7 @@ test('真实文档上传、重复上传、分类、搜索、下载和删除，�
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('未向量化');
     await expect(page.getByRole('button', { name: '问答助手', exact: true })).toBeDisabled();
-    await expect(row.getByTitle('重新向量化')).toHaveCount(0);
+    await expect(row.getByTitle('重新向量化')).toBeEnabled();
     await row.getByTitle('编辑分类').click();
     await row.locator('input').fill('Java学习');
     await row.getByTitle('保存', { exact: true }).click();
@@ -52,6 +52,8 @@ test('真实文档上传、重复上传、分类、搜索、下载和删除，�
     await page.waitForTimeout(5500);
     expect(statusQueries).toBe(0);
     expect(embeddingRequests).toBe(0);
+    await row.getByTitle('重新向量化').click();
+    await expect(page.getByRole('alert')).toHaveText('请先开启 Embedding 和后台向量化配置');
     await row.getByTitle('删除', { exact: true }).click();
     await page.getByRole('button', { name: '确定删除', exact: true }).click();
     await expect(row).toHaveCount(0);

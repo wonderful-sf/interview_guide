@@ -21,9 +21,22 @@ public interface KnowledgeBaseVectorMapper {
     @Update("""
             UPDATE vector_store
             SET metadata = jsonb_set(metadata, '{kb_id}', to_jsonb(CAST(#{id} AS text)), true)
-                           - 'kb_vector_job_id' - 'kb_target_id'
+                           - 'kb_vector_job_id' - 'kb_target_id' - 'kb_vector_attempt_id'
             WHERE metadata->>'kb_vector_job_id' = #{jobId}
               AND metadata->>'source_kb_id' = #{id}
             """)
     int activateJob(@Param("id") String id, @Param("jobId") String jobId);
+
+    /** 清理已失去执行权的临时数据；正式向量和当前有效代次不受影响。 */
+    @Delete("""
+            DELETE FROM vector_store v
+            WHERE v.metadata->>'kb_vector_job_id' IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM knowledge_bases k
+                WHERE k.id::text = v.metadata->>'source_kb_id'
+                  AND k.vector_attempt_id = v.metadata->>'kb_vector_attempt_id'
+                  AND k.vector_status IN ('PENDING', 'PROCESSING')
+              )
+            """)
+    int deleteAbandoned();
 }

@@ -12,6 +12,11 @@ public final class AsyncTaskStreamConstants {
     public static final String INTERVIEW_EVALUATE_GROUP_NAME = "interview-evaluate-group";
     public static final String INTERVIEW_EVALUATE_CONSUMER_PREFIX = "interview-evaluate-";
     public static final String FIELD_SESSION_ID = "sessionId";
+    public static final String KB_VECTORIZE_STREAM_KEY = "knowledgebase:vectorize:stream";
+    public static final String KB_VECTORIZE_GROUP_NAME = "vectorize-group";
+    public static final String KB_VECTORIZE_CONSUMER_PREFIX = "vectorize-consumer-";
+    public static final String FIELD_KB_ID = "kbId";
+    public static final String FIELD_ATTEMPT_ID = "attemptId";
     public static final String FIELD_RETRY_COUNT = "retryCount";
     public static final int MAX_RETRY_COUNT = 3;
     // 模型分析同步执行，一次只取一条，避免后续消息在本地等待时被误回收。

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {knowledgeBaseApi, KnowledgeBaseItem, KnowledgeBaseStats, SortOption, VectorStatus,} from '../api/knowledgebase';
 import DeleteConfirmDialog from '../components/DeleteConfirmDialog';
+import {getErrorMessage} from '../api/request';
 
 interface KnowledgeBaseManagePageProps {
   onUpload: () => void;
@@ -136,6 +137,7 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
 
   // 重新向量化状态
   const [revectorizing, setRevectorizing] = useState<number | null>(null);
+  const [vectorizeError, setVectorizeError] = useState<string | null>(null);
 
   // 加载数据（不显示loading状态，用于轮询）
   const loadDataSilent = useCallback(async () => {
@@ -201,12 +203,13 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
 
   // 重新向量化
   const handleRevectorize = async (id: number) => {
+    setVectorizeError(null);
     try {
       setRevectorizing(id);
       await knowledgeBaseApi.revectorize(id);
       await loadDataSilent();
     } catch (error) {
-      console.error('重新向量化失败:', error);
+      setVectorizeError(getErrorMessage(error));
     } finally {
       setRevectorizing(null);
     }
@@ -312,8 +315,8 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
           </button>
           <button
             onClick={onChat}
-            disabled={!stats?.completedCount}
-            title={stats?.completedCount ? '问答助手' : '文档向量化后可用于问答'}
+            disabled
+            title="知识库问答尚未开放"
             className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <MessageSquare className="w-4 h-4" />
@@ -323,8 +326,11 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
       </div>
       {/* 统计卡片 */}
       <p className="mb-6 rounded-lg bg-slate-100 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-        当前支持文档上传、正文解析、下载和分类管理。文档尚未向量化，暂不能用于知识库问答或题库生成。
+        上传后自动在后台向量化；未向量化或失败的文档可手动重做。知识库问答和题库生成尚未开放。
       </p>
+      {vectorizeError && <p role="alert" className="mb-6 rounded-lg bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300">
+        {vectorizeError}
+      </p>}
       {stats && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <StatCard
@@ -598,8 +604,8 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
                       >
                         <Download className="w-4 h-4" />
                       </button>
-                      {/* 已完成或失败任务都允许手动重新向量化 */}
-                      {(kb.vectorStatus === 'FAILED' || kb.vectorStatus === 'COMPLETED') && (
+                      {/* 未向量化、已完成或失败的文档允许手动向量化 */}
+                      {(kb.vectorStatus === 'NOT_INDEXED' || kb.vectorStatus === 'FAILED' || kb.vectorStatus === 'COMPLETED') && (
                         <button
                           onClick={() => handleRevectorize(kb.id)}
                           disabled={revectorizing === kb.id}

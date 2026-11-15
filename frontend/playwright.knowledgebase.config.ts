@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 // 仅指向隔离 PostgreSQL/Redis/MinIO 的 KnowledgeBaseBrowserTestServer。
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'knowledgebase-flow.spec.ts',
+  testMatch: process.env.KB_ASYNC_BROWSER === 'true' ? 'knowledgebase-async.spec.ts' : 'knowledgebase-flow.spec.ts',
   timeout: 60_000,
   workers: 1,
   reporter: 'list',

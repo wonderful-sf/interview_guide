@@ -30,6 +30,7 @@ import static org.assertj.core.api.Assertions.*;
 /** 隔离PostgreSQL/pgvector + 本地Embedding HTTP替身，实际运行Spring AI与数据库事务。 */
 @EnabledIfSystemProperty(named = "knowledgebase.vector.integration", matches = "true")
 @SpringBootTest(properties = {
+        "app.knowledge-base.vectorization.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "app.ai.api-key=test-chat-key", "app.ai.model=test-chat",
         "app.embedding.enabled=true", "app.embedding.api-key=test-embedding-key",
@@ -47,6 +48,7 @@ class KnowledgeBaseVectorIntegrationTests {
 
     @Autowired KnowledgeBasePersistenceService persistence;
     @Autowired KnowledgeBaseVectorService service;
+    @Autowired KnowledgeBaseVectorTaskService tasks;
     @Autowired KnowledgeBaseChunkService chunks;
     @Autowired KnowledgeBaseMapper mapper;
     @Autowired KnowledgeBaseVectorMapper vectorMapper;
@@ -128,8 +130,8 @@ class KnowledgeBaseVectorIntegrationTests {
         var transactions = saved("Java事务保证数据一致性。");
         var cache = saved("Redis缓存提高读取性能。");
         assertThat(CALLS.get()).isZero();
-        assertThat(service.vectorizeAndStore(transactions.getId())).isEqualTo(1);
-        assertThat(service.vectorizeAndStore(cache.getId())).isEqualTo(1);
+        assertThat(vectorize(transactions.getId())).isEqualTo(1);
+        assertThat(vectorize(cache.getId())).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT bool_and(vector_dims(embedding)=1024) FROM vector_store", Boolean.class)).isTrue();
         assertThat(mapper.selectById(transactions.getId()).getVectorStatus()).isEqualTo("COMPLETED");
         assertThat(mapper.selectById(transactions.getId()).getChunkCount()).isEqualTo(1);
@@ -142,7 +144,7 @@ class KnowledgeBaseVectorIntegrationTests {
 
         String oldId = jdbc.queryForObject("SELECT id::text FROM vector_store WHERE metadata->>'kb_id'=?",
                 String.class, transactions.getId().toString());
-        service.vectorizeAndStore(transactions.getId());
+        vectorize(transactions.getId());
         assertThat(activeIds(transactions.getId())).hasSize(1).doesNotContain(oldId);
         persistence.deleteRecord(transactions.getId());
         assertThat(activeIds(transactions.getId())).isEmpty();
@@ -152,7 +154,7 @@ class KnowledgeBaseVectorIntegrationTests {
     @Test
     void secondBatchFailureKeepsPreviousVectorsThenSuccessfulRetryReplacesThem() {
         var entity = saved("Java事务原有已完成向量。");
-        service.vectorizeAndStore(entity.getId());
+        vectorize(entity.getId());
         List<String> oldIds = activeIds(entity.getId());
         entity.setDocumentText("Java事务保证一致性。索引加快检索速度；缓存改善性能！".repeat(700));
         entity.setTextLength(entity.getDocumentText().length());
@@ -164,7 +166,7 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(expected).isGreaterThan(10);
 
         CALLS.set(0); BATCHES.clear(); INPUTS_SEEN.set(0); FAIL_AFTER_INPUTS.set(10);
-        assertThatThrownBy(() -> service.vectorizeAndStore(entity.getId()))
+        assertThatThrownBy(() -> vectorize(entity.getId()))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> {
                             assertThat(error.getErrorCode()).isEqualTo(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED);
@@ -178,7 +180,7 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(mapper.selectById(entity.getId()).getChunkCount()).isEqualTo(1);
 
         CALLS.set(0); BATCHES.clear(); INPUTS_SEEN.set(0); FAIL_AFTER_INPUTS.set(Integer.MAX_VALUE);
-        assertThat(service.vectorizeAndStore(entity.getId())).isEqualTo(expected);
+        assertThat(vectorize(entity.getId())).isEqualTo(expected);
         assertThat(BATCHES).allSatisfy(size -> assertThat(size).isBetween(1, 10));
         assertThat(BATCHES.stream().mapToInt(Integer::intValue).sum()).isEqualTo(expected);
         assertThat(activeIds(entity.getId())).hasSize(expected).doesNotContainAnyElementsOf(oldIds);
@@ -188,10 +190,10 @@ class KnowledgeBaseVectorIntegrationTests {
     @Test
     void mismatchedDimensionsFailAndRetainOldVectors() {
         var entity = saved("Java事务保证数据一致性。");
-        service.vectorizeAndStore(entity.getId());
+        vectorize(entity.getId());
         List<String> old = activeIds(entity.getId());
         OUTPUT_DIMENSIONS.set(3);
-        assertThatThrownBy(() -> service.vectorizeAndStore(entity.getId())).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> vectorize(entity.getId())).isInstanceOf(BusinessException.class);
         assertThat(activeIds(entity.getId())).containsExactlyElementsOf(old);
         assertThat(countPending(entity.getId())).isZero();
     }
@@ -200,7 +202,7 @@ class KnowledgeBaseVectorIntegrationTests {
     void deletionWhileEmbeddingDoesNotResurrectDocumentOrVectors() {
         var entity = saved("Java事务保证数据一致性。");
         DURING_CALL.set(() -> persistence.deleteRecord(entity.getId()));
-        assertThatThrownBy(() -> service.vectorizeAndStore(entity.getId()))
+        assertThatThrownBy(() -> vectorize(entity.getId()))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND));
         assertThat(mapper.selectById(entity.getId())).isNull();
@@ -211,9 +213,11 @@ class KnowledgeBaseVectorIntegrationTests {
     @Test
     void activationCountMismatchRollsBackOldVectorDeletion() {
         var entity = saved("Java事务保证数据一致性。");
-        service.vectorizeAndStore(entity.getId());
+        vectorize(entity.getId());
         List<String> old = activeIds(entity.getId());
-        assertThatThrownBy(() -> persistence.activateVectorJob(entity.getId(), UUID.randomUUID().toString(), 1))
+        var task = tasks.prepare(entity.getId());
+        assertThat(tasks.claim(task)).isTrue();
+        assertThatThrownBy(() -> persistence.activateVectorJob(entity.getId(), task.attemptId(), UUID.randomUUID().toString(), 1))
                 .isInstanceOf(BusinessException.class);
         assertThat(activeIds(entity.getId())).containsExactlyElementsOf(old);
         assertThat(mapper.selectById(entity.getId()).getChunkCount()).isEqualTo(1);
@@ -222,12 +226,20 @@ class KnowledgeBaseVectorIntegrationTests {
     @Test
     void tooShortAndMissingDocumentsNeverCallEmbedding() {
         var entity = saved("12345");
-        assertThatThrownBy(() -> service.vectorizeAndStore(entity.getId())).isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> service.vectorizeAndStore(Long.MAX_VALUE))
+        assertThatThrownBy(() -> vectorize(entity.getId())).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> vectorize(Long.MAX_VALUE))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND));
         assertThat(CALLS.get()).isZero();
-        assertThat(mapper.selectById(entity.getId()).getVectorStatus()).isEqualTo("NOT_INDEXED");
+        assertThat(mapper.selectById(entity.getId()).getVectorStatus()).isEqualTo("FAILED");
+    }
+
+    private int vectorize(Long id) {
+        var task = tasks.prepare(id);
+        assertThat(task).isNotNull();
+        assertThat(tasks.claim(task)).isTrue();
+        try { return service.vectorizeAndStore(id, task.attemptId()); }
+        catch (RuntimeException error) { tasks.fail(task, false); throw error; }
     }
 
     private KnowledgeBaseEntity saved(String text) {

@@ -13,7 +13,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
 
-/** 上传编排：校验→去重→解析→存储→保存；本阶段不创建向量化任务。 */
+/** 上传编排：校验→去重→解析→存储→保存→后台向量化。 */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -25,6 +25,7 @@ public class KnowledgeBaseUploadService {
     private final FileStorageService storage;
     private final KnowledgeBasePersistenceService persistence;
     private final KnowledgeBaseUploadLimiter limiter;
+    private final KnowledgeBaseVectorEnqueueService enqueue;
 
     /** 上传文档并保存正文，返回与原项目一致的 knowledgeBase/storage 嵌套结果。 */
     public Map<String, Object> uploadKnowledgeBase(MultipartFile file, String name, String category) {
@@ -66,7 +67,10 @@ public class KnowledgeBaseUploadService {
             }
             throw saveError;
         }
-        return result(entity, false);
+        // 文件和正文已提交，投递失败不能进入上面的原件删除补偿。
+        boolean accepted = enqueue.enqueueUpload(entity.getId());
+        persistence.refreshVectorStatus(entity);
+        return result(entity, false, accepted);
     }
 
     /** 数据库保存失败后只清理本次新上传对象，清理失败不覆盖原始异常。 */
@@ -79,16 +83,23 @@ public class KnowledgeBaseUploadService {
         }
     }
 
-    /** 未调用生产者，所以 enqueueAccepted 如实为 false，不能理解为投递失败。 */
+    /** 重复文件不重投，返回已有状态。 */
     private Map<String, Object> result(KnowledgeBaseEntity entity, boolean duplicate) {
+        return result(entity, duplicate, false);
+    }
+
+    /** 返回真实状态与投递结果，前端可继续轮询后台任务。 */
+    private Map<String, Object> result(KnowledgeBaseEntity entity, boolean duplicate, boolean accepted) {
         return Map.of("knowledgeBase", Map.of("id", entity.getId(), "name", entity.getName(),
                         "category", entity.getCategory() == null ? "" : entity.getCategory(),
                         "fileSize", entity.getFileSize(), "vectorStatus", entity.getVectorStatus(),
                         "textLength", entity.getTextLength()),
                 "storage", Map.of("fileKey", entity.getStorageKey(), "fileUrl", entity.getStorageUrl()),
-                "duplicate", duplicate, "enqueueAccepted", false,
-                "message", duplicate ? "检测到重复文件，已返回现有文档；尚未向量化"
-                        : "文件和正文已保存；尚未向量化，暂不能用于知识库问答");
+                "duplicate", duplicate, "enqueueAccepted", accepted,
+                "message", duplicate ? "检测到重复文件，已返回现有文档和处理状态"
+                        : "NOT_INDEXED".equals(entity.getVectorStatus()) ? "文档已保存；未开启后台向量化"
+                        : "FAILED".equals(entity.getVectorStatus()) ? "文档已保存；向量化失败，请重新向量化"
+                        : "文档已保存，已提交后台向量化");
     }
 
     /** 规范化名称和分类并在上传前校验数据库长度。 */

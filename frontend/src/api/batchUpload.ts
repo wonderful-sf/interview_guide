@@ -13,7 +13,7 @@ export const knowledgeBaseUploadAdapter: BatchUploadAdapter = {
       entityId: result.knowledgeBase.id,
       duplicate: result.duplicate,
       ...getUploadOutcome(normalizeProcessingStatus(result.knowledgeBase.vectorStatus),
-        result.enqueueAccepted, result.message, '向量化'),
+        result.duplicate ? undefined : result.enqueueAccepted, result.message, '向量化'),
     };
   },
   async getStatus(id, signal) {

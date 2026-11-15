@@ -28,15 +28,17 @@ public class KnowledgeBaseVectorService {
     private final VectorStore vectorStore;
     private final KnowledgeBaseVectorMapper vectorMapper;
     private final KnowledgeBasePersistenceService persistence;
+    private final KnowledgeBaseVectorTaskService tasks;
 
     /** 为已保存文档生成向量；全部批次成功才替换旧结果，返回实际分块数。 */
-    public int vectorizeAndStore(Long id) {
+    public int vectorizeAndStore(Long id, String attemptId) {
         Assert.isTrue(id != null && id > 0, "知识库 ID 必须有效");
         var entity = knowledgeBaseMapper.selectById(id);
         if (entity == null) throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);
 
         String jobId = UUID.randomUUID().toString();
         try {
+            heartbeat(id, attemptId);
             List<Document> chunks = chunkService.split(entity);
             if (chunks.isEmpty()) {
                 throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED,
@@ -46,11 +48,13 @@ public class KnowledgeBaseVectorService {
                 chunk.getMetadata().put("kb_id", "pending:" + id + ":" + jobId);
                 chunk.getMetadata().put("kb_target_id", id.toString());
                 chunk.getMetadata().put("kb_vector_job_id", jobId);
+                chunk.getMetadata().put("kb_vector_attempt_id", attemptId);
             }
             for (int start = 0; start < chunks.size(); start += BATCH_SIZE) {
+                heartbeat(id, attemptId);
                 vectorStore.add(chunks.subList(start, Math.min(start + BATCH_SIZE, chunks.size())));
             }
-            persistence.activateVectorJob(id, jobId, chunks.size());
+            persistence.activateVectorJob(id, attemptId, jobId, chunks.size());
             return chunks.size();
         } catch (RuntimeException error) {
             try {
@@ -63,6 +67,13 @@ public class KnowledgeBaseVectorService {
                     ErrorLogSanitizer.summarize(error));
             if (error instanceof BusinessException business) throw business;
             throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED);
+        }
+    }
+
+    /** 批次间检查并续期执行权；调用等待期间另由消费者定时心跳。 */
+    private void heartbeat(Long id, String attemptId) {
+        if (attemptId == null || !tasks.renew(new KnowledgeBaseVectorTaskService.Task(id, attemptId))) {
+            throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED, "向量任务执行权已失效");
         }
     }
 }

@@ -30,4 +30,7 @@ public class KnowledgeBaseEntity {
     private String vectorStatus;
     private String vectorError;
     private Integer chunkCount;
+    private String vectorAttemptId;
+    private LocalDateTime vectorUpdatedAt;
+    private Integer vectorRecoveryCount;
 }
