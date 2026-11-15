@@ -7,6 +7,11 @@ import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseMapper
 import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseVectorMapper;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
 import com.sun.net.httpserver.HttpServer;
+import com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.*;
+import com.scnu.interview_guide.modules.knowledgebase.listener.QuestionGenStreamConsumer;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import java.time.LocalDateTime;
+import static com.scnu.interview_guide.common.constant.AsyncTaskStreamConstants.KB_QUESTION_GEN_STREAM_KEY;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +64,8 @@ class KnowledgeBaseVectorIntegrationTests {
     private static final AtomicInteger CHAT_STATUS = new AtomicInteger(200);
     private static final AtomicReference<String> CHAT_ANSWER = new AtomicReference<>();
     private static final AtomicReference<String> CHAT_MESSAGES = new AtomicReference<>();
+    private static final AtomicReference<CountDownLatch> CHAT_GATE = new AtomicReference<>();
+    private static volatile CountDownLatch chatStarted = new CountDownLatch(1);
     private static final AtomicReference<CountDownLatch> STREAM_GATE = new AtomicReference<>();
     @LocalServerPort int port;
     private final HttpClient http = HttpClient.newHttpClient();
@@ -72,6 +79,13 @@ class KnowledgeBaseVectorIntegrationTests {
     @Autowired VectorStore vectorStore;
     @Autowired JdbcTemplate jdbc;
     @Autowired RagChatSessionService chatSessions;
+    @Autowired KnowledgeBaseQuestionService bank;
+    @Autowired KnowledgeBaseQuestionGenerationService generation;
+    @Autowired QuestionGenerationStateService questionState;
+    @Autowired QuestionGenerationService generationApi;
+    @Autowired QuestionGenerationProperties questionProperties;
+    @Autowired QuestionGenStreamConsumer questionConsumer;
+    @Autowired StringRedisTemplate redis;
     private final List<Long> ids = new ArrayList<>();
     private final List<Long> sessionIds = new ArrayList<>();
 
@@ -146,6 +160,12 @@ class KnowledgeBaseVectorIntegrationTests {
                 finally { exchange.close(); }
                 return;
             }
+            chatStarted.countDown();
+            var syncGate = CHAT_GATE.get();
+            if (syncGate != null) {
+                try { if (!syncGate.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("chat gate timed out"); }
+                catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+            }
             byte[] response = status != 200
                     ? "{\"error\":{\"message\":\"test secret must not escape\",\"type\":\"test\"}}".getBytes(StandardCharsets.UTF_8)
                     : JSON.writeValueAsBytes(Map.of("id", "test-rag", "object", "chat.completion",
@@ -157,6 +177,7 @@ class KnowledgeBaseVectorIntegrationTests {
             try (var output = exchange.getResponseBody()) { output.write(response); }
             finally { exchange.close(); }
         });
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
         registry.add("app.ai.base-url", () -> "http://127.0.0.1:" + server.getAddress().getPort()
                 + "/compatible-mode/v1");
@@ -173,7 +194,7 @@ class KnowledgeBaseVectorIntegrationTests {
         CALLS.set(0); BATCHES.clear(); INPUTS_SEEN.set(0);
         FAIL_AFTER_INPUTS.set(Integer.MAX_VALUE); OUTPUT_DIMENSIONS.set(1024); DURING_CALL.set(null);
         CHAT_CALLS.set(0); CHAT_STATUS.set(200); CHAT_ANSWER.set("事务保证数据一致性 [S1]。"); CHAT_MESSAGES.set(null);
-        STREAM_GATE.set(null);
+        STREAM_GATE.set(null); CHAT_GATE.set(null); chatStarted = new CountDownLatch(1);
     }
 
     @AfterEach
@@ -641,6 +662,124 @@ class KnowledgeBaseVectorIntegrationTests {
             assertThat(cancelled.content()).contains("事务显式取消部分", "已中断").doesNotContain("参考片段");
             assertThat(api("POST", "/api/rag-chat/sessions/"+id+"/messages/cancel", Map.of()).path("code").asInt()).isEqualTo(200);
         } finally { gate.countDown(); subscription.dispose(); }
+    }
+
+
+    @Test void questionCrudCombinesFiltersAndClearsOptionalFields() throws Exception {
+        var kb = saved("维护题库"); var other = saved("其他题库");
+        var created=api("POST", "/api/knowledgebase/"+kb.getId()+"/questions", Map.of("category","JVM", "question","GC 100%_?", "referenceAnswer","旧答案", "keyPoints",List.of("标记")));
+        assertThat(created.path("code").asInt()).isEqualTo(200);
+        long q=created.path("data").path("id").asLong();
+        bank.createQuestion(other.getId(), manual("JVM","其他题",QuestionStatus.ACTIVE));
+        assertThat(bank.listQuestions(kb.getId(),QuestionStatus.DRAFT,"JVM","mid","%_")).hasSize(1);
+        assertThat(bank.listQuestions(kb.getId(),QuestionStatus.ACTIVE,null,null,null)).isEmpty();
+        assertThat(api("PUT","/api/knowledgebase/questions/"+q,Map.of("referenceAnswer","", "topicSummary","摘要")).path("code").asInt()).isEqualTo(200);
+        var edited=bank.listQuestions(kb.getId(),null,null,null,null).getFirst();
+        assertThat(edited.referenceAnswer()).isNull(); assertThat(edited.question()).isEqualTo("GC 100%_?"); assertThat(edited.keyPoints()).containsExactly("标记");
+        assertThat(api("PUT","/api/knowledgebase/questions/"+q+"/status",Map.of("status","ACTIVE")).path("data").path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(get("/"+kb.getId()+"/questions/categories").path("data").get(0).path("count").asInt()).isEqualTo(1);
+        assertThat(api("DELETE","/api/knowledgebase/questions/"+q,null).path("code").asInt()).isEqualTo(200);
+        assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).isEmpty();
+    }
+
+    @Test void questionValidationRejectsInvalidStatusDifficultyAndEmptyRequiredFields() throws Exception {
+        var kb=saved("输入检查"); String path="/api/knowledgebase/"+kb.getId()+"/questions";
+        for(var body:List.of(Map.of("category","JVM","question"," "),Map.of("category"," ","question","问题"),
+                Map.of("category","JVM","question","问题","difficulty","expert"),Map.of("category","JVM","question","问题","status","INVALID")))
+            assertThat(api("POST",path,body).path("code").asInt()).isEqualTo(400);
+        assertThat(get("/"+kb.getId()+"/questions?status=INVALID").path("code").asInt()).isEqualTo(400);
+        assertThat(api("POST",path+"/generate",Map.of("questionCount",0,"categoryLimit",1)).path("code").asInt()).isEqualTo(400);
+        assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).isEmpty();
+    }
+
+    @Test void generationUsesEntityAndAtomicallyReplacesEveryOldStatusWithDrafts() {
+        var kb=saved("核心概念和案例"); vectorize(kb.getId());
+        for(var status:QuestionStatus.values()) bank.createQuestion(kb.getId(),manual("旧方向","旧题"+status,status));
+        CHAT_ANSWER.set(JSON.writeValueAsString(Map.of("questions",List.of(generated("机制是什么？"),generated("机制是什么!"),generated("如何应用？"),Map.of("question","缺少答案")))));
+        var task=questionState.prepare(kb.getId(),config(2)); assertThat(questionState.claim(task)).isTrue(); generation.executeGeneration(task);
+        var status=questionState.getStatus(kb.getId());
+        assertThat(status.questionGenStatus()).isEqualTo("COMPLETED"); assertThat(status.savedCount()).isEqualTo(2); assertThat(status.skippedCount()).isEqualTo(2);
+        var result=bank.listQuestions(kb.getId(),null,null,null,null); assertThat(result).hasSize(2).allSatisfy(q->{assertThat(q.status()).isEqualTo("DRAFT");assertThat(q.sourceContext()).contains("核心概念和案例");assertThat(q.followUps()).hasSize(1);});
+        assertThat(CHAT_MESSAGES.get()).contains("核心概念和案例","旧题ACTIVE","questions","referenceAnswer");
+    }
+
+    @Test void invalidGeneratedAnswerPreservesExistingQuestions() {
+        var kb=saved("核心概念案例");vectorize(kb.getId());bank.createQuestion(kb.getId(),manual("旧方向","不能丢失",QuestionStatus.ACTIVE));
+        for(String response:List.of("not-json","{\"questions\":[]}","{\"questions\":[{\"question\":\"缺评分规则\"}]}")) {
+            CHAT_ANSWER.set(response);var task=questionState.prepare(kb.getId(),config(2));questionState.claim(task);
+            assertThatThrownBy(()->generation.executeGeneration(task)).isInstanceOf(BusinessException.class);
+            questionState.fail(task,false);
+            assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).extracting(QuestionDTO::question).containsExactly("不能丢失");
+        }
+    }
+
+    @Test void categoryLimitFailureAndInsertFailureRollBackReplacement() {
+        var kb=saved("核心概念案例");vectorize(kb.getId());bank.createQuestion(kb.getId(),manual("旧方向","旧题保留",QuestionStatus.ACTIVE));
+        var a=new HashMap<>(generated("一题"));var b=new HashMap<>(generated("二题"));b.put("category","第二方向");
+        CHAT_ANSWER.set(JSON.writeValueAsString(Map.of("questions",List.of(a,b))));
+        var task=questionState.prepare(kb.getId(),config(2));questionState.claim(task);
+        assertThatThrownBy(()->generation.executeGeneration(task)).isInstanceOf(BusinessException.class);
+        var invalid=new com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseQuestionEntity(); invalid.setKnowledgeBaseId(kb.getId());
+        assertThatThrownBy(()->questionState.replaceQuestionsAndComplete(task,List.of(invalid),0,kb.getFileHash())).isInstanceOf(RuntimeException.class);
+        assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).extracting(QuestionDTO::question).containsExactly("旧题保留");
+        assertThat(questionState.getStatus(kb.getId()).questionGenStatus()).isEqualTo("PROCESSING");
+    }
+
+    @Test void oldAttemptCannotOverwriteNewTaskAndRecoveryKeepsStableJobId() {
+        var kb=saved("核心概念案例");vectorize(kb.getId());var old=questionState.prepare(kb.getId(),config(1));questionState.claim(old);
+        String stable=questionState.getStatus(kb.getId()).questionGenTaskId();
+        jdbc.update("UPDATE knowledge_bases SET question_gen_updated_at=CURRENT_TIMESTAMP-INTERVAL '10 minutes' WHERE id=?",kb.getId());
+        var recovered=questionState.recover(LocalDateTime.now().minusMinutes(5),LocalDateTime.now().minusMinutes(5),3);
+        assertThat(recovered).hasSize(1);var next=recovered.getFirst();assertThat(next.attemptId()).isNotEqualTo(old.attemptId());
+        assertThat(questionState.renew(old)).isFalse();assertThat(questionState.replaceQuestionsAndComplete(old,List.of(),0,kb.getFileHash())).isFalse();
+        assertThat(questionState.getStatus(kb.getId()).questionGenTaskId()).isEqualTo(stable);assertThat(questionState.claim(next)).isTrue();
+        assertThat(questionState.renew(next)).isTrue();assertThat(questionState.recover(LocalDateTime.now().minusMinutes(5),LocalDateTime.now().minusMinutes(5),3)).isEmpty();
+        jdbc.update("UPDATE knowledge_bases SET question_gen_recovery_count=3,question_gen_updated_at=CURRENT_TIMESTAMP-INTERVAL '10 minutes' WHERE id=?",kb.getId());
+        assertThat(questionState.recover(LocalDateTime.now().minusMinutes(5),LocalDateTime.now().minusMinutes(5),3)).isEmpty();
+        assertThat(questionState.getStatus(kb.getId()).questionGenStatus()).isEqualTo("FAILED");
+    }
+
+    @Test void realRedisGenerationReturnsBeforeModelCompletesAndRefreshReadsPersistentStatus() throws Exception {
+        assertThat(System.getProperty("spring.data.redis.port")).isIn("16389","56389");
+        var kb=saved("核心概念案例");vectorize(kb.getId());var gate=new CountDownLatch(1);CHAT_GATE.set(gate);
+        CHAT_ANSWER.set(JSON.writeValueAsString(Map.of("questions",List.of(generated("后台题目")))));
+        questionProperties.setEnabled(true);redis.delete(KB_QUESTION_GEN_STREAM_KEY);questionConsumer.start();
+        try {
+            var queued=api("POST","/api/knowledgebase/"+kb.getId()+"/questions/generate",Map.of("questionCount",1,"followUpCount",1,"categoryLimit",1));
+            assertThat(queued.path("code").asInt()).isEqualTo(200);assertThat(chatStarted.await(10,TimeUnit.SECONDS)).isTrue();
+            var status=get("/"+kb.getId()+"/questions/generation-status").path("data");assertThat(status.path("questionGenStatus").asText()).isEqualTo("PROCESSING");
+            assertThat(api("POST","/api/knowledgebase/"+kb.getId()+"/questions/generate",Map.of("questionCount",1,"categoryLimit",1)).path("code").asInt()).isEqualTo(400);
+            questionConsumer.renewActiveTasks();gate.countDown();awaitQuestion(kb.getId(),"COMPLETED");
+            assertThat(bank.listQuestions(kb.getId(),QuestionStatus.DRAFT,null,null,null)).hasSize(1);assertThat(CHAT_CALLS.get()).isEqualTo(1);
+        } finally {gate.countDown();questionConsumer.stop();questionProperties.setEnabled(false);redis.delete(KB_QUESTION_GEN_STREAM_KEY);}
+    }
+
+    @Test void realRedisRetriesFourTimesThenManualRetrySucceedsWithoutLosingOldQuestions() throws Exception {
+        assertThat(System.getProperty("spring.data.redis.port")).isIn("16389","56389");
+        var kb=saved("核心概念案例");vectorize(kb.getId());bank.createQuestion(kb.getId(),manual("旧方向","旧题保留",QuestionStatus.ACTIVE));
+        questionProperties.setEnabled(true);redis.delete(KB_QUESTION_GEN_STREAM_KEY);questionConsumer.start();CHAT_STATUS.set(500);
+        try {
+            generationApi.submit(kb.getId(),new GenerateRequest("mid",1,0,1,null));awaitQuestion(kb.getId(),"FAILED");
+            assertThat(CHAT_CALLS.get()).isEqualTo(4);assertThat(questionState.getStatus(kb.getId()).error()).doesNotContain("secret");
+            assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).extracting(QuestionDTO::question).containsExactly("旧题保留");
+            CHAT_STATUS.set(200);CHAT_ANSWER.set(JSON.writeValueAsString(Map.of("questions",List.of(generated("重做题目")))));
+            generationApi.submit(kb.getId(),new GenerateRequest("mid",1,0,1,null));awaitQuestion(kb.getId(),"COMPLETED");
+            assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).extracting(QuestionDTO::question).containsExactly("重做题目");
+        } finally {questionConsumer.stop();questionProperties.setEnabled(false);redis.delete(KB_QUESTION_GEN_STREAM_KEY);}
+    }
+
+    private void awaitQuestion(Long id,String expected) throws Exception {
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
+        while(!expected.equals(questionState.getStatus(id).questionGenStatus()) && System.nanoTime()<until) Thread.sleep(50);
+        assertThat(questionState.getStatus(id).questionGenStatus()).isEqualTo(expected);
+    }
+    private GenerationConfig config(int count) {return new GenerationConfig("mid",count,1,1,null);}
+    private SaveQuestionRequest manual(String category,String question,QuestionStatus status) {
+        return new SaveQuestionRequest("mid",null,category,question,null,null,List.of(),null,List.of(),null,status);
+    }
+    private Map<String,Object> generated(String question) {
+        return Map.of("category","核心概念","question",question,"referenceAnswer","参考答案","keyPoints",List.of("评分点"),"scoringRubric","命中得分",
+                "followUps",List.of(Map.of("question","追问1"),Map.of("question","追问2")));
     }
 
     private long newSession(Long kbId) {

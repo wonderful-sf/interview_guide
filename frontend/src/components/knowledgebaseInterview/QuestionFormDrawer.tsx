@@ -94,15 +94,15 @@ export function formFromQuestion(question: KnowledgeBaseQuestion): QuestionFormS
 export function buildQuestionPayload(form: QuestionFormState): SaveKnowledgeBaseQuestionRequest {
   return {
     difficulty: form.difficulty,
-    type: form.type.trim() || null,
+    type: form.type.trim(),
     category: form.category.trim(),
     question: form.question.trim(),
-    topicSummary: form.topicSummary.trim() || null,
-    referenceAnswer: form.referenceAnswer.trim() || null,
+    topicSummary: form.topicSummary.trim(),
+    referenceAnswer: form.referenceAnswer.trim(),
     keyPoints: linesToArray(form.keyPoints),
-    scoringRubric: form.scoringRubric.trim() || null,
+    scoringRubric: form.scoringRubric.trim(),
     followUps: textToFollowUps(form.followUps),
-    sourceContext: form.sourceContext.trim() || null,
+    sourceContext: form.sourceContext.trim(),
     status: form.status,
   };
 }

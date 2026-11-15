@@ -13,6 +13,7 @@ public record KnowledgeBaseListItemDTO(
         return new KnowledgeBaseListItemDTO(entity.getId(), entity.getName(), entity.getCategory(),
                 entity.getOriginalFilename(), entity.getFileSize(), entity.getContentType(), entity.getUploadedAt(),
                 entity.getLastAccessedAt(), entity.getAccessCount(), entity.getQuestionCount(), entity.getVectorStatus(),
-                entity.getVectorError(), entity.getChunkCount(), entity.getTextLength(), "NONE", null);
+                entity.getVectorError(), entity.getChunkCount(), entity.getTextLength(),
+                entity.getQuestionGenStatus()==null ? "NONE" : entity.getQuestionGenStatus(), entity.getQuestionGenError());
     }
 }

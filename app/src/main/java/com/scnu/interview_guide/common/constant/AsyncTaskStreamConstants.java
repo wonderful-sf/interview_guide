@@ -16,6 +16,9 @@ public final class AsyncTaskStreamConstants {
     public static final String KB_VECTORIZE_GROUP_NAME = "vectorize-group";
     public static final String KB_VECTORIZE_CONSUMER_PREFIX = "vectorize-consumer-";
     public static final String FIELD_KB_ID = "kbId";
+    public static final String KB_QUESTION_GEN_STREAM_KEY = "knowledgebase:question-gen:stream";
+    public static final String KB_QUESTION_GEN_GROUP_NAME = "question-gen-group";
+    public static final String KB_QUESTION_GEN_CONSUMER_PREFIX = "question-gen-consumer-";
     public static final String FIELD_ATTEMPT_ID = "attemptId";
     public static final String FIELD_RETRY_COUNT = "retryCount";
     public static final int MAX_RETRY_COUNT = 3;

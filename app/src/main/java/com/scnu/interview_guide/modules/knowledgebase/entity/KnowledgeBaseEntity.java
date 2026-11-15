@@ -33,4 +33,14 @@ public class KnowledgeBaseEntity {
     private String vectorAttemptId;
     private LocalDateTime vectorUpdatedAt;
     private Integer vectorRecoveryCount;
+    private String questionGenStatus;
+    private String questionGenTaskId;
+    private String questionGenAttemptId;
+    private String questionGenConfig;
+    private String questionGenError;
+    private String questionGenMessage;
+    private Integer questionGenSavedCount;
+    private Integer questionGenSkippedCount;
+    private Integer questionGenRecoveryCount;
+    private LocalDateTime questionGenUpdatedAt;
 }
