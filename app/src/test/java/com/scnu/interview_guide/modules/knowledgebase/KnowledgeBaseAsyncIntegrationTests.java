@@ -106,7 +106,8 @@ class KnowledgeBaseAsyncIntegrationTests {
     @BeforeEach void setup() throws Exception {
         assertThat(System.getProperty("spring.datasource.url")).contains(":55439/");
         assertThat(redis.getConnectionFactory()).isNotNull();
-        assertThat(System.getProperty("spring.data.redis.port")).isEqualTo("56389");
+        // 隔离端口可能被Windows动态保留；仍只允许明确列出的测试映射，禁止日常6379。
+        assertThat(System.getProperty("spring.data.redis.port")).isIn("56389", "16389");
         assertThat(Integer.getInteger("knowledgebase.test.storage-port")).isEqualTo(19010);
         consumer.stop();
         redis.delete(KB_VECTORIZE_STREAM_KEY);

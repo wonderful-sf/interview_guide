@@ -213,7 +213,8 @@ function processEventBlock(block: string, options: StreamSseOptions): void {
 }
 
 function flushEventBuffer(buffer: string, done: boolean, options: StreamSseOptions): string {
-  let remaining = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  // 保留末尾单独的CR，下一次read可能才收到LF，不能提前制造空事件边界。
+  let remaining = buffer.replace(/\r\n/g, '\n');
   let separatorIndex = remaining.indexOf('\n\n');
 
   while (separatorIndex !== -1) {
@@ -221,14 +222,6 @@ function flushEventBuffer(buffer: string, done: boolean, options: StreamSseOptio
     processEventBlock(block, options);
     remaining = remaining.substring(separatorIndex + 2);
     separatorIndex = remaining.indexOf('\n\n');
-  }
-
-  if (!done) {
-    const singleLineIndex = remaining.indexOf('\n');
-    if (singleLineIndex !== -1 && remaining.substring(0, singleLineIndex).startsWith('data:')) {
-      processEventBlock(remaining.substring(0, singleLineIndex), options);
-      return remaining.substring(singleLineIndex + 1);
-    }
   }
 
   if (done && remaining.trim()) {
@@ -254,17 +247,23 @@ async function readStream(response: Response, options: StreamSseOptions): Promis
   const decoder = new TextDecoder();
   let buffer = '';
 
-  while (true) {
-    const { done, value } = await reader.read();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
 
-    if (done) {
-      buffer += decoder.decode();
-      flushBuffer(buffer, true, options);
-      return;
+      if (done) {
+        buffer += decoder.decode();
+        flushBuffer(buffer, true, options);
+        return;
+      }
+
+      buffer += decoder.decode(value, { stream: true });
+      buffer = flushBuffer(buffer, false, options);
     }
-
-    buffer += decoder.decode(value, { stream: true });
-    buffer = flushBuffer(buffer, false, options);
+  } finally {
+    // 错误事件或解析失败时关闭响应，防止仍在后台接收上游内容。
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
 }
 

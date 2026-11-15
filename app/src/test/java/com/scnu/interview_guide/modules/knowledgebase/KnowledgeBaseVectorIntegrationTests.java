@@ -29,6 +29,10 @@ import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.*;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -55,6 +59,7 @@ class KnowledgeBaseVectorIntegrationTests {
     private static final AtomicInteger CHAT_STATUS = new AtomicInteger(200);
     private static final AtomicReference<String> CHAT_ANSWER = new AtomicReference<>();
     private static final AtomicReference<String> CHAT_MESSAGES = new AtomicReference<>();
+    private static final AtomicReference<CountDownLatch> STREAM_GATE = new AtomicReference<>();
     @LocalServerPort int port;
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -119,6 +124,26 @@ class KnowledgeBaseVectorIntegrationTests {
             var request = JSON.readTree(exchange.getRequestBody().readAllBytes());
             CHAT_MESSAGES.set(request.path("messages").toString());
             int status = CHAT_STATUS.get();
+            if (status == 200 && request.path("stream").asBoolean()) {
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                try (var output = exchange.getResponseBody()) {
+                    String content = CHAT_ANSWER.get();
+                    int split = Math.min(160, content.length());
+                    var parts = List.of(content.substring(0, split), content.substring(split));
+                    for (int i = 0; i < parts.size(); i++) {
+                        byte[] event = ("data: " + JSON.writeValueAsString(Map.of("id", "test-stream", "object", "chat.completion.chunk",
+                                "created", 1, "model", "test-chat", "choices", List.of(Map.of("index", 0,
+                                "delta", Map.of("role", "assistant", "content", parts.get(i)))))) + "\n\n").getBytes(StandardCharsets.UTF_8);
+                        output.write(event); output.flush();
+                        var gate = STREAM_GATE.get();
+                        if (i == 0 && gate != null && !gate.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("stream test timed out");
+                    }
+                    output.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8)); output.flush();
+                } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+                finally { exchange.close(); }
+                return;
+            }
             byte[] response = status != 200
                     ? "{\"error\":{\"message\":\"test secret must not escape\",\"type\":\"test\"}}".getBytes(StandardCharsets.UTF_8)
                     : JSON.writeValueAsBytes(Map.of("id", "test-rag", "object", "chat.completion",
@@ -146,6 +171,7 @@ class KnowledgeBaseVectorIntegrationTests {
         CALLS.set(0); BATCHES.clear(); INPUTS_SEEN.set(0);
         FAIL_AFTER_INPUTS.set(Integer.MAX_VALUE); OUTPUT_DIMENSIONS.set(1024); DURING_CALL.set(null);
         CHAT_CALLS.set(0); CHAT_STATUS.set(200); CHAT_ANSWER.set("事务保证数据一致性 [S1]。"); CHAT_MESSAGES.set(null);
+        STREAM_GATE.set(null);
     }
 
     @AfterEach
@@ -455,6 +481,45 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThatThrownBy(() -> persistence.incrementQuestionCounts(List.of(first.getId(), Long.MAX_VALUE)))
                 .isInstanceOf(BusinessException.class);
         assertThat(mapper.selectById(first.getId()).getQuestionCount()).isEqualTo(12);
+    }
+
+    @Test void sseDeliversBeforeUpstreamFinishesThenAppendsSources() throws Exception {
+        var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
+        CHAT_ANSWER.set("事务资料提供的回答。".repeat(25) + "\n结束 [S1]。");
+        var gate = new CountDownLatch(1); STREAM_GATE.set(gate);
+        try (var body = http.send(streamRequest(entity.getId()), HttpResponse.BodyHandlers.ofInputStream()).body();
+             var reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
+            String first = reader.readLine();
+            assertThat(first).startsWith("data:").contains("事务资料提供的回答");
+            assertThat(gate.getCount()).isEqualTo(1); // 最后一块仍被替身阻塞，证明没有等整段完成。
+            gate.countDown();
+            String remaining = reader.lines().collect(java.util.stream.Collectors.joining("\n"));
+            assertThat(remaining).contains("参考片段（本次检索提供）", "[S1]", "\\n");
+        } finally { gate.countDown(); STREAM_GATE.set(null); }
+        assertThat(CHAT_CALLS.get()).isEqualTo(1);
+        assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(1);
+    }
+
+    @Test void streamNoHitRefusalAndSafeErrorEventsHaveDistinctSemantics() throws Exception {
+        var entity = saved("Redis缓存提高读取性能。"); vectorize(entity.getId());
+        String noHit = http.send(streamRequest(entity.getId()), HttpResponse.BodyHandlers.ofString()).body();
+        assertThat(noHit).contains("未检索到相关信息").doesNotContain("event:error", "参考片段");
+        assertThat(CHAT_CALLS.get()).isZero();
+        var ready = saved("Java事务保证数据一致性。"); vectorize(ready.getId());
+        CHAT_ANSWER.set("信息不足，无法根据提供内容回答");
+        String refusal = http.send(streamRequest(ready.getId()), HttpResponse.BodyHandlers.ofString()).body();
+        assertThat(refusal).contains("未检索到相关信息").doesNotContain("参考片段");
+        CHAT_STATUS.set(500);
+        String failure = http.send(streamRequest(ready.getId()), HttpResponse.BodyHandlers.ofString()).body();
+        assertThat(failure).contains("event:error", "6004").doesNotContain("secret", "test-rag");
+        String missing = http.send(streamRequest(Long.MAX_VALUE), HttpResponse.BodyHandlers.ofString()).body();
+        assertThat(missing).contains("event:error", "400");
+    }
+
+    private HttpRequest streamRequest(Long id) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/knowledgebase/query/stream"))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(
+                        JSON.writeValueAsString(Map.of("knowledgeBaseIds", List.of(id), "question", "事务")))).build();
     }
 
     private tools.jackson.databind.JsonNode query(List<Long> ids, String question) throws Exception {

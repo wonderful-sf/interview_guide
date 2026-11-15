@@ -17,6 +17,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
+import reactor.core.publisher.Flux;
+import org.springframework.ai.chat.prompt.Prompt;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -26,6 +29,49 @@ class KnowledgeBaseQueryTests {
     private final KnowledgeBaseListService lists = mock(KnowledgeBaseListService.class);
     private final KnowledgeBasePersistenceService persistence = mock(KnowledgeBasePersistenceService.class);
     private final AtomicInteger calls = new AtomicInteger();
+
+    @Test void realStreamPublishesBeforeCompletionAndCancellationReachesModel() throws Exception {
+        ready();
+        var cancelled = new AtomicBoolean();
+        ChatModel model = new ChatModel() {
+            public ChatResponse call(Prompt prompt) { throw new AssertionError("must stream"); }
+            public Flux<ChatResponse> stream(Prompt prompt) {
+                return Flux.concat(Flux.just(response("根据事务资料回答。".repeat(20))), Flux.never())
+                        .doOnCancel(() -> cancelled.set(true));
+            }
+        };
+        var result = service(model).answerQuestionStream(new QueryRequest(List.of(1L), "事务"), List.of())
+                .take(1).collectList().block(java.time.Duration.ofSeconds(5));
+        assertThat(result).hasSize(1); assertThat(result.getFirst()).contains("事务").doesNotContain("参考片段");
+        assertThat(cancelled.get()).isTrue();
+    }
+
+    @Test void splitRefusalCancelsRestAndEachSubscriptionHasOwnProbe() throws Exception {
+        ready();
+        var cancelled = new AtomicBoolean();
+        ChatModel model = new ChatModel() {
+            public ChatResponse call(Prompt prompt) { throw new AssertionError("must stream"); }
+            public Flux<ChatResponse> stream(Prompt prompt) {
+                return Flux.concat(Flux.just(response("抱歉，信息"), response("不足，无法回答。")), Flux.never())
+                        .doOnCancel(() -> cancelled.set(true));
+            }
+        };
+        var stream = service(model).answerQuestionStream(new QueryRequest(List.of(1L), "事务"), List.of());
+        for (int i = 0; i < 2; i++) {
+            assertThat(stream.collectList().block(java.time.Duration.ofSeconds(5))).hasSize(1)
+                    .first().asString().contains("未检索到相关信息").doesNotContain("参考片段");
+        }
+        assertThat(cancelled.get()).isTrue();
+    }
+
+    private void ready() {
+        when(vectors.similaritySearch("事务", List.of(1L), 8, .28)).thenReturn(List.of(new Document("Java事务保证数据一致性。")));
+        when(lists.getKnowledgeBaseNames(List.of(1L))).thenReturn(List.of("笔记"));
+    }
+
+    private ChatResponse response(String content) {
+        return new ChatResponse(List.of(new Generation(new AssistantMessage(content))));
+    }
 
     @Test void invalidDirectCallsAndDisabledEmbeddingFailBeforeSideEffects() throws Exception {
         var service = service(false, "should not be used");
@@ -66,12 +112,18 @@ class KnowledgeBaseQueryTests {
     }
 
     private KnowledgeBaseQueryService service(boolean enabled, String answer) throws Exception {
-        var beans = new StaticListableBeanFactory();
-        if (enabled) beans.addBean("vectors", vectors);
         ChatModel model = prompt -> {
             calls.incrementAndGet();
             return new ChatResponse(List.of(new Generation(new AssistantMessage(answer))));
         };
+        return service(enabled, model);
+    }
+
+    private KnowledgeBaseQueryService service(ChatModel model) throws Exception { return service(true, model); }
+
+    private KnowledgeBaseQueryService service(boolean enabled, ChatModel model) throws Exception {
+        var beans = new StaticListableBeanFactory();
+        if (enabled) beans.addBean("vectors", vectors);
         return new KnowledgeBaseQueryService(beans.getBeanProvider(KnowledgeBaseVectorService.class), lists,
                 persistence, ChatClient.builder(model).build(), new PromptSanitizer(), new DefaultResourceLoader());
     }

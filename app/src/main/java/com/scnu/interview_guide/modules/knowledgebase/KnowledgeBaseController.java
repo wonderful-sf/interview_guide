@@ -16,6 +16,8 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.codec.ServerSentEvent;
+import reactor.core.publisher.Flux;
 
 /** 文档管理、后台向量化与同步 RAG 问答接口。 */
 @RestController
@@ -32,6 +34,12 @@ public class KnowledgeBaseController {
     @PostMapping("/query")
     public Result<QueryResponse> query(@Valid @RequestBody QueryRequest request) {
         return Result.success(queryService.queryKnowledgeBase(request));
+    }
+
+    @PostMapping(value = "/query/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> queryStream(@Valid @RequestBody QueryRequest request) {
+        return queryService.answerQuestionStream(request, List.of()).map(RagStreamEvents::data)
+                .onErrorResume(error -> Flux.just(RagStreamEvents.error(error)));
     }
 
     @PostMapping("/{id}/revectorize")

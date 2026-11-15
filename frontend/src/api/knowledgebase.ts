@@ -406,8 +406,9 @@ export const knowledgeBaseApi = {
       onMessage,
       onComplete,
       onError,
-      parseMode: 'line',
+      parseMode: 'event',
       trimDataPrefixSpace: true,
+      unescapeEscapedNewlines: true,
     });
   },
 };
