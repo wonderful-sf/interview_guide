@@ -55,17 +55,31 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
+  const [pendingAnswer, setPendingAnswer] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
 
   // refs
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const rafRef = useRef<number>();
+  const abortRef = useRef<AbortController>();
+  const cancelRequestedRef = useRef(false);
 
   const [, startTransition] = useTransition();
 
   useEffect(() => {
     loadKnowledgeBases();
     loadSessions();
+    return () => {
+      abortRef.current?.abort();
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!pendingAnswer || !currentSessionId || loading) return;
+    const timer = window.setInterval(() => handleLoadSession(currentSessionId), 3000);
+    return () => window.clearInterval(timer);
+  }, [pendingAnswer, currentSessionId, loading]);
 
   useEffect(() => {
     if (!searchKeyword) {
@@ -94,7 +108,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     setLoadingList(true);
     try {
       const list = await knowledgeBaseApi.search(searchKeyword.trim());
-      setKnowledgeBases(list);
+      setKnowledgeBases(list.filter(kb => kb.vectorStatus === 'COMPLETED'));
     } catch (err) {
       console.error('搜索知识库失败', err);
     } finally {
@@ -156,6 +170,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   };
 
   const handleToggleKb = (kbId: number) => {
+    if (loading || pendingAnswer) return;
     setSelectedKbIds(prev => {
       const newSet = new Set(prev);
       if (newSet.has(kbId)) {
@@ -173,21 +188,26 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   };
 
   const handleNewSession = () => {
+    if (loading) return;
     setCurrentSessionId(null);
     setCurrentSessionTitle('');
     setMessages([]);
+    setPendingAnswer(false);
+    setErrorMessage('');
   };
 
   const handleLoadSession = async (sessionId: number) => {
+    if (loading) return;
     try {
       const detail = await ragChatApi.getSessionDetail(sessionId);
       setCurrentSessionId(detail.id);
       setCurrentSessionTitle(detail.title);
+      setPendingAnswer(detail.messages.some(m => m.status === 'PROCESSING'));
       setSelectedKbIds(new Set(detail.knowledgeBases.map(kb => kb.id)));
       setMessages(detail.messages.map(m => ({
         id: m.id,
         type: m.type,
-        content: m.content,
+        content: m.content || (m.status === 'PROCESSING' ? '回答生成中，请稍候…' : ''),
         timestamp: new Date(m.createdAt),
       })));
     } catch (err) {
@@ -196,7 +216,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   };
 
   const handleDeleteSession = async () => {
-    if (!sessionDeleteConfirm) return;
+    if (!sessionDeleteConfirm || loading) return;
     try {
       await ragChatApi.deleteSession(sessionDeleteConfirm.id);
       await loadSessions();
@@ -255,11 +275,15 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   };
 
   const handleSubmitQuestion = async () => {
-    if (!question.trim() || selectedKbIds.size === 0 || loading) return;
+    if (!question.trim() || selectedKbIds.size === 0 || loading || pendingAnswer) return;
 
     const userQuestion = question.trim();
     setQuestion('');
     setLoading(true);
+    setErrorMessage('');
+    const abort = new AbortController();
+    abortRef.current = abort;
+    cancelRequestedRef.current = false;
 
     let sessionId = currentSessionId;
     if (!sessionId) {
@@ -270,6 +294,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         setCurrentSessionTitle(session.title);
       } catch (err) {
         console.error('创建会话失败', err);
+        setErrorMessage(err instanceof Error ? err.message : '创建会话失败');
         setLoading(false);
         return;
       }
@@ -320,19 +345,39 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
           });
         },
         () => {
+          if (rafRef.current) cancelAnimationFrame(rafRef.current);
+          updateAssistantMessage(fullContent + (cancelRequestedRef.current ? '\n\n回答已取消' : ''));
+          if (cancelRequestedRef.current) setErrorMessage('回答已取消');
           setLoading(false);
           loadSessions();
         },
         (error: Error) => {
           console.error('流式查询失败:', error);
-          updateAssistantMessage(fullContent || error.message || '回答失败，请重试');
+          if (rafRef.current) cancelAnimationFrame(rafRef.current);
+          const message = abort.signal.aborted || cancelRequestedRef.current ? '回答已取消' : error.message || '回答失败，请重试';
+          updateAssistantMessage(fullContent ? `${fullContent}\n\n${message}` : message);
+          setErrorMessage(message);
           setLoading(false);
-        }
+          loadSessions();
+        },
+        abort.signal
       );
     } catch (err) {
       console.error('发起流式查询失败:', err);
       updateAssistantMessage(err instanceof Error ? err.message : '回答失败，请重试');
       setLoading(false);
+    }
+  };
+
+  const handleStopGeneration = async () => {
+    const controller = abortRef.current;
+    cancelRequestedRef.current = true;
+    try {
+      if (currentSessionId) await ragChatApi.cancelMessage(currentSessionId);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '停止生成失败');
+    } finally {
+      controller?.abort();
     }
   };
 
@@ -394,7 +439,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
               <h2 className="text-base font-semibold text-slate-800 dark:text-white">对话历史</h2>
               <motion.button
                 onClick={handleNewSession}
-                disabled={selectedKbIds.size === 0}
+                disabled={selectedKbIds.size === 0 || loading}
                 className="p-1.5 text-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
@@ -485,7 +530,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         <div className="flex-1 min-w-0">
           <div
               className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm flex flex-col h-full border border-slate-100 dark:border-slate-700">
-            {selectedKbIds.size > 0 ? (
+            {selectedKbIds.size > 0 || currentSessionId !== null ? (
               <>
                 {/* 会话信息 */}
                 <div className="p-4 border-b border-slate-200 dark:border-slate-600">
@@ -592,18 +637,21 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                       onKeyPress={(e) => e.key === 'Enter' && !e.shiftKey && handleSubmitQuestion()}
                       placeholder="输入您的问题..."
                       className="flex-1 px-4 py-2.5 border border-slate-200 dark:border-slate-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-white placeholder-slate-400"
-                      disabled={loading}
+                      disabled={loading || pendingAnswer}
                     />
                     <motion.button
                       onClick={handleSubmitQuestion}
-                      disabled={!question.trim() || selectedKbIds.size === 0 || loading}
+                      disabled={!question.trim() || selectedKbIds.size === 0 || loading || pendingAnswer}
                       className="px-5 py-2.5 bg-primary-500 text-white rounded-xl font-medium hover:bg-primary-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                       whileHover={{ scale: loading ? 1 : 1.02 }}
                       whileTap={{ scale: loading ? 1 : 0.98 }}
                     >
                       发送
                     </motion.button>
+                    {loading && <button onClick={handleStopGeneration}
+                      className="px-3 text-sm text-red-600">停止生成</button>}
                   </div>
+                  {errorMessage && <p role="alert" className="mt-2 text-sm text-red-600">{errorMessage}</p>}
                 </div>
               </>
             ) : (

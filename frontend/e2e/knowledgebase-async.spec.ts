@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('真实上传后台向量化、重复文件状态、管理页重做与未开放问答入口', async ({ page }) => {
+test('真实上传后台向量化、重复文件状态、管理页重做与问答入口', async ({ page }) => {
   const tag = `kb-browser-async-${Date.now()}`;
   const buffer = Buffer.from(`Java事务保证数据一致性。${tag}`);
   const ids = new Set<number>();
@@ -31,7 +31,7 @@ test('真实上传后台向量化、重复文件状态、管理页重做与未�
     const row = page.locator('tbody tr').filter({ has: page.getByText(tag, { exact: true }) });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('已完成');
-    await expect(page.getByRole('button', { name: '问答助手', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '问答助手', exact: true })).toBeEnabled();
     const requeued = page.waitForResponse(res => /\/revectorize$/.test(res.url()));
     await row.getByTitle('重新向量化').click();
     expect((await (await requeued).json()).code).toBe(200);

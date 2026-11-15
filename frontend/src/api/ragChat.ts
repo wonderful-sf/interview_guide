@@ -24,6 +24,7 @@ export interface RagChatMessage {
   type: 'user' | 'assistant';
   content: string;
   createdAt: string;
+  status: 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 }
 
 export interface KnowledgeBaseItem {
@@ -104,6 +105,11 @@ export const ragChatApi = {
     return request.delete(`/api/rag-chat/sessions/${sessionId}`);
   },
 
+  /** 显式停止后端当前一轮，随后前端再断开流。 */
+  async cancelMessage(sessionId: number): Promise<void> {
+    return request.post(`/api/rag-chat/sessions/${sessionId}/messages/cancel`);
+  },
+
   /**
    * 发送消息（流式SSE）
    */
@@ -112,7 +118,8 @@ export const ragChatApi = {
     question: string,
     onMessage: (chunk: string) => void,
     onComplete: () => void,
-    onError: (error: Error) => void
+    onError: (error: Error) => void,
+    signal?: AbortSignal
   ): Promise<void> {
     return streamSse({
       url: `/api/rag-chat/sessions/${sessionId}/messages/stream`,
@@ -120,6 +127,7 @@ export const ragChatApi = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question }),
+        signal,
       },
       onMessage,
       onComplete,

@@ -23,10 +23,20 @@ public class KnowledgeBaseBrowserTestServer {
             options.addAll(List.of("--app.embedding.enabled=true", "--app.embedding.api-key=test-embedding-key",
                     "--app.embedding.model=test-embedding", "--app.embedding.dimensions=1024",
                     "--app.embedding.base-url=http://127.0.0.1:18091/v1",
+                    "--app.ai.base-url=http://127.0.0.1:18091/v1", "--app.ai.api-key=test-chat-key", "--app.ai.model=test-chat",
                     "--app.knowledge-base.vectorization.enabled=true"));
         }
         try {
-            SpringApplication.run(InterviewGuideApplication.class, options.toArray(String[]::new));
+            var context = SpringApplication.run(InterviewGuideApplication.class, options.toArray(String[]::new));
+            // 新隔离MinIO没有任何桶，浏览器测试须显式准备自己的桶。
+            if (Boolean.getBoolean("knowledgebase.browser.async")) {
+                var client = context.getBean(software.amazon.awssdk.services.s3.S3Client.class);
+                String bucket = context.getBean(com.scnu.interview_guide.common.config.StorageConfigProperties.class).getBucket();
+                try { client.headBucket(software.amazon.awssdk.services.s3.model.HeadBucketRequest.builder().bucket(bucket).build()); }
+                catch (software.amazon.awssdk.services.s3.model.NoSuchBucketException missing) {
+                    client.createBucket(software.amazon.awssdk.services.s3.model.CreateBucketRequest.builder().bucket(bucket).build());
+                }
+            }
         } catch (RuntimeException error) {
             if (stub != null) stub.stop(0);
             throw error;
@@ -38,6 +48,24 @@ public class KnowledgeBaseBrowserTestServer {
         var json = new ObjectMapper();
         var allowFailureCase = new AtomicBoolean(false);
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 18091), 0);
+        server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/v1/chat/completions", exchange -> {
+            var request = json.readTree(exchange.getRequestBody().readAllBytes());
+            String answer = "事务保证数据一致性 [S1]。".repeat(12) + "\n\n这是浏览器验收的本地模型回答。";
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (var output = exchange.getResponseBody()) {
+                for (String part : List.of(answer.substring(0,160), answer.substring(160))) {
+                    output.write(("data: " + json.writeValueAsString(Map.of("id", "browser-stream", "object", "chat.completion.chunk",
+                            "created", 1, "model", request.path("model").asText(), "choices", List.of(Map.of("index", 0,
+                            "delta", Map.of("role", "assistant", "content", part))))) + "\n\n").getBytes(StandardCharsets.UTF_8));
+                    output.flush();
+                    Thread.sleep(1000);
+                }
+                output.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8)); output.flush();
+            } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+            finally { exchange.close(); }
+        });
         server.createContext("/test/succeed", exchange -> {
             allowFailureCase.set(true);
             exchange.sendResponseHeaders(200, -1); exchange.close();

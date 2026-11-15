@@ -33,7 +33,7 @@ test('真实文档上传、重复上传、分类、搜索、下载和删除，�
     const row = page.locator('tbody tr').filter({ has: page.getByText(tag, { exact: true }) });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('未向量化');
-    await expect(page.getByRole('button', { name: '问答助手', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '问答助手', exact: true })).toBeEnabled();
     await expect(row.getByTitle('重新向量化')).toBeEnabled();
     await row.getByTitle('编辑分类').click();
     await row.locator('input').fill('Java学习');

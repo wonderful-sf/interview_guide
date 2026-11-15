@@ -71,7 +71,9 @@ class KnowledgeBaseVectorIntegrationTests {
     @Autowired KnowledgeBaseVectorMapper vectorMapper;
     @Autowired VectorStore vectorStore;
     @Autowired JdbcTemplate jdbc;
+    @Autowired RagChatSessionService chatSessions;
     private final List<Long> ids = new ArrayList<>();
+    private final List<Long> sessionIds = new ArrayList<>();
 
     @DynamicPropertySource
     static void localEmbedding(DynamicPropertyRegistry registry) throws IOException {
@@ -176,6 +178,7 @@ class KnowledgeBaseVectorIntegrationTests {
 
     @AfterEach
     void cleanup() {
+        for (Long id : sessionIds) jdbc.update("DELETE FROM rag_chat_sessions WHERE id=?", id);
         for (Long id : ids) {
             if (mapper.selectById(id) != null) persistence.deleteRecord(id);
             vectorMapper.deleteBySource(id.toString());
@@ -514,6 +517,147 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(failure).contains("event:error", "6004").doesNotContain("secret", "test-rag");
         String missing = http.send(streamRequest(Long.MAX_VALUE), HttpResponse.BodyHandlers.ofString()).body();
         assertThat(missing).contains("event:error", "400");
+    }
+
+    @Test void sessionCrudValidatesScopePreservesOrderAndCascades() throws Exception {
+        var first = saved("Java事务保证数据一致性。"); vectorize(first.getId());
+        var second = saved("Redis缓存提高读取性能。"); vectorize(second.getId());
+        var pending = saved("尚未向量化。");
+        assertThat(api("POST", "/api/rag-chat/sessions", Map.of("knowledgeBaseIds", List.of(pending.getId())))
+                .path("code").asInt()).isEqualTo(400);
+        var created = api("POST", "/api/rag-chat/sessions", Map.of("knowledgeBaseIds", List.of(second.getId(), first.getId(), second.getId())));
+        assertThat(created.path("code").asInt()).isEqualTo(200);
+        long id = created.path("data").path("id").asLong(); sessionIds.add(id);
+        assertThat(created.path("data").path("knowledgeBaseIds").toString()).isEqualTo("["+second.getId()+","+first.getId()+"]");
+        assertThat(api("PUT", "/api/rag-chat/sessions/"+id+"/title", Map.of("title", "  我的事务会话  ")).path("code").asInt()).isEqualTo(200);
+        api("PUT", "/api/rag-chat/sessions/"+id+"/pin", Map.of());
+        var list = api("GET", "/api/rag-chat/sessions", null).path("data");
+        assertThat(list.get(0).path("isPinned").asBoolean()).isTrue();
+        assertThat(list.get(0).path("title").asText()).isEqualTo("我的事务会话");
+        assertThat(api("PUT", "/api/rag-chat/sessions/"+id+"/title", Map.of("title", "x".repeat(256))).path("code").asInt()).isEqualTo(400);
+        assertThat(api("PUT", "/api/rag-chat/sessions/"+id+"/knowledge-bases", Map.of("knowledgeBaseIds", List.of(Long.MAX_VALUE))).path("code").asInt()).isEqualTo(400);
+        assertThat(chatSessions.getSessionDetail(id).knowledgeBases()).extracting(k -> k.id()).containsExactly(second.getId(), first.getId());
+        api("PUT", "/api/rag-chat/sessions/"+id+"/knowledge-bases", Map.of("knowledgeBaseIds", List.of(first.getId())));
+        sessionStream(id, "事务是什么");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rag_chat_messages WHERE session_id=?", Long.class, id)).isEqualTo(2);
+        api("DELETE", "/api/rag-chat/sessions/"+id, null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rag_chat_messages WHERE session_id=?", Long.class, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rag_session_knowledge_bases WHERE session_id=?", Long.class, id)).isZero();
+        assertThat(api("GET", "/api/rag-chat/sessions/"+id, null).path("code").asInt()).isEqualTo(404);
+    }
+
+    @Test void sessionRoundsPersistAndExcludeCurrentQuestionFromHistory() throws Exception {
+        var kb = saved("Java事务保证数据一致性。"); vectorize(kb.getId()); long id = newSession(kb.getId());
+        CHAT_ANSWER.set("第一轮事务答复 [S1]。");
+        assertThat(sessionStream(id, "事务第一问独特词")).contains("第一轮事务答复", "参考片段");
+        CHAT_ANSWER.set("第二轮事务答复 [S1]。");
+        sessionStream(id, "事务第二问独特词");
+        String prompt = CHAT_MESSAGES.get();
+        assertThat(prompt).contains("事务第一问独特词", "第一轮事务答复", "事务第二问独特词");
+        assertThat(prompt.split("事务第二问独特词", -1).length-1).isEqualTo(1);
+        var detail = chatSessions.getSessionDetail(id);
+        assertThat(detail.messages()).hasSize(4).allMatch(m -> m.status().equals("COMPLETED"));
+        assertThat(detail.messages().get(3).content()).contains("第二轮事务答复", "参考片段");
+        assertThat(chatSessions.listSessions().stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow().messageCount()).isEqualTo(4);
+    }
+
+    @Test void failedTurnIsSafeDurableAndExcludedFromNextHistory() throws Exception {
+        var kb = saved("Java事务保证数据一致性。"); vectorize(kb.getId()); long id = newSession(kb.getId());
+        CHAT_STATUS.set(401);
+        assertThat(sessionStream(id, "事务失败轮独特词")).contains("event:error", "6004").doesNotContain("test secret");
+        var failed = chatSessions.getSessionDetail(id).messages().getLast();
+        assertThat(failed.status()).isEqualTo("FAILED");
+        assertThat(failed.content()).contains("回答生成失败").doesNotContain("test secret");
+        CHAT_STATUS.set(200);
+        sessionStream(id, "事务重试");
+        assertThat(CHAT_MESSAGES.get()).doesNotContain("事务失败轮独特词", "【错误】");
+        assertThat(chatSessions.getSessionDetail(id).messages().getLast().status()).isEqualTo("COMPLETED");
+    }
+
+    @Test void activeTurnRejectsConcurrentSendAndRangeChangesWithoutExtraMessages() throws Exception {
+        var kb = saved("Java事务保证数据一致性。"); vectorize(kb.getId()); long id = newSession(kb.getId());
+        CHAT_ANSWER.set("事务回答".repeat(80));
+        var gate = new CountDownLatch(1); STREAM_GATE.set(gate);
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/rag-chat/sessions/"+id+"/messages/stream"))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{\"question\":\"事务\"}")).build();
+        try (var body = http.send(req, HttpResponse.BodyHandlers.ofInputStream()).body();
+             var reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
+            assertThat(reader.readLine()).startsWith("data:");
+            assertThat(sessionStream(id, "事务并发问题")).contains("event:error", "400");
+            assertThat(api("PUT", "/api/rag-chat/sessions/"+id+"/knowledge-bases", Map.of("knowledgeBaseIds", List.of(kb.getId()))).path("code").asInt()).isEqualTo(400);
+            assertThat(chatSessions.getSessionDetail(id).messages()).hasSize(2);
+            gate.countDown(); reader.lines().toList();
+        } finally { gate.countDown(); }
+        assertThat(chatSessions.getSessionDetail(id).messages().getLast().status()).isEqualTo("COMPLETED");
+    }
+
+    @Test void cancellationSavesPartialAnswerAndDeletionDoesNotResurrectSession() throws Exception {
+        var kb = saved("Java事务保证数据一致性。"); vectorize(kb.getId()); long id = newSession(kb.getId());
+        CHAT_ANSWER.set("事务取消部分".repeat(80));
+        var gate = new CountDownLatch(1); STREAM_GATE.set(gate);
+        try {
+            assertThat(chatSessions.sendMessageStream(id, "事务取消").take(1).collectList().block(java.time.Duration.ofSeconds(10))).hasSize(1);
+            long deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+            while ("PROCESSING".equals(chatSessions.getSessionDetail(id).messages().getLast().status()) && System.nanoTime()<deadline) Thread.sleep(25);
+            var cancelled = chatSessions.getSessionDetail(id).messages().getLast();
+            assertThat(cancelled.status()).isEqualTo("CANCELLED");
+            assertThat(cancelled.content()).contains("事务取消部分", "已中断").doesNotContain("参考片段");
+        } finally { gate.countDown(); STREAM_GATE.set(null); }
+        CHAT_ANSWER.set("事务被删除".repeat(80));
+        var gate2 = new CountDownLatch(1); STREAM_GATE.set(gate2);
+        var received = new CountDownLatch(1); var ended = new CountDownLatch(1);
+        var subscription = chatSessions.sendMessageStream(id, "事务删除").subscribe(chunk -> received.countDown(), error -> ended.countDown(), ended::countDown);
+        try {
+            assertThat(received.await(10, TimeUnit.SECONDS)).isTrue();
+            chatSessions.deleteSession(id); gate2.countDown();
+            assertThat(ended.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM rag_chat_messages WHERE session_id=?", Long.class, id)).isZero();
+        } finally { gate2.countDown(); subscription.dispose(); }
+    }
+
+    @Test void stalePlaceholderRecoversAndHistoryIsLimitedToFiveSuccessfulPairs() throws Exception {
+        var kb = saved("Java事务保证数据一致性。"); vectorize(kb.getId()); long id = newSession(kb.getId());
+        jdbc.update("INSERT INTO rag_chat_messages(session_id,type,content,message_order,status,created_at) VALUES(?,'USER','遗留问题',0,'COMPLETED',CURRENT_TIMESTAMP-INTERVAL '11 minutes')", id);
+        jdbc.update("INSERT INTO rag_chat_messages(session_id,type,content,message_order,status,created_at) VALUES(?,'ASSISTANT','',1,'PROCESSING',CURRENT_TIMESTAMP-INTERVAL '11 minutes')", id);
+        jdbc.update("UPDATE rag_chat_sessions SET message_count=2 WHERE id=?", id);
+        assertThat(chatSessions.getSessionDetail(id).messages().getLast().status()).isEqualTo("CANCELLED");
+        for (int i=0; i<6; i++) sessionStream(id, "事务历史轮"+i);
+        sessionStream(id, "事务最后一轮");
+        assertThat(CHAT_MESSAGES.get()).contains("事务历史轮1", "事务历史轮5", "事务最后一轮").doesNotContain("事务历史轮0", "遗留问题");
+    }
+
+    @Test void explicitCancelStopsTurnEvenWhileClientKeepsReading() throws Exception {
+        var kb = saved("Java事务保证数据一致性。"); vectorize(kb.getId()); long id = newSession(kb.getId());
+        CHAT_ANSWER.set("事务显式取消部分".repeat(80));
+        var gate = new CountDownLatch(1); STREAM_GATE.set(gate);
+        var first = new CountDownLatch(1); var ended = new CountDownLatch(1);
+        var subscription = chatSessions.sendMessageStream(id, "事务停止").subscribe(chunk -> first.countDown(), error -> ended.countDown(), ended::countDown);
+        try {
+            assertThat(first.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(api("POST", "/api/rag-chat/sessions/"+id+"/messages/cancel", Map.of()).path("code").asInt()).isEqualTo(200);
+            assertThat(ended.await(5, TimeUnit.SECONDS)).isTrue();
+            var cancelled = chatSessions.getSessionDetail(id).messages().getLast();
+            assertThat(cancelled.status()).isEqualTo("CANCELLED");
+            assertThat(cancelled.content()).contains("事务显式取消部分", "已中断").doesNotContain("参考片段");
+            assertThat(api("POST", "/api/rag-chat/sessions/"+id+"/messages/cancel", Map.of()).path("code").asInt()).isEqualTo(200);
+        } finally { gate.countDown(); subscription.dispose(); }
+    }
+
+    private long newSession(Long kbId) {
+        long id = chatSessions.createSession(new com.scnu.interview_guide.modules.knowledgebase.dto.RagChatDTO.CreateSessionRequest(List.of(kbId), null)).id();
+        sessionIds.add(id); return id;
+    }
+
+    private String sessionStream(long id, String question) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/rag-chat/sessions/"+id+"/messages/stream"))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("question", question)))).build();
+        return http.send(req, HttpResponse.BodyHandlers.ofString()).body();
+    }
+
+    private tools.jackson.databind.JsonNode api(String method, String path, Object body) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).header("Content-Type", "application/json")
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
+        return JSON.readTree(http.send(req, HttpResponse.BodyHandlers.ofString()).body());
     }
 
     private HttpRequest streamRequest(Long id) {

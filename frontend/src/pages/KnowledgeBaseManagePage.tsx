@@ -315,8 +315,7 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
           </button>
           <button
             onClick={onChat}
-            disabled
-            title="知识库问答尚未开放"
+            title="基于已完成向量化的知识库提问"
             className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <MessageSquare className="w-4 h-4" />
@@ -326,7 +325,7 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
       </div>
       {/* 统计卡片 */}
       <p className="mb-6 rounded-lg bg-slate-100 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-        上传后自动在后台向量化；未向量化或失败的文档可手动重做。知识库问答和题库生成尚未开放。
+        上传后自动在后台向量化；未向量化或失败的文档可手动重做。问答助手支持保存会话与多轮提问；题库生成尚未开放。
       </p>
       {vectorizeError && <p role="alert" className="mb-6 rounded-lg bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300">
         {vectorizeError}
