@@ -1,16 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, BriefcaseBusiness, Eye, EyeOff, ShieldCheck, UserRound, Workflow } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BriefcaseBusiness, Eye, EyeOff, MessageCircle, Workflow } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { authApi, type Role } from '../api/auth';
 import { getErrorMessage } from '../api/request';
 import { ROLE_HOME, ROLE_NAMES, useAuth } from '../auth/AuthContext';
 import './AuthPage.css';
 
-const ROLES = [
-  { role: 'HR', Icon: BriefcaseBusiness, copy: '招聘工作台' },
-  { role: 'CANDIDATE', Icon: UserRound, copy: '简历与面试' },
-  { role: 'ADMIN', Icon: ShieldCheck, copy: '平台工作台' },
-] as const;
+const ROLES = ['HR', 'CANDIDATE', 'ADMIN'] as const;
+const FEATURES = [
+  { title: '任选', Icon: BriefcaseBusiness, copy: '各大行业职位任选' },
+  { title: '沟通', Icon: MessageCircle, copy: '各种职位及时沟通' },
+];
 
 export default function AuthPage({ registering = false }: { registering?: boolean }) {
   const { session, loading, login } = useAuth();
@@ -58,15 +58,15 @@ export default function AuthPage({ registering = false }: { registering?: boolea
         </g>
       </svg>
       <div className="hireu-access-card" data-enter>
-        <aside className="hireu-intro" aria-label="HireU 工作台介绍">
+        <aside className="hireu-intro" aria-label="HireU 平台介绍">
           <div className="hireu-brand">
             <span className="hireu-brand-mark"><Workflow size={22} aria-hidden="true" /></span>
-            <div><strong>HireU</strong><p>招聘与面试平台</p></div>
+            <div><strong>HireU</strong><p>招聘平台</p></div>
           </div>
-          <ul className="hireu-role-map" aria-label="工作台类型" data-moment="type">
-            {ROLES.map(({ role: item, Icon, copy }) => <li className="hireu-map-row" key={item}>
+          <ul className="hireu-features" aria-label="平台特色" data-moment="type">
+            {FEATURES.map(({ title, Icon, copy }) => <li className="hireu-feature" key={title}>
               <Icon size={19} aria-hidden="true" />
-              <div><strong>{ROLE_NAMES[item]}</strong><span>{copy}</span></div>
+              <div><strong>{title}</strong><span>{copy}</span></div>
             </li>)}
           </ul>
         </aside>
@@ -82,7 +82,7 @@ export default function AuthPage({ registering = false }: { registering?: boolea
                 <fieldset className="hireu-roles" disabled={pending}>
                   <legend>{registering ? '注册身份' : '登录身份'}</legend>
                   <div className="hireu-role-grid">
-                    {ROLES.filter(item => !registering || item.role !== 'ADMIN').map(({ role: item }) => (
+                    {ROLES.filter(item => !registering || item !== 'ADMIN').map(item => (
                       <label className="hireu-role-choice" key={item}>
                         <input type="radio" name="role" checked={role === item} onChange={() => { setRole(item); setError(''); }} />
                         <span>{ROLE_NAMES[item]}</span>
@@ -92,7 +92,7 @@ export default function AuthPage({ registering = false }: { registering?: boolea
                 </fieldset>
                 <label className="hireu-field">账号
                   <input autoComplete="username" name="username" required maxLength={32} disabled={pending}
-                    placeholder="字母、数字或下划线" value={username} onChange={event => setUsername(event.target.value)} />
+                    placeholder={registering ? '字母、数字或下划线' : '输入账号'} value={username} onChange={event => setUsername(event.target.value)} />
                 </label>
                 <div className="hireu-field">
                   <label htmlFor="hireu-password">密码</label>

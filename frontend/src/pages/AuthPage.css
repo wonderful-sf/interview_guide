@@ -10,7 +10,7 @@
   min-height: 100svh;
   padding: clamp(22px, 5vw, 72px);
   color: var(--access-ink);
-  background: radial-gradient(ellipse at 12% 110%, #1d3976 0%, transparent 65%), #111e39;
+  background: radial-gradient(ellipse at 12% 110%, #3b5785 0%, transparent 65%), #293754;
 }
 
 .hireu-skyline {
@@ -20,8 +20,8 @@
   inset-inline: 0;
   width: 100%;
   height: min(36vh, 325px);
-  color: #718fc9;
-  opacity: .38;
+  color: #a0b7e4;
+  opacity: .28;
   pointer-events: none;
 }
 
@@ -32,7 +32,7 @@
   min-height: 560px;
   border-radius: 24px;
   background: #fff;
-  box-shadow: 0 24px 64px #080f22a6;
+  box-shadow: 0 24px 64px #080f2259;
 }
 
 .hireu-intro {
@@ -49,12 +49,12 @@
 .hireu-brand strong { display: block; font: 700 29px/1 var(--font-display); letter-spacing: -.05em; }
 .hireu-brand p { margin-top: 5px; white-space: nowrap; color: var(--access-muted); font-size: 12px; }
 .hireu-brand-mark { flex: 0 0 42px; height: 42px; display: grid; place-items: center; border-radius: 10px; background: var(--access-accent); color: #fff; }
-.hireu-role-map { display: grid; gap: 28px; }
-.hireu-map-row { display: flex; align-items: center; gap: 13px; }
-.hireu-map-row > svg { flex: none; color: var(--access-accent); }
-.hireu-map-row strong, .hireu-map-row span { display: block; white-space: nowrap; }
-.hireu-map-row strong { font-size: 14px; font-weight: 650; }
-.hireu-map-row span { margin-top: 4px; color: var(--access-muted); font-size: 13px; }
+.hireu-features { display: grid; gap: 28px; }
+.hireu-feature { display: flex; align-items: center; gap: 13px; }
+.hireu-feature > svg { flex: none; color: var(--access-accent); }
+.hireu-feature strong, .hireu-feature span { display: block; }
+.hireu-feature strong { font-size: 14px; font-weight: 650; }
+.hireu-feature span { margin-top: 4px; color: var(--access-muted); font-size: 13px; }
 
 .hireu-access-body { display: grid; place-items: center; min-width: 0; padding: 46px clamp(30px, 4vw, 60px); }
 .hireu-form-shell { width: min(100%, 410px); }
@@ -97,7 +97,7 @@
   .hireu-brand-mark { flex-basis: 36px; height: 36px; }
   .hireu-brand strong { font-size: 24px; }
   .hireu-brand p { margin-top: 3px; }
-  .hireu-role-map { display: none; }
+  .hireu-features { display: none; }
   .hireu-access-body { padding: 26px clamp(16px, 6vw, 26px) 20px; }
   .hireu-role-choice span { font-size: 13px; }
 }
