@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
 
 test('题库手动维护、清空答案、启用归档、AI后台生成与刷新恢复', async ({ page }) => {
   const tag = `questionbank-browser-${Date.now()}`;

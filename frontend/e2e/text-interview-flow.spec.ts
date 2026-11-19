@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
+import { type APIRequestContext } from '@playwright/test';
 
 let api: APIRequestContext;
 let ids: string[] = [];

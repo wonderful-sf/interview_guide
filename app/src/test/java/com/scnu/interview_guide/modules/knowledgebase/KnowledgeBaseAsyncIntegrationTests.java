@@ -1,5 +1,7 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
+import com.scnu.interview_guide.modules.auth.service.AccountService;
+import com.scnu.interview_guide.support.AuthenticatedHttp;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.infrastructure.redis.RedisService;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
@@ -40,6 +42,8 @@ import static org.mockito.Mockito.*;
 /** 真实 HTTP/Tika/MinIO/Redis/pgvector，只有远程 Embedding 使用本地 HTTP 替身。 */
 @EnabledIfSystemProperty(named = "knowledgebase.async.integration", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.auth.shared-workspace-enabled=true",
+        "app.rate-limit.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "app.ai.api-key=test-chat-key", "app.ai.model=test-chat", "app.embedding.enabled=true",
         "app.embedding.api-key=test-embedding-key", "app.embedding.model=test-embedding",
@@ -66,7 +70,8 @@ class KnowledgeBaseAsyncIntegrationTests {
     @Autowired RedisService redisService;
     @Autowired JdbcTemplate jdbc;
     @Autowired S3Client s3;
-    private final HttpClient http = HttpClient.newHttpClient();
+    @Autowired AccountService testAccounts;
+    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
     private final Set<Long> ids = new HashSet<>();
 
     @DynamicPropertySource

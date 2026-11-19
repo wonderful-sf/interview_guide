@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
 
 const api = '/api/interview-schedule';
 

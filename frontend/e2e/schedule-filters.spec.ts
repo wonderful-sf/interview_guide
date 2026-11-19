@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 // 使用真实开发后端和 PostgreSQL；每个用例只修改、清理自己创建的日程。

@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.storage.access-key=test-access",
         "app.storage.secret-key=test-secret"
 })
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false) // 本类只验证 MVC 异常映射，角色边界由 HireU 端到端测试覆盖。
 @Import(GlobalExceptionHandlerTests.ErrorTestController.class)
 class GlobalExceptionHandlerTests {
 

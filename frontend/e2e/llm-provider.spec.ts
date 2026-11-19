@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
 
 test('模型设置新增、密钥掩码、测试、编辑、双默认切换、刷新与删除', async ({ page }) => {
   const id = `test-browser-${Date.now()}`;

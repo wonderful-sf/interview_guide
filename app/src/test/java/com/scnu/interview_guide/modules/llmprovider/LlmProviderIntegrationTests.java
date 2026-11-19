@@ -1,5 +1,7 @@
 package com.scnu.interview_guide.modules.llmprovider;
 
+import com.scnu.interview_guide.modules.auth.service.AccountService;
+import com.scnu.interview_guide.support.AuthenticatedHttp;
 import com.scnu.interview_guide.common.ai.*;
 import com.scnu.interview_guide.modules.llmprovider.service.*;
 import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.*;
@@ -30,6 +32,8 @@ import static org.assertj.core.api.Assertions.*;
 /** 真实HTTP/数据库/pgvector及SDK请求；本地HTTP替身捕获模型与认证，绝不访问付费服务。 */
 @EnabledIfSystemProperty(named="provider.integration",matches="true")
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+        "app.auth.shared-workspace-enabled=true",
+        "app.rate-limit.enabled=false",
         "app.resume.analysis.enabled=false","app.interview.evaluation.enabled=false",
         "app.knowledge-base.vectorization.enabled=false","app.knowledge-base.question-generation.enabled=false",
         "app.storage.access-key=test-storage","app.storage.secret-key=test-storage","app.ai.config-encryption-key=provider-test-only-key"})
@@ -88,7 +92,8 @@ class LlmProviderIntegrationTests {
     @Autowired com.scnu.interview_guide.modules.knowledgebase.listener.QuestionGenStreamConsumer generationConsumer;
     @Autowired org.springframework.data.redis.core.StringRedisTemplate redis;
     @Autowired JdbcTemplate jdbc;
-    private final HttpClient http=HttpClient.newHttpClient();
+    @Autowired AccountService testAccounts;
+    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
     private final List<Long> kbIds=new ArrayList<>();
     @BeforeEach void setup() {
         assertThat(System.getProperty("spring.datasource.url")).contains(":55439/");

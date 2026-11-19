@@ -1,5 +1,8 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
+import com.scnu.interview_guide.modules.auth.AccountRole;
+import com.scnu.interview_guide.modules.auth.service.AccountService;
+import com.scnu.interview_guide.support.AuthenticatedHttp;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
@@ -44,6 +47,8 @@ import static org.assertj.core.api.Assertions.*;
 /** 隔离PostgreSQL/pgvector + 本地Embedding HTTP替身，实际运行Spring AI与数据库事务。 */
 @EnabledIfSystemProperty(named = "knowledgebase.vector.integration", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.auth.shared-workspace-enabled=true",
+        "app.rate-limit.enabled=false",
         "app.knowledge-base.vectorization.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "app.ai.api-key=test-chat-key", "app.ai.model=test-chat",
@@ -71,7 +76,8 @@ class KnowledgeBaseVectorIntegrationTests {
     private static volatile CountDownLatch chatStarted = new CountDownLatch(1);
     private static final AtomicReference<CountDownLatch> STREAM_GATE = new AtomicReference<>();
     @LocalServerPort int port;
-    private final HttpClient http = HttpClient.newHttpClient();
+    @Autowired AccountService testAccounts;
+    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
 
     @Autowired KnowledgeBasePersistenceService persistence;
     @Autowired KnowledgeBaseQueryProperties queryProperties;
@@ -451,8 +457,11 @@ class KnowledgeBaseVectorIntegrationTests {
     void ragMetricsEndpointExposesFiniteLabelsWithoutQuestionText() throws Exception {
         var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
         assertThat(query(List.of(entity.getId()), "事务隐私问题不要出现在指标中").path("code").asInt()).isEqualTo(200);
-        var result = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
-                + "/actuator/metrics/app.rag.requests")).GET().build(), HttpResponse.BodyHandlers.ofString());
+        var metricRequest = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                + "/actuator/metrics/app.rag.requests")).GET().build();
+        assertThat(http.send(metricRequest, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        var admin = new AuthenticatedHttp(() -> port, () -> testAccounts, AccountRole.ADMIN);
+        var result = admin.send(metricRequest, HttpResponse.BodyHandlers.ofString());
         assertThat(result.statusCode()).isEqualTo(200);
         assertThat(result.body()).contains("app.rag.requests", "sync", "success")
                 .doesNotContain("事务隐私问题", "knowledgeBaseId", "provider", "apiKey");

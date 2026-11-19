@@ -1,4 +1,5 @@
 import { API_BASE_URL, getErrorMessage, getResultError, parseResultPayload } from './request';
+import { CSRF_HEADER, csrfFor, notifySessionExpired } from './sessionCredentials';
 
 type SseParseMode = 'line' | 'event';
 
@@ -269,7 +270,11 @@ async function readStream(response: Response, options: StreamSseOptions): Promis
 
 export async function streamSse(options: StreamSseOptions): Promise<void> {
   try {
-    const response = await fetch(toApiUrl(options.url), options.init);
+    const headers = new Headers(options.init.headers);
+    const token = csrfFor(options.init.method);
+    if (token) headers.set(CSRF_HEADER, token);
+    const response = await fetch(toApiUrl(options.url), { ...options.init, headers });
+    if (response.status === 401) notifySessionExpired();
     await assertStreamResponse(response);
     await readStream(response, options);
     options.onComplete();

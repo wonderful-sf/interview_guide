@@ -1,0 +1,79 @@
+.hireu-access {
+  --access-accent: #244cc6;
+  --access-ink: #17243a;
+  --access-muted: #53607a;
+  --access-line: #d5deeb;
+  display: grid;
+  grid-template-columns: minmax(0, .97fr) minmax(0, 1fr);
+  min-height: 100svh;
+  color: var(--access-ink);
+  background: #f7f9fd;
+}
+.hireu-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: clamp(26px, 5vw, 82px);
+  gap: 40px;
+  color: #f2f6ff;
+  background: radial-gradient(ellipse at 0% 100%, #1d3976 0%, transparent 62%), #111e39;
+}
+.hireu-brand { display: flex; align-items: center; gap: 12px; font: 700 26px/1 var(--font-display); letter-spacing: -.035em; }
+.hireu-brand > span { width: 39px; height: 39px; display: grid; place-items: center; border: 1px solid #6380c1; border-radius: 10px; color: #c4d3ff; }
+.hireu-intro-body { width: 100%; max-width: 470px; }
+.hireu-kicker { display: flex; align-items: center; gap: 9px; margin: 0; color: #bdcef5; font-size: 13px; font-weight: 650; letter-spacing: .06em; }
+.hireu-kicker > span { width: 7px; height: 7px; border-radius: 50%; background: #87acff; }
+.hireu-intro-title { margin: 17px 0 clamp(24px, 5vh, 48px); font-size: clamp(35px, 4.15vw, 68px); line-height: 1.17; letter-spacing: -.06em; font-weight: 750; }
+.hireu-role-map { border-top: 1px solid #526891; }
+.hireu-map-row { display: grid; grid-template-columns: 20px minmax(90px, 1fr) minmax(80px, 1fr) auto; align-items: center; gap: 13px; min-height: 57px; border-bottom: 1px solid #4a5f86; font-size: 14px; }
+.hireu-map-row svg, .hireu-map-row small, .hireu-map-row span { color: #b9c9ec; }
+.hireu-map-row small, .hireu-intro-foot { font: 12px/1.4 ui-monospace, monospace; letter-spacing: .12em; }
+.hireu-intro-foot { color: #b1c2e8; }
+.hireu-access-body { display: grid; align-items: center; justify-items: center; padding: 42px clamp(24px, 5vw, 84px); min-width: 0; }
+.hireu-form-shell { width: 100%; max-width: 452px; }
+.hireu-form-label { color: var(--access-accent); }
+.hireu-form-shell h1 { font-size: clamp(32px, 4vw, 49px); line-height: 1.13; margin: 11px 0 9px; }
+.hireu-description { color: var(--access-muted); font-size: 14px; line-height: 1.65; margin-bottom: 26px; }
+.hireu-roles { margin: 0 0 19px; padding: 0; border: 0; min-inline-size: 0; }
+.hireu-roles legend, .hireu-field { margin-bottom: 8px; font-size: 14px; font-weight: 650; }
+.hireu-role-grid { display: flex; gap: 8px; }
+.hireu-role-choice { flex: 1; min-width: 0; position: relative; }
+.hireu-role-choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.hireu-role-choice span { min-height: 58px; background: #fff; border: 1px solid var(--access-line); border-radius: 9px; display: grid; justify-items: center; align-content: center; gap: 3px; padding: 4px 0; color: var(--access-muted); font-size: clamp(11px, 1.4vw, 13px); font-weight: 650; }
+.hireu-role-choice input:checked + span { border-color: var(--access-accent); color: var(--access-accent); background: #eaf0ff; box-shadow: inset 0 0 0 1px var(--access-accent); }
+.hireu-role-choice:hover span { border-color: var(--access-accent); }
+.hireu-field { display: grid; gap: 7px; margin-bottom: 15px; }
+.hireu-field input { min-width: 0; width: 100%; padding: 0 13px; border: 1px solid var(--access-line); border-radius: 9px; background: #fff; color: var(--access-ink); min-height: 48px; font-weight: 400; }
+.hireu-field input::placeholder { color: #66738a; }
+.hireu-password { position: relative; }
+.hireu-password input { padding-right: 49px; }
+.hireu-password button { position: absolute; right: 2px; top: 2px; height: 44px; width: 44px; display: grid; place-items: center; color: var(--access-muted); border-radius: 8px; cursor: pointer; }
+.hireu-password button:hover { color: var(--access-accent); }
+.hireu-form-error { color: #a12034; font-size: 13px; margin-bottom: 10px; }
+.hireu-submit { min-height: 48px; width: 100%; padding: 0 15px; display: flex; align-items: center; justify-content: center; gap: 10px; color: #fff; background: var(--access-accent); border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer; transition: background .18s ease, transform .18s ease; }
+.hireu-submit:hover:not(:disabled) { background: #1c3ea7; transform: translateY(-1px); }
+.hireu-submit:active:not(:disabled) { transform: translateY(1px); }
+.hireu-submit:disabled { opacity: .7; cursor: wait; }
+.hireu-form-footer { display: flex; align-items: center; gap: 6px; justify-content: center; font-size: 14px; color: var(--access-muted); margin-top: 8px; }
+.hireu-form-footer a { display: inline-flex; gap: 5px; align-items: center; min-height: 44px; color: var(--access-accent); font-weight: 650; }
+.hireu-form-footer a:hover { text-decoration: underline; }
+.hireu-access :focus-visible, .hireu-role-choice input:focus-visible + span { outline: 3px solid #5978dd; outline-offset: 3px; }
+.hireu-skip { position: fixed; z-index: 2; top: 12px; left: 12px; transform: translateY(-160%); background: white; padding: 10px 14px; border-radius: 8px; }
+.hireu-skip:focus { transform: none; }
+.hireu-access [data-enter] { animation: hireu-enter .45s ease both; }
+.hireu-access [data-moment] { animation: hireu-enter .55s .12s ease both; }
+@keyframes hireu-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 760px) {
+  .hireu-access { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .hireu-intro { padding: 22px 24px 26px; gap: 19px; }
+  .hireu-intro-title { font-size: clamp(25px, 6.4vw, 39px); margin: 8px 0 0; }
+  .hireu-intro-title br { display: none; }
+  .hireu-intro .hireu-kicker, .hireu-role-map, .hireu-intro-foot { display: none; }
+  .hireu-access-body { padding: 26px 24px; align-items: start; }
+  .hireu-role-choice span { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hireu-access [data-enter], .hireu-access [data-moment] { animation: none; }
+  .hireu-submit { transition: none; }
+}

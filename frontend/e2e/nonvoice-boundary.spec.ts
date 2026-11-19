@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
 
 test('非语音入口和历史不调用语音API，旧语音链接给出明确提示', async ({ page }) => {
   const voiceRequests: string[] = [];

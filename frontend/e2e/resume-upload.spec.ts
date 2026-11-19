@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test } from '../test-support/mock-candidate';
+import { type Page, type Route } from '@playwright/test';
 
 const file = (name: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(`简历测试 ${name}`) });
 const row = (page: Page, name: string) => page.locator('section .divide-y > div')

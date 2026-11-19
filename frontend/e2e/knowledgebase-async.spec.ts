@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
 
 test('真实上传后台向量化、重复文件状态、管理页重做与问答入口', async ({ page }) => {
   const tag = `kb-browser-async-${Date.now()}`;

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
 
 test('严格容量、抽题、刷新恢复、全部答题、评估回跳、知识库历史和PDF', async ({ page }) => {
   const tag = `kb-interview-browser-${Date.now()}`;

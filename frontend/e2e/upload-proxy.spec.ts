@@ -1,6 +1,6 @@
+import { expect, test } from '../test-support/mock-candidate';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, test } from '@playwright/test';
 import { fork, type ChildProcess } from 'node:child_process';
 import { resolve } from 'node:path';
 

@@ -1,5 +1,7 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
+import com.scnu.interview_guide.modules.auth.service.AccountService;
+import com.scnu.interview_guide.support.AuthenticatedHttp;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +26,8 @@ import static org.assertj.core.api.Assertions.*;
 /** 仅对隔离 PostgreSQL/MinIO 运行；真实 HTTP/Tika/S3/数据库，无模型替身或模型请求。 */
 @EnabledIfSystemProperty(named = "knowledgebase.flow.integration", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.auth.shared-workspace-enabled=true",
+        "app.rate-limit.enabled=false",
         "app.knowledge-base.vectorization.enabled=false",
         "app.embedding.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
@@ -36,7 +40,8 @@ class KnowledgeBaseFlowIntegrationTests {
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired S3Client s3;
-    private final HttpClient http = HttpClient.newHttpClient();
+    @Autowired AccountService testAccounts;
+    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
     private final Set<Long> ids = ConcurrentHashMap.newKeySet();
 
     @BeforeEach void prepare() {

@@ -1,5 +1,7 @@
 package com.scnu.interview_guide.modules.interview;
 
+import com.scnu.interview_guide.modules.auth.service.AccountService;
+import com.scnu.interview_guide.support.AuthenticatedHttp;
 import com.scnu.interview_guide.modules.interview.listener.*;
 import com.scnu.interview_guide.modules.interview.service.*;
 import com.scnu.interview_guide.modules.interview.dto.*;
@@ -23,6 +25,8 @@ import static org.assertj.core.api.Assertions.*;
 /** 隔离 HTTP+PostgreSQL+Redis 联调，AI 为本地 ChatModel，仍运行真实 entity 转换。 */
 @EnabledIfSystemProperty(named = "interview.flow.integration", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.auth.shared-workspace-enabled=true",
+        "app.rate-limit.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "spring.data.redis.port=${resume.test.redis-port}", "app.ai.api-key=test-ai-key", "app.ai.model=test-model",
         "app.storage.access-key=test-access", "app.storage.secret-key=test-secret"})
@@ -37,7 +41,8 @@ class InterviewFlowIntegrationTests {
     @Autowired InterviewPersistenceService persistence;
     @Autowired StringRedisTemplate redis;
     @Autowired JdbcTemplate jdbc;
-    private final HttpClient http = HttpClient.newHttpClient();
+    @Autowired AccountService testAccounts;
+    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
     private final List<String> ids = new ArrayList<>();
     private final List<Long> resumeIds = new ArrayList<>();
 

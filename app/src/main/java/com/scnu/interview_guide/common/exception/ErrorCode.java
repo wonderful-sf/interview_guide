@@ -8,6 +8,8 @@ import lombok.Getter;
 public enum ErrorCode {
     // ========== 通用错误 1xxx ==========
     BAD_REQUEST(400, "请求参数错误"),
+    UNAUTHORIZED(401, "请先登录"),
+    FORBIDDEN(403, "当前身份无权访问"),
     NOT_FOUND(404, "资源不存在"),
     METHOD_NOT_ALLOWED(405, "请求方法不支持"),
     INTERNAL_ERROR(500, "服务内部错误"),

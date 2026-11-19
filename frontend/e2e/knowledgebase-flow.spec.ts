@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../test-support/real-candidate';
 import { readFile } from 'node:fs/promises';
 
 test('真实文档上传、重复上传、分类、搜索、下载和删除，未向量化时不轮询', async ({ page }) => {

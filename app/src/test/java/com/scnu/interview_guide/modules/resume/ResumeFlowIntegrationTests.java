@@ -1,5 +1,7 @@
 package com.scnu.interview_guide.modules.resume;
 
+import com.scnu.interview_guide.modules.auth.service.AccountService;
+import com.scnu.interview_guide.support.AuthenticatedHttp;
 import com.scnu.interview_guide.common.constant.AsyncTaskStreamConstants;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
@@ -19,7 +21,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -40,6 +41,8 @@ import static org.mockito.Mockito.*;
 /** 真实 HTTP、PostgreSQL、Redis 联调；模型与文件存储用可控替身，不发送真实简历。 */
 @EnabledIfSystemProperty(named = "resume.flow.integration", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.auth.shared-workspace-enabled=true",
+        "app.rate-limit.enabled=false",
         "spring.data.redis.port=${resume.test.redis-port}", "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "app.ai.api-key=test-ai-key", "app.ai.model=test-model",
         "app.storage.access-key=test-access", "app.storage.secret-key=test-secret"})
@@ -51,7 +54,8 @@ class ResumeFlowIntegrationTests {
     @Autowired StringRedisTemplate redis;
     @MockitoBean ResumeGradingService grading;
     @MockitoBean FileStorageService storage;
-    private final HttpClient http = HttpClient.newHttpClient();
+    @Autowired AccountService testAccounts;
+    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
     private final List<Long> createdIds = new ArrayList<>();
 
     @BeforeEach
@@ -89,7 +93,7 @@ class ResumeFlowIntegrationTests {
         assertThat(duplicate.path("resume").path("analyzeStatus").asText()).isEqualTo("COMPLETED");
         verify(storage, times(1)).uploadResume(any());
         verify(grading, times(1)).analyzeResume(anyString());
-        var exported = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+        var exported = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
                         + "/api/resumes/" + id + "/export")).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         assertThat(exported.statusCode()).isEqualTo(200);
         assertThat(exported.headers().firstValue("content-type").orElse("")).startsWith("application/pdf");
@@ -147,14 +151,14 @@ class ResumeFlowIntegrationTests {
         String boundary = "test-" + UUID.randomUUID();
         String body = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.txt\""
                 + "\r\nContent-Type: text/plain\r\n\r\n" + text + "\r\n--" + boundary + "--\r\n";
-        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/resumes/upload"))
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/resumes/upload"))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).timeout(Duration.ofSeconds(15)).build();
         return mapper.readTree(http.send(request, HttpResponse.BodyHandlers.ofString()).body());
     }
 
     private JsonNode request(String method, String path) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .method(method, HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(15)).build();
         return mapper.readTree(http.send(request, HttpResponse.BodyHandlers.ofString()).body());
     }

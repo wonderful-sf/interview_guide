@@ -1,10 +1,12 @@
 import {Link, Outlet, useLocation, useNavigate} from 'react-router-dom';
 import {motion} from 'framer-motion';
-import {BookOpen, Calendar, ChevronRight, Database, FileStack, MessageSquare, Moon, Settings, Sparkles, Sun, Users,} from 'lucide-react';
+import {BookOpen, Calendar, ChevronRight, Database, FileStack, LogOut, MessageSquare, Moon, Settings, Sparkles, Sun, Users, Workflow,} from 'lucide-react';
 import {useTheme} from '../hooks/useTheme';
 import {useState} from 'react';
 import UnifiedInterviewModal, {UnifiedInterviewConfig} from './UnifiedInterviewModal';
 import {ROUTES} from '../constants/routes';
+import {ROLE_HOME, ROLE_NAMES, useAuth} from '../auth/AuthContext';
+import {getErrorMessage} from '../api/request';
 
 interface NavItem {
   id: string;
@@ -23,6 +25,20 @@ interface NavGroup {
 export default function Layout() {
   const location = useLocation();
   const currentPath = location.pathname;
+  const {session, logout} = useAuth();
+  const account = session?.account;
+  const candidate = account?.role === 'CANDIDATE';
+  const enabled = candidate && session?.sharedWorkspaceEnabled;
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+
+  async function signOut() {
+    setLoggingOut(true);
+    setLogoutError('');
+    try { await logout(); }
+    catch (error) { setLogoutError(getErrorMessage(error)); }
+    finally { setLoggingOut(false); }
+  }
   const {theme, toggleTheme} = useTheme();
   const navigate = useNavigate();
   const [interviewModalPreset, setInterviewModalPreset] = useState<{
@@ -137,13 +153,13 @@ export default function Layout() {
       <aside className="w-16 md:w-64 bg-white dark:bg-slate-900 border-r border-slate-100 dark:border-slate-700 fixed h-screen left-0 top-0 z-50 flex flex-col">
         {/* Logo */}
         <div className="p-3 md:p-6 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-          <Link to="/history" aria-label="AI 面试助手首页" className="flex items-center gap-3">
+          <Link to={account ? ROLE_HOME[account.role] : "/"} aria-label="HireU 工作台" className="flex items-center gap-3">
             <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-primary-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-primary-500/30">
-              <Sparkles className="w-5 h-5" />
+              <Workflow className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="hidden md:block">
-              <span className="text-lg font-bold text-slate-800 dark:text-white tracking-tight block">AI Interview</span>
-              <span className="text-xs text-slate-400 dark:text-slate-500">智能面试助手</span>
+              <span className="text-lg font-bold text-slate-800 dark:text-white tracking-tight block">HireU</span>
+              <span className="text-xs text-slate-400 dark:text-slate-500">{account && ROLE_NAMES[account.role]}工作台</span>
             </div>
           </Link>
         </div>
@@ -172,7 +188,7 @@ export default function Layout() {
         {/* 导航菜单 */}
         <nav aria-label="主导航" className="flex-1 p-2 md:p-4 overflow-y-auto">
           <div className="space-y-6">
-            {navGroups.map((group) => (
+            {(candidate ? navGroups : []).map((group) => (
               <div key={group.id}>
                 <div className="hidden md:block px-3 mb-2">
                   <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
@@ -223,12 +239,13 @@ export default function Layout() {
           </div>
         </nav>
 
-        {/* 底部信息 */}
-        <div className="hidden md:block p-4 border-t border-slate-100 dark:border-slate-700">
-          <div className="px-3 py-2 bg-gradient-to-r from-primary-50 to-indigo-50 dark:from-primary-900/30 dark:to-slate-800 rounded-xl">
-            <p className="text-xs text-primary-600 dark:text-primary-400 font-medium">AI 面试助手 v1.0</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Powered by AI</p>
-          </div>
+        <div className="p-2 md:p-4 border-t border-slate-100 dark:border-slate-700">
+          <p className="hidden md:block mb-2 truncate text-sm font-medium text-slate-600 dark:text-slate-300">{account?.username}</p>
+          <button type="button" onClick={() => void signOut()} disabled={loggingOut} aria-label="退出登录" title="退出登录"
+            className="flex min-h-11 w-full items-center justify-center md:justify-start gap-2 rounded-lg px-2 md:px-3 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50">
+            <LogOut className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden md:inline text-sm">退出登录</span>
+          </button>
         </div>
       </aside>
 
@@ -241,12 +258,18 @@ export default function Layout() {
           exit={{ opacity: 0, y: -20 }}
           transition={{ duration: 0.3 }}
         >
-          <Outlet context={{ openInterviewModalWithResume }} />
+          {logoutError && <p role="alert" className="mb-4 text-sm text-red-700 dark:text-red-300">{logoutError}</p>}
+          {candidate && !enabled ? (
+            <section className="max-w-3xl px-3 py-8 sm:px-2">
+              <h1 className="text-2xl sm:text-3xl">求职者工作台</h1>
+              <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">当前未开放旧版共享资料。可请部署人员为隔离的内部环境启用共享工作台。</p>
+            </section>
+          ) : <Outlet context={{ openInterviewModalWithResume }} />}
         </motion.div>
       </main>
 
       {/* 统一面试弹窗 */}
-      <UnifiedInterviewModal
+      {enabled && <UnifiedInterviewModal
         isOpen={interviewModalPreset !== null}
         onClose={() => setInterviewModalPreset(null)}
         onStart={handleInterviewStart}
@@ -256,7 +279,7 @@ export default function Layout() {
         title={interviewModalPreset?.title || '开始模拟面试'}
         subtitle={interviewModalPreset?.subtitle || '选择面试模式和主题，快速开始'}
         startButtonText={interviewModalPreset?.startButtonText || '开始面试'}
-      />
+      />}
     </div>
   );
 }

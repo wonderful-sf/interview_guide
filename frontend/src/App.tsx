@@ -1,5 +1,8 @@
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
+import AuthPage from './pages/AuthPage';
+import { AuthProvider, ROLE_HOME, ROLE_NAMES, useAuth } from './auth/AuthContext';
+import type { Role } from './api/auth';
 import { useEffect, useState, Suspense, lazy } from 'react';
 import { historyApi, type InterviewDetail } from './api/history';
 import type { Difficulty } from './components/UnifiedInterviewModal';
@@ -178,76 +181,106 @@ function InterviewWrapper() {
   );
 }
 
+function RequireRole({ role }: { role: Role }) {
+  const { session, loading } = useAuth();
+  if (loading) return <Loading />;
+  const account = session?.account;
+  if (!account) return <Navigate to="/" replace />;
+  if (account.role !== role) return <Navigate to={ROLE_HOME[account.role]} replace />;
+  return <Outlet />;
+}
+
+function RoleWorkspace({ role }: { role: 'HR' | 'ADMIN' }) {
+  return <section className="max-w-3xl px-3 py-8 sm:px-2">
+    <h1 className="text-2xl sm:text-3xl text-slate-900 dark:text-slate-50">{ROLE_NAMES[role]}工作台</h1>
+    <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">这个工作台暂未开放业务功能。</p>
+  </section>;
+}
+
 function App() {
   return (
     <BrowserRouter>
-      <Suspense fallback={<Loading />}>
-        <Routes>
-          <Route path="/" element={<Layout />}>
-            {/* 默认重定向到简历管理页面 */}
-            <Route index element={<Navigate to="/history" replace />} />
+      <AuthProvider>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="/" element={<AuthPage key="login" />} />
+            <Route path="/register" element={<AuthPage key="register" registering />} />
+            <Route element={<RequireRole role="HR" />}>
+              <Route element={<Layout />}>
+                <Route path="hr" element={<RoleWorkspace role="HR" />} />
+              </Route>
+            </Route>
+            <Route element={<RequireRole role="ADMIN" />}>
+              <Route element={<Layout />}>
+                <Route path="admin" element={<RoleWorkspace role="ADMIN" />} />
+              </Route>
+            </Route>
+            <Route element={<RequireRole role="CANDIDATE" />}>
+              <Route element={<Layout />}>
 
-            {/* 上传页面 */}
-            <Route path="upload" element={<UploadPageWrapper />} />
+                {/* 上传页面 */}
+                <Route path="upload" element={<UploadPageWrapper />} />
 
-            {/* 历史记录列表（简历库） */}
-            <Route path="history" element={<HistoryListWrapper />} />
+                {/* 历史记录列表（简历库） */}
+                <Route path="history" element={<HistoryListWrapper />} />
 
-            {/* 简历详情 */}
-            <Route path="history/:resumeId" element={<ResumeDetailWrapper />} />
+                {/* 简历详情 */}
+                <Route path="history/:resumeId" element={<ResumeDetailWrapper />} />
 
-            {/* 面试中心 */}
-            <Route path="interview-hub" element={<InterviewHubPage />} />
+                {/* 面试中心 */}
+                <Route path="interview-hub" element={<InterviewHubPage />} />
 
-            {/* 面试记录列表 */}
-            <Route path="interviews" element={<InterviewHistoryWrapper />} />
+                {/* 面试记录列表 */}
+                <Route path="interviews" element={<InterviewHistoryWrapper />} />
 
-            {/* 面试详情报告 */}
-            <Route path="interviews/:sessionId" element={<InterviewDetailPageWrapper />} />
+                {/* 面试详情报告 */}
+                <Route path="interviews/:sessionId" element={<InterviewDetailPageWrapper />} />
 
-            {/* 模拟面试（通用入口） */}
-            <Route path={ROUTES.interview.slice(1)} element={<InterviewWrapper />} />
+                {/* 模拟面试（通用入口） */}
+                <Route path={ROUTES.interview.slice(1)} element={<InterviewWrapper />} />
 
-            {/* 创建中的文本面试，请求 ID 用于刷新幂等 */}
-            <Route path={ROUTE_PATTERNS.interviewCreate} element={<InterviewWrapper />} />
+                {/* 创建中的文本面试，请求 ID 用于刷新幂等 */}
+                <Route path={ROUTE_PATTERNS.interviewCreate} element={<InterviewWrapper />} />
 
-            {/* 进行中的文本面试，刷新时按会话 ID 恢复 */}
-            <Route path={ROUTE_PATTERNS.interviewSession} element={<InterviewWrapper />} />
+                {/* 进行中的文本面试，刷新时按会话 ID 恢复 */}
+                <Route path={ROUTE_PATTERNS.interviewSession} element={<InterviewWrapper />} />
 
-            {/* 模拟面试 */}
-            <Route path="interview/:resumeId" element={<InterviewWrapper />} />
+                {/* 模拟面试 */}
+                <Route path="interview/:resumeId" element={<InterviewWrapper />} />
 
-            {/* 语音面试 */}
-            <Route path="voice-interview" element={<VoiceUnavailablePage />} />
+                {/* 语音面试 */}
+                <Route path="voice-interview" element={<VoiceUnavailablePage />} />
 
-            {/* 语音面试评估报告 */}
-            <Route path="voice-interview/:sessionId/evaluation" element={<VoiceUnavailablePage />} />
+                {/* 语音面试评估报告 */}
+                <Route path="voice-interview/:sessionId/evaluation" element={<VoiceUnavailablePage />} />
 
-            {/* 知识库管理 */}
-            <Route path="knowledgebase" element={<KnowledgeBaseManagePageWrapper />} />
+                {/* 知识库管理 */}
+                <Route path="knowledgebase" element={<KnowledgeBaseManagePageWrapper />} />
 
-            {/* 知识库面试 */}
-            <Route path="knowledgebase-interview" element={<KnowledgeBaseInterviewPage />} />
-            <Route path="knowledgebase-interview/:knowledgeBaseId/questions" element={<KnowledgeBaseInterviewQuestionsPage />} />
-            <Route path="knowledgebase-interview/:knowledgeBaseId/interviews" element={<KnowledgeBaseInterviewHistoryWrapper />} />
-            <Route path="knowledgebase-interview/:knowledgeBaseId/interviews/:sessionId" element={<InterviewDetailPageWrapper />} />
-            <Route path="knowledgebase-interview/:sessionId" element={<KnowledgeBaseInterviewSessionPage />} />
+                {/* 知识库面试 */}
+                <Route path="knowledgebase-interview" element={<KnowledgeBaseInterviewPage />} />
+                <Route path="knowledgebase-interview/:knowledgeBaseId/questions" element={<KnowledgeBaseInterviewQuestionsPage />} />
+                <Route path="knowledgebase-interview/:knowledgeBaseId/interviews" element={<KnowledgeBaseInterviewHistoryWrapper />} />
+                <Route path="knowledgebase-interview/:knowledgeBaseId/interviews/:sessionId" element={<InterviewDetailPageWrapper />} />
+                <Route path="knowledgebase-interview/:sessionId" element={<KnowledgeBaseInterviewSessionPage />} />
 
-            {/* 知识库上传 */}
-            <Route path="knowledgebase/upload" element={<KnowledgeBaseUploadPageWrapper />} />
+                {/* 知识库上传 */}
+                <Route path="knowledgebase/upload" element={<KnowledgeBaseUploadPageWrapper />} />
 
-            {/* 面试日程管理 */}
-            <Route path="interview-schedule" element={<InterviewSchedulePage />} />
+                {/* 面试日程管理 */}
+                <Route path="interview-schedule" element={<InterviewSchedulePage />} />
 
-            {/* 设置 */}
-            <Route path="settings" element={<SettingsPage />} />
+                {/* 设置 */}
+                <Route path="settings" element={<SettingsPage />} />
 
-            {/* 问答助手（知识库聊天） */}
-            <Route path="knowledgebase/chat" element={<KnowledgeBaseQueryPageWrapper />} />
-          </Route>
-
-        </Routes>
-      </Suspense>
+                {/* 问答助手（知识库聊天） */}
+                <Route path="knowledgebase/chat" element={<KnowledgeBaseQueryPageWrapper />} />
+              </Route>
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

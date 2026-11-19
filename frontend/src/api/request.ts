@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
+import { CSRF_HEADER, csrfFor, notifySessionExpired } from './sessionCredentials';
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -23,6 +24,12 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 const instance: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   timeout: 60000,
+});
+
+instance.interceptors.request.use(config => {
+  const token = csrfFor(config.method);
+  if (token) config.headers.set(CSRF_HEADER, token);
+  return config;
 });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -136,6 +143,7 @@ instance.interceptors.response.use(
     // 有响应的情况：后端返回了结果（即使是错误）
     if (error.response) {
       const { data, status } = error.response;
+      if (status === 401) notifySessionExpired();
       // 尝试解析 Result 格式
       const responseError = await getErrorFromResponseData(data);
       if (responseError) {
