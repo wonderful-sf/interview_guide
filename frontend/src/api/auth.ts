@@ -2,7 +2,7 @@ import request from './request';
 import { setCsrfToken } from './sessionCredentials';
 
 export type Role = 'HR' | 'CANDIDATE' | 'ADMIN';
-export interface Account { id: number; username: string; role: Role }
+export interface Account { id: number; username: string; nickname: string; role: Role; avatarUrl: string | null }
 export interface AuthSession {
   account: Account | null;
   csrfToken: string;

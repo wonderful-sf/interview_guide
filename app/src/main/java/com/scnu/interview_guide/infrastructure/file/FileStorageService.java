@@ -53,6 +53,16 @@ public class FileStorageService {
         return uploadFile(file, "knowledgebase");
     }
 
+    /** 上传账号头像，使用私有对象键由个人资料接口读取。 */
+    public String uploadAvatar(MultipartFile file, String contentType) {
+        return uploadFile(file, "avatars", contentType);
+    }
+
+    /** 删除旧头像或头像更新失败时的新对象。 */
+    public void deleteAvatar(String fileKey) {
+        deleteFile(fileKey);
+    }
+
     /** 删除知识库原文件，也用于数据库保存失败后的补偿。 */
     public void deleteKnowledgeBase(String fileKey) {
         deleteFile(fileKey);
@@ -109,12 +119,16 @@ public class FileStorageService {
      * 将文件流上传到配置的存储桶
      */
     private String uploadFile(MultipartFile file, String prefix) {
+        return uploadFile(file, prefix, file.getContentType());
+    }
+
+    private String uploadFile(MultipartFile file, String prefix, String contentType) {
         String fileKey = generateFileKey(file.getOriginalFilename(), prefix);
         try (InputStream inputStream = file.getInputStream()) {
             PutObjectRequest request = PutObjectRequest.builder()
                     .bucket(storageConfig.getBucket())
                     .key(fileKey)
-                    .contentType(file.getContentType())
+                    .contentType(contentType)
                     .contentLength(file.getSize())
                     .build();
             s3Client.putObject(request, RequestBody.fromInputStream(inputStream, file.getSize()));

@@ -1,0 +1,231 @@
+package com.scnu.interview_guide.modules.hireujob.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.scnu.interview_guide.common.exception.BusinessException;
+import com.scnu.interview_guide.common.exception.ErrorCode;
+import com.scnu.interview_guide.modules.auth.entity.AccountEntity;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
+import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
+import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
+import com.scnu.interview_guide.modules.hireujob.dto.JobRequest;
+import com.scnu.interview_guide.modules.hireujob.dto.JobView;
+import com.scnu.interview_guide.modules.hireujob.entity.HireUJobEntity;
+import com.scnu.interview_guide.modules.hireujob.enums.JobStatus;
+import com.scnu.interview_guide.modules.hireujob.mapper.HireUJobMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class HireUJobService {
+    private static final int MAX_LIST_SIZE = 200;
+
+    private final HireUJobMapper jobs;
+    private final AccountMapper accounts;
+    private final ObjectMapper json;
+
+    /** 按岗位名称、描述或技术标签搜索，并可按单个技术标签筛选。 */
+    public List<JobView> searchPublished(AccountPrincipal candidate, String query, String skillTag) {
+        requireRole(candidate, AccountRole.CANDIDATE);
+        String text = StringUtils.hasText(query) ? query.trim() : null;
+        String selectedTag = StringUtils.hasText(skillTag) ? skillTag.trim() : null;
+        LambdaQueryWrapper<HireUJobEntity> filter = Wrappers.<HireUJobEntity>lambdaQuery()
+                .eq(HireUJobEntity::getStatus, JobStatus.PUBLISHED)
+                .apply(selectedTag != null, "skill_tags @> jsonb_build_array({0})", selectedTag)
+                .and(text != null, nested -> nested.like(HireUJobEntity::getTitle, text)
+                        .or().like(HireUJobEntity::getDescription, text)
+                        .or().like(HireUJobEntity::getCity, text)
+                        .or().like(HireUJobEntity::getSkillTagsJson, text))
+                .orderByDesc(HireUJobEntity::getCreatedAt)
+                .last("LIMIT " + MAX_LIST_SIZE);
+        return toViews(jobs.selectList(filter));
+    }
+
+    /** 返回招聘广场中已发布岗位使用的技术标签。 */
+    public List<String> listPublishedSkillTags(AccountPrincipal candidate) {
+        requireRole(candidate, AccountRole.CANDIDATE);
+        return jobs.findPublishedSkillTags();
+    }
+
+    /** 获取求职者可见的岗位详情。 */
+    public JobView getPublished(AccountPrincipal candidate, Long id) {
+        requireRole(candidate, AccountRole.CANDIDATE);
+        HireUJobEntity job = jobs.selectById(id);
+        if (job == null || job.getStatus() != JobStatus.PUBLISHED) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在或已关闭");
+        }
+        AccountEntity hr = activeHr(job.getHrAccountId());
+        if (hr == null) throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在或已关闭");
+        return toView(job, hr);
+    }
+
+    /** 获取当前 HR 发布的岗位。 */
+    public List<JobView> listMine(AccountPrincipal hr) {
+        requireRole(hr, AccountRole.HR);
+        List<HireUJobEntity> mine = jobs.selectList(Wrappers.<HireUJobEntity>lambdaQuery()
+                .eq(HireUJobEntity::getHrAccountId, hr.id())
+                .orderByDesc(HireUJobEntity::getCreatedAt));
+        return toViews(mine);
+    }
+
+    /** 创建并立即发布岗位，岗位归当前 HR 账号所有。 */
+    @Transactional
+    public JobView create(AccountPrincipal hr, JobRequest request) {
+        requireRole(hr, AccountRole.HR);
+        validateSalary(request);
+        HireUJobEntity job = new HireUJobEntity();
+        copy(request, job);
+        job.setHrAccountId(hr.id());
+        job.setStatus(JobStatus.PUBLISHED);
+        LocalDateTime now = LocalDateTime.now();
+        job.setCreatedAt(now);
+        job.setUpdatedAt(now);
+        if (jobs.insert(job) != 1) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "发布岗位失败");
+        }
+        return toView(job, requireHrAccount(hr.id()));
+    }
+
+    /** 修改当前 HR 自己发布的岗位。 */
+    @Transactional
+    public JobView update(AccountPrincipal hr, Long id, JobRequest request) {
+        requireRole(hr, AccountRole.HR);
+        validateSalary(request);
+        HireUJobEntity job = findOwnedJob(hr.id(), id);
+        copy(request, job);
+        job.setUpdatedAt(LocalDateTime.now());
+        if (jobs.updateById(job) != 1) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "更新岗位失败");
+        }
+        return toView(job, requireHrAccount(hr.id()));
+    }
+
+    /** 开放或关闭当前 HR 自己发布的岗位。 */
+    @Transactional
+    public JobView setStatus(AccountPrincipal hr, Long id, JobStatus status) {
+        requireRole(hr, AccountRole.HR);
+        HireUJobEntity job = findOwnedJob(hr.id(), id);
+        job.setStatus(status);
+        job.setUpdatedAt(LocalDateTime.now());
+        if (jobs.updateById(job) != 1) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "更新岗位状态失败");
+        }
+        return toView(job, requireHrAccount(hr.id()));
+    }
+
+    /** 删除当前 HR 自己发布的岗位。 */
+    @Transactional
+    public void delete(AccountPrincipal hr, Long id) {
+        requireRole(hr, AccountRole.HR);
+        if (jobs.delete(ownedJobFilter(hr.id(), id)) != 1) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在");
+        }
+    }
+
+    private HireUJobEntity findOwnedJob(Long hrId, Long jobId) {
+        HireUJobEntity job = jobs.selectOne(ownedJobFilter(hrId, jobId).last("FOR UPDATE"));
+        if (job == null) throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在");
+        return job;
+    }
+
+    private LambdaQueryWrapper<HireUJobEntity> ownedJobFilter(Long hrId, Long jobId) {
+        return Wrappers.<HireUJobEntity>lambdaQuery()
+                .eq(HireUJobEntity::getId, jobId)
+                .eq(HireUJobEntity::getHrAccountId, hrId);
+    }
+
+    private AccountEntity activeHr(Long id) {
+        AccountEntity account = accounts.selectById(id);
+        return account != null && account.isEnabled() && account.getRole() == AccountRole.HR ? account : null;
+    }
+
+    private AccountEntity requireHrAccount(Long id) {
+        AccountEntity account = activeHr(id);
+        if (account == null) throw new BusinessException(ErrorCode.UNAUTHORIZED, "HR 账号不可用");
+        return account;
+    }
+
+    private List<JobView> toViews(List<HireUJobEntity> rows) {
+        if (rows.isEmpty()) return List.of();
+        List<Long> hrIds = rows.stream().map(HireUJobEntity::getHrAccountId).distinct().toList();
+        Map<Long, AccountEntity> owners = accounts.selectByIds(hrIds).stream()
+                .filter(AccountEntity::isEnabled)
+                .filter(account -> account.getRole() == AccountRole.HR)
+                .collect(Collectors.toMap(AccountEntity::getId, Function.identity()));
+        return rows.stream().map(job -> {
+            AccountEntity hr = owners.get(job.getHrAccountId());
+            return hr == null ? null : toView(job, hr);
+        }).filter(Objects::nonNull).toList();
+    }
+
+    private JobView toView(HireUJobEntity job, AccountEntity hr) {
+        return new JobView(job.getId(), job.getTitle(), job.getEmploymentType(), job.getCity(),
+                job.isSalaryNegotiable(), job.getSalaryMin(), job.getSalaryMax(), job.getExperienceLevel(),
+                job.getEducationLevel(), json.readValue(job.getSkillTagsJson(), new TypeReference<>() {}),
+                job.getDescription(), hr.getNickname(), job.getStatus(), job.getCreatedAt(), job.getUpdatedAt());
+    }
+
+    private void copy(JobRequest request, HireUJobEntity job) {
+        job.setTitle(request.title().trim());
+        job.setEmploymentType(request.employmentType());
+        job.setCity(request.city().trim());
+        job.setSalaryNegotiable(request.salaryNegotiable());
+        job.setSalaryMin(request.salaryNegotiable() ? null : request.salaryMin());
+        job.setSalaryMax(request.salaryNegotiable() ? null : request.salaryMax());
+        job.setExperienceLevel(request.experienceLevel());
+        job.setEducationLevel(request.educationLevel());
+        job.setSkillTagsJson(json.writeValueAsString(normalizeTags(request.skillTags())));
+        job.setDescription(request.description().trim());
+    }
+
+    private void validateSalary(JobRequest request) {
+        if (request.salaryNegotiable() == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择薪资方式");
+        }
+        if (request.salaryNegotiable()) {
+            if (request.salaryMin() != null || request.salaryMax() != null) {
+                throw new BusinessException(ErrorCode.BAD_REQUEST, "面议时不能填写薪资上下限");
+            }
+            return;
+        }
+        if (request.salaryMin() == null || request.salaryMax() == null) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写月薪上下限或选择面议");
+        }
+        if (request.salaryMin().signum() <= 0 || request.salaryMax().signum() <= 0
+                || request.salaryMin().compareTo(request.salaryMax()) > 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "月薪范围不正确");
+        }
+    }
+
+    private List<String> normalizeTags(List<String> values) {
+        Map<String, String> unique = new LinkedHashMap<>();
+        for (String value : values == null ? List.<String>of() : values) {
+            if (!StringUtils.hasText(value)) continue;
+            String tag = value.trim();
+            unique.putIfAbsent(tag.toLowerCase(Locale.ROOT), tag);
+        }
+        return new ArrayList<>(unique.values());
+    }
+
+    private void requireRole(AccountPrincipal principal, AccountRole role) {
+        if (principal == null || principal.role() != role) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "当前身份无权访问该岗位");
+        }
+    }
+}

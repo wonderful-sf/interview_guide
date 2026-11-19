@@ -66,7 +66,6 @@ yarn-error.log*
 # 前端测试产物
 playwright-report/
 test-results/
-frontend/e2e
 # 操作系统文件
 .DS_Store
 Thumbs.db

@@ -1,0 +1,6 @@
+ALTER TABLE hireu_jobs
+    ALTER COLUMN category DROP NOT NULL,
+    ALTER COLUMN location DROP NOT NULL,
+    ALTER COLUMN salary DROP NOT NULL,
+    ALTER COLUMN experience DROP NOT NULL,
+    ALTER COLUMN education DROP NOT NULL;

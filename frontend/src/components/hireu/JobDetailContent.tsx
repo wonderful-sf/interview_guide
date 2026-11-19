@@ -1,0 +1,47 @@
+import { ArrowLeft, BriefcaseBusiness, GraduationCap, MapPin, UserRound } from 'lucide-react';
+import {
+  educationLevelLabels,
+  employmentTypeLabels,
+  experienceLevelLabels,
+  formatMonthlySalary,
+  type HireUJob,
+} from '../../api/hireuJobs';
+
+export default function JobDetailContent({ job, onBack }: { job: HireUJob; onBack?: () => void }) {
+  return <article className="min-w-0">
+    {onBack && <button type="button" onClick={onBack}
+      className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
+      <ArrowLeft size={17} aria-hidden="true" />返回招聘广场
+    </button>}
+    <header className="border-b border-slate-200 pb-5 dark:border-slate-700">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold leading-snug text-slate-900 dark:text-slate-50">{job.title}</h1>
+          <p className="mt-2 text-lg font-semibold text-rose-600 dark:text-rose-400">{formatMonthlySalary(job)}</p>
+        </div>
+        <button type="button" className="min-h-10 shrink-0 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700">
+          立即沟通
+        </button>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
+        <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={16} />{employmentTypeLabels[job.employmentType]}</span>
+        <span className="inline-flex items-center gap-1.5"><MapPin size={16} />{job.city}</span>
+        <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={16} />{experienceLevelLabels[job.experienceLevel]}</span>
+        <span className="inline-flex items-center gap-1.5"><GraduationCap size={16} />{educationLevelLabels[job.educationLevel]}</span>
+      </div>
+      <div className="mt-4 inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+        <UserRound size={17} aria-hidden="true" />HR：{job.hrNickname}
+      </div>
+    </header>
+    {job.skillTags.length > 0 && <section className="border-b border-slate-200 py-5 dark:border-slate-700">
+      <h2 className="font-semibold text-slate-900 dark:text-slate-50">技术标签</h2>
+      <ul className="mt-3 flex flex-wrap gap-2" aria-label="岗位技术标签">
+        {job.skillTags.map(tag => <li key={tag} className="list-none rounded-full bg-primary-50 px-2.5 py-1.5 text-sm text-primary-800 dark:bg-primary-950 dark:text-primary-200">{tag}</li>)}
+      </ul>
+    </section>}
+    <section className="pt-5">
+      <h2 className="font-semibold text-slate-900 dark:text-slate-50">岗位描述</h2>
+      <div className="mt-4 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700 dark:text-slate-300">{job.description}</div>
+    </section>
+  </article>;
+}

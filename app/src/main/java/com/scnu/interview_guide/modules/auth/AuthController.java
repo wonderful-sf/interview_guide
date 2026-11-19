@@ -2,13 +2,17 @@ package com.scnu.interview_guide.modules.auth;
 
 import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
-import com.scnu.interview_guide.modules.auth.dto.AuthDTO;
+import com.scnu.interview_guide.modules.auth.config.AuthProperties;
+import com.scnu.interview_guide.modules.auth.dto.AccountView;
+import com.scnu.interview_guide.modules.auth.dto.AuthCredentials;
+import com.scnu.interview_guide.modules.auth.dto.AuthSession;
 import com.scnu.interview_guide.modules.auth.enums.AccountRole;
+import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -24,39 +28,31 @@ import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/auth")
+@RequiredArgsConstructor
 public class AuthController {
     private final AccountService accounts;
     private final HttpSessionSecurityContextRepository sessions;
     private final HttpSessionCsrfTokenRepository csrf;
-    private final boolean sharedWorkspace;
-
-    public AuthController(AccountService accounts, HttpSessionSecurityContextRepository sessions,
-                          HttpSessionCsrfTokenRepository csrf,
-                          @Value("${app.auth.shared-workspace-enabled:false}") boolean sharedWorkspace) {
-        this.accounts = accounts;
-        this.sessions = sessions;
-        this.csrf = csrf;
-        this.sharedWorkspace = sharedWorkspace;
-    }
+    private final AuthProperties properties;
 
     @GetMapping("/session")
-    public Result<AuthDTO.Session> session(@AuthenticationPrincipal AuthDTO.Account account,
-                                           @RequestAttribute(name = "_csrf") CsrfToken token) {
+    public Result<AuthSession> session(@AuthenticationPrincipal AccountPrincipal account,
+                                       @RequestAttribute(name = "_csrf") CsrfToken token) {
         return Result.success(view(account, token));
     }
 
     @PostMapping("/register")
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 6, interval = 10, timeUnit = TimeUnit.MINUTES)
-    public Result<Void> register(@Valid @RequestBody AuthDTO.Credentials input) {
+    public Result<Void> register(@Valid @RequestBody AuthCredentials input) {
         accounts.register(input);
         return Result.success();
     }
 
     @PostMapping("/login")
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 12, interval = 1, timeUnit = TimeUnit.MINUTES)
-    public Result<AuthDTO.Session> login(@Valid @RequestBody AuthDTO.Credentials input,
-                                         HttpServletRequest request, HttpServletResponse response) {
-        var account = accounts.authenticate(input);
+    public Result<AuthSession> login(@Valid @RequestBody AuthCredentials input,
+                                     HttpServletRequest request, HttpServletResponse response) {
+        AccountPrincipal account = accounts.authenticate(input);
         request.getSession();
         request.changeSessionId();
         var context = SecurityContextHolder.createEmptyContext();
@@ -77,8 +73,9 @@ public class AuthController {
         return Result.success();
     }
 
-    private AuthDTO.Session view(AuthDTO.Account account, CsrfToken token) {
-        return new AuthDTO.Session(account, token.getToken(),
-                account != null && account.role() == AccountRole.CANDIDATE && sharedWorkspace);
+    private AuthSession view(AccountPrincipal principal, CsrfToken token) {
+        AccountView account = principal == null ? null : accounts.getAccountView(principal.id());
+        return new AuthSession(account, token.getToken(), principal != null
+                && principal.role() == AccountRole.CANDIDATE && properties.isSharedWorkspaceEnabled());
     }
 }

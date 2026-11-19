@@ -1,7 +1,7 @@
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
 import AuthPage from './pages/AuthPage';
-import { AuthProvider, ROLE_HOME, ROLE_NAMES, useAuth } from './auth/AuthContext';
+import { AuthProvider, ROLE_HOME, useAuth } from './auth/AuthContext';
 import type { Role } from './api/auth';
 import { useEffect, useState, Suspense, lazy } from 'react';
 import { historyApi, type InterviewDetail } from './api/history';
@@ -24,6 +24,11 @@ const KnowledgeBaseInterviewQuestionsPage = lazy(() => import('./pages/Knowledge
 const KnowledgeBaseInterviewSessionPage = lazy(() => import('./pages/KnowledgeBaseInterviewSessionPage'));
 const InterviewSchedulePage = lazy(() => import('./pages/InterviewSchedulePage'));
 const InterviewHubPage = lazy(() => import('./pages/InterviewHubPage'));
+const JobPlazaPage = lazy(() => import('./pages/JobPlazaPage'));
+const JobDetailPage = lazy(() => import('./pages/JobDetailPage'));
+const HrJobsPage = lazy(() => import('./pages/HrJobsPage'));
+const AdminAccountsPage = lazy(() => import('./pages/AdminAccountsPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const InterviewDetailPanel = lazy(() => import('./components/InterviewDetailPanel'));
 
@@ -190,11 +195,11 @@ function RequireRole({ role }: { role: Role }) {
   return <Outlet />;
 }
 
-function RoleWorkspace({ role }: { role: 'HR' | 'ADMIN' }) {
-  return <section className="max-w-3xl px-3 py-8 sm:px-2">
-    <h1 className="text-2xl sm:text-3xl text-slate-900 dark:text-slate-50">{ROLE_NAMES[role]}工作台</h1>
-    <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">这个工作台暂未开放业务功能。</p>
-  </section>;
+function RequireSignedIn() {
+  const { session, loading } = useAuth();
+  if (loading) return <Loading />;
+  if (!session?.account) return <Navigate to="/" replace />;
+  return <Outlet />;
 }
 
 function App() {
@@ -205,14 +210,19 @@ function App() {
           <Routes>
             <Route path="/" element={<AuthPage key="login" />} />
             <Route path="/register" element={<AuthPage key="register" registering />} />
+            <Route element={<RequireSignedIn />}>
+              <Route element={<Layout />}>
+                <Route path="profile" element={<ProfilePage />} />
+              </Route>
+            </Route>
             <Route element={<RequireRole role="HR" />}>
               <Route element={<Layout />}>
-                <Route path="hr" element={<RoleWorkspace role="HR" />} />
+                <Route path="hr" element={<HrJobsPage />} />
               </Route>
             </Route>
             <Route element={<RequireRole role="ADMIN" />}>
               <Route element={<Layout />}>
-                <Route path="admin" element={<RoleWorkspace role="ADMIN" />} />
+                <Route path="admin" element={<AdminAccountsPage />} />
               </Route>
             </Route>
             <Route element={<RequireRole role="CANDIDATE" />}>
@@ -229,6 +239,10 @@ function App() {
 
                 {/* 面试中心 */}
                 <Route path="interview-hub" element={<InterviewHubPage />} />
+
+                {/* 招聘广场 */}
+                <Route path="jobs" element={<JobPlazaPage />} />
+                <Route path="jobs/:jobId" element={<JobDetailPage />} />
 
                 {/* 面试记录列表 */}
                 <Route path="interviews" element={<InterviewHistoryWrapper />} />

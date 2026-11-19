@@ -10,6 +10,7 @@ const AuthContext = createContext<{
   loading: boolean;
   login: (input: Credentials) => Promise<void>;
   logout: () => Promise<void>;
+  refreshSession: () => Promise<void>;
 } | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -34,6 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     session, loading,
     login: async input => { setSession(await authApi.login(input)); },
     logout: async () => { await authApi.logout(); setSession(null); },
+    refreshSession: async () => { setSession(await authApi.session()); },
   }}>{children}</AuthContext.Provider>;
 }
 

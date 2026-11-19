@@ -7,6 +7,8 @@ import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import lombok.Data;
 import lombok.ToString;
 
+import java.time.LocalDateTime;
+
 @Data
 @TableName("hireu_accounts")
 public class AccountEntity {
@@ -16,4 +18,12 @@ public class AccountEntity {
     @ToString.Exclude
     private String passwordHash;
     private AccountRole role;
+    private String nickname;
+    private String avatarKey;
+    private String avatarContentType;
+    private Long avatarVersion;
+    private boolean enabled;
+    private Long sessionVersion;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 }

@@ -73,6 +73,7 @@ test('求职者注册、登录原版格局、刷新及退出', async ({ page, co
   await expect(nav).toBeVisible();
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/history$/);
+  await page.getByRole('button', { name: '打开账号菜单' }).click();
   await page.getByRole('button', { name: '退出登录' }).click();
   await expect(page).toHaveURL(/\/$/);
   expect((await page.request.get('/api/interview-schedule')).status()).toBe(401);
@@ -91,6 +92,7 @@ test('HR 与管理员分别进入空侧栏，不能直访求职者 API', async (
   await page.goto('/history');
   await expect(page).toHaveURL(/\/hr$/);
   expect((await page.request.get('/api/resumes')).status()).toBe(403);
+  await page.getByRole('button', { name: '打开账号菜单' }).click();
   await page.getByRole('button', { name: '退出登录' }).click();
   const adminUsername = process.env.HIREU_TEST_ADMIN_USERNAME;
   const adminPassword = process.env.HIREU_TEST_ADMIN_PASSWORD;

@@ -2,7 +2,7 @@ package com.scnu.interview_guide.modules.auth.service;
 
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.modules.auth.enums.AccountRole;
-import com.scnu.interview_guide.modules.auth.dto.AuthDTO;
+import com.scnu.interview_guide.modules.auth.dto.AuthCredentials;
 import com.scnu.interview_guide.modules.auth.entity.AccountEntity;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,7 +35,7 @@ class AccountServiceTests {
 
     @Test
     void registrationAcceptsSixCharacterPassword() {
-        service.register(new AuthDTO.Credentials("candidate_1", "Ab1234", AccountRole.CANDIDATE));
+        service.register(new AuthCredentials("candidate_1", "Ab1234", AccountRole.CANDIDATE));
 
         verify(mapper).insert(any(AccountEntity.class));
     }
@@ -43,7 +43,7 @@ class AccountServiceTests {
     @Test
     void registrationRejectsPasswordShorterThanSixCharacters() {
         assertThatThrownBy(() -> service.register(
-                new AuthDTO.Credentials("candidate_1", "Ab123", AccountRole.CANDIDATE)))
+                new AuthCredentials("candidate_1", "Ab123", AccountRole.CANDIDATE)))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("密码至少 6 位，且 UTF-8 编码不超过 72 字节");
 

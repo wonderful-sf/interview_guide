@@ -2,7 +2,7 @@ package com.scnu.interview_guide.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.modules.auth.enums.AccountRole;
-import com.scnu.interview_guide.modules.auth.dto.AuthDTO;
+import com.scnu.interview_guide.modules.auth.dto.AuthCredentials;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
 
 import java.io.IOException;
@@ -43,7 +43,7 @@ public final class AuthenticatedHttp {
 
     private synchronized String token() throws IOException, InterruptedException {
         if (csrf != null) return csrf;
-        var credentials = new AuthDTO.Credentials("test_" + UUID.randomUUID().toString().substring(0, 16).replace('-', '_'),
+        var credentials = new AuthCredentials("test_" + UUID.randomUUID().toString().substring(0, 16).replace('-', '_'),
                 UUID.randomUUID().toString(), role);
         if (role == AccountRole.ADMIN) {
             accounts.get().bootstrapAdmin(credentials.username(), credentials.password());

@@ -1,8 +1,8 @@
 import {Link, Outlet, useLocation, useNavigate} from 'react-router-dom';
 import {motion} from 'framer-motion';
-import {BookOpen, Calendar, ChevronRight, Database, FileStack, LogOut, MessageSquare, Moon, Settings, Sparkles, Sun, Users, Workflow,} from 'lucide-react';
+import {BookOpen, BriefcaseBusiness, Calendar, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Database, FileStack, LogOut, MessageSquare, Moon, Settings, ShieldCheck, Sparkles, Sun, UserRound, Users, Workflow,} from 'lucide-react';
 import {useTheme} from '../hooks/useTheme';
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import UnifiedInterviewModal, {UnifiedInterviewConfig} from './UnifiedInterviewModal';
 import {ROUTES} from '../constants/routes';
 import {ROLE_HOME, ROLE_NAMES, useAuth} from '../auth/AuthContext';
@@ -29,8 +29,37 @@ export default function Layout() {
   const account = session?.account;
   const candidate = account?.role === 'CANDIDATE';
   const enabled = candidate && session?.sharedWorkspaceEnabled;
+  const hireuRoute = currentPath === ROUTES.profile
+    || currentPath === ROUTES.jobPlaza
+    || currentPath.startsWith(`${ROUTES.jobPlaza}/`);
+  const legacyWorkspaceBlocked = candidate && !enabled && !hireuRoute;
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('hireu.sidebar-collapsed') === 'true');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    localStorage.setItem('hireu.sidebar-collapsed', String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    const closeMenus = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!accountMenuRef.current?.contains(target)) setAccountMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeMenus);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeMenus);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, []);
+
+  useEffect(() => setAccountMenuOpen(false), [currentPath]);
 
   async function signOut() {
     setLoggingOut(true);
@@ -125,6 +154,29 @@ export default function Layout() {
       ],
     },
   ];
+  const visibleNavGroups: NavGroup[] = [
+    ...(candidate ? [...navGroups, {
+        id: 'jobs',
+        title: '求职',
+        items: [{ id: 'jobs', path: ROUTES.jobPlaza, label: '招聘广场', icon: BriefcaseBusiness }],
+      }]
+      : account?.role === 'HR' ? [{
+          id: 'hr',
+          title: '招聘管理',
+          items: [{ id: 'hr-jobs', path: ROLE_HOME.HR, label: '岗位管理', icon: BriefcaseBusiness, description: '发布和维护岗位' }],
+        }]
+        : account?.role === 'ADMIN' ? [{
+            id: 'admin',
+            title: '平台管理',
+            items: [{ id: 'admin-accounts', path: ROLE_HOME.ADMIN, label: '账号管理', icon: ShieldCheck, description: '管理平台账号' }],
+          }]
+          : []),
+    {
+      id: 'account',
+      title: '账号',
+      items: [{ id: 'profile', path: ROUTES.profile, label: '个人中心', icon: UserRound }],
+    },
+  ];
 
   // 判断当前页面是否匹配导航项
   const isActive = (path: string) => {
@@ -150,47 +202,26 @@ export default function Layout() {
   return (
     <div className="flex min-h-screen bg-gradient-to-br from-slate-50 to-indigo-50 dark:from-slate-900 dark:to-slate-800">
       {/* 左侧边栏 */}
-      <aside className="w-16 md:w-64 bg-white dark:bg-slate-900 border-r border-slate-100 dark:border-slate-700 fixed h-screen left-0 top-0 z-50 flex flex-col">
+      <aside className={`fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-slate-100 bg-white transition-[width] duration-200 dark:border-slate-700 dark:bg-slate-900 ${sidebarCollapsed ? 'w-20' : 'w-20 md:w-64'}`}>
         {/* Logo */}
-        <div className="p-3 md:p-6 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-          <Link to={account ? ROLE_HOME[account.role] : "/"} aria-label="HireU 工作台" className="flex items-center gap-3">
+        <div className={`flex items-center border-b border-slate-100 dark:border-slate-700 ${sidebarCollapsed ? 'justify-center p-3' : 'justify-center p-3 md:justify-between md:p-6'}`}>
+          <Link to={account ? ROLE_HOME[account.role] : "/"} aria-label="HireU 工作台" title="HireU 工作台" className={`flex min-w-0 items-center gap-3 ${sidebarCollapsed ? 'justify-center' : 'justify-center md:justify-start'}`}>
             <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-primary-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-primary-500/30">
               <Workflow className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div className="hidden md:block">
+            <div className={`${sidebarCollapsed ? 'hidden' : 'hidden md:block'}`}>
               <span className="text-lg font-bold text-slate-800 dark:text-white tracking-tight block">HireU</span>
               <span className="text-xs text-slate-400 dark:text-slate-500">{account && ROLE_NAMES[account.role]}工作台</span>
             </div>
           </Link>
         </div>
 
-        {/* 主题切换按钮 */}
-        <div className="px-2 md:px-4 pb-2">
-          <button
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? '浅色模式' : '深色模式'}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-          >
-            {theme === 'dark' ? (
-              <>
-                <Sun className="w-4 h-4" />
-                <span className="hidden md:inline text-sm font-medium">浅色模式</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-4 h-4" />
-                <span className="hidden md:inline text-sm font-medium">深色模式</span>
-              </>
-            )}
-          </button>
-        </div>
-
         {/* 导航菜单 */}
-        <nav aria-label="主导航" className="flex-1 p-2 md:p-4 overflow-y-auto">
+        <nav aria-label="主导航" className={`min-h-0 flex-1 overflow-y-auto ${sidebarCollapsed ? 'p-2' : 'p-2 md:p-4'}`}>
           <div className="space-y-6">
-            {(candidate ? navGroups : []).map((group) => (
+            {visibleNavGroups.map((group) => (
               <div key={group.id}>
-                <div className="hidden md:block px-3 mb-2">
+                <div className={`${sidebarCollapsed ? 'hidden' : 'hidden md:block'} px-3 mb-2`}>
                   <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
                     {group.title}
                   </span>
@@ -205,7 +236,7 @@ export default function Layout() {
                         to={item.path}
                         aria-label={item.label}
                         title={item.label}
-                        className={`group relative flex items-center justify-center md:justify-start gap-3 px-1 md:px-3 py-2.5 rounded-xl transition-all duration-200
+                        className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-1 py-2.5 transition-all duration-200 ${sidebarCollapsed ? 'justify-center' : 'justify-center md:justify-start md:px-3'}
                           ${active
                             ? 'bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400'
                             : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
@@ -219,7 +250,7 @@ export default function Layout() {
                         >
                           <item.icon className="w-5 h-5" />
                         </div>
-                        <div className="hidden md:block flex-1 min-w-0">
+                        <div className={`${sidebarCollapsed ? 'hidden' : 'hidden md:block'} min-w-0 flex-1`}>
                           <span className={`text-sm block ${active ? 'font-semibold' : 'font-medium'}`}>
                             {item.label}
                           </span>
@@ -229,7 +260,7 @@ export default function Layout() {
                             </span>
                           )}
                         </div>
-                        {active && <ChevronRight className="hidden md:block w-4 h-4 text-primary-400" />}
+                        {active && !sidebarCollapsed && <ChevronRight className="hidden h-4 w-4 text-primary-400 md:block" />}
                       </Link>
                     );
                   })}
@@ -239,33 +270,71 @@ export default function Layout() {
           </div>
         </nav>
 
-        <div className="p-2 md:p-4 border-t border-slate-100 dark:border-slate-700">
-          <p className="hidden md:block mb-2 truncate text-sm font-medium text-slate-600 dark:text-slate-300">{account?.username}</p>
-          <button type="button" onClick={() => void signOut()} disabled={loggingOut} aria-label="退出登录" title="退出登录"
-            className="flex min-h-11 w-full items-center justify-center md:justify-start gap-2 rounded-lg px-2 md:px-3 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50">
-            <LogOut className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden md:inline text-sm">退出登录</span>
+        <div className={`grid gap-1 border-t border-slate-100 dark:border-slate-700 ${sidebarCollapsed ? 'p-2' : 'p-2 md:p-3'}`}>
+          <button type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? '浅色模式' : '深色模式'} title={theme === 'dark' ? '浅色模式' : '深色模式'}
+            className={`flex min-h-10 items-center gap-3 rounded-lg text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 ${sidebarCollapsed ? 'justify-center px-2' : 'justify-center px-2 md:justify-start md:px-3'}`}>
+            {theme === 'dark' ? <Sun className="h-4 w-4 shrink-0" aria-hidden="true" /> : <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+            {!sidebarCollapsed && <span className="hidden text-sm font-medium md:inline">{theme === 'dark' ? '浅色模式' : '深色模式'}</span>}
+          </button>
+          <button type="button" onClick={() => setSidebarCollapsed(value => !value)}
+            aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarCollapsed ? '展开' : '收起'}
+            className={`flex min-h-10 items-center gap-3 rounded-lg text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 ${sidebarCollapsed ? 'justify-center px-2' : 'justify-center px-2 md:justify-start md:px-3'}`}>
+            {sidebarCollapsed ? <ChevronsRight className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ChevronsLeft className="h-4 w-4 shrink-0" aria-hidden="true" />}
+            {!sidebarCollapsed && <span className="hidden text-sm font-medium md:inline">收起</span>}
           </button>
         </div>
       </aside>
 
       {/* 主内容区 */}
-      <main className="flex-1 min-w-0 ml-16 md:ml-64 p-2 sm:p-6 lg:p-10 min-h-screen overflow-y-auto">
-        <motion.div
-          key={currentPath}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          transition={{ duration: 0.3 }}
-        >
-          {logoutError && <p role="alert" className="mb-4 text-sm text-red-700 dark:text-red-300">{logoutError}</p>}
-          {candidate && !enabled ? (
-            <section className="max-w-3xl px-3 py-8 sm:px-2">
-              <h1 className="text-2xl sm:text-3xl">求职者工作台</h1>
-              <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">当前未开放旧版共享资料。可请部署人员为隔离的内部环境启用共享工作台。</p>
-            </section>
-          ) : <Outlet context={{ openInterviewModalWithResume }} />}
-        </motion.div>
+      <main className={`min-h-screen min-w-0 flex-1 overflow-y-auto pt-14 transition-[margin] duration-200 ${sidebarCollapsed ? 'ml-20' : 'ml-20 md:ml-64'}`}>
+        <header className={`fixed right-0 top-0 z-40 flex h-14 items-center justify-end border-b border-slate-200 bg-white/95 px-3 backdrop-blur transition-[left] duration-200 dark:border-slate-700 dark:bg-slate-900/95 sm:px-6 lg:px-10 ${sidebarCollapsed ? 'left-20' : 'left-20 md:left-64'}`}>
+          <div className="flex h-full items-center gap-1 sm:gap-2">
+            <div className="relative" ref={accountMenuRef}>
+              <button type="button" aria-label="打开账号菜单" aria-expanded={accountMenuOpen}
+                onClick={() => setAccountMenuOpen(open => !open)}
+                className="flex min-h-10 max-w-[200px] items-center gap-2 rounded-lg border border-slate-200 px-2 text-left hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800 sm:px-3">
+                {account?.avatarUrl ? <img className="h-8 w-8 shrink-0 rounded-full object-cover" src={account.avatarUrl} alt="" />
+                  : <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-teal-600 text-xs font-semibold text-white">{account?.nickname.slice(0, 1) ?? <UserRound size={15} />}</span>}
+                <span className="hidden min-w-0 sm:block">
+                  <span className="block truncate text-sm font-medium leading-4 text-slate-800 dark:text-slate-100">{account?.username}</span>
+                  <span className="block truncate text-xs leading-4 text-slate-500">{ROLE_NAMES[account?.role ?? 'CANDIDATE']}</span>
+                </span>
+                <ChevronDown className={`hidden h-4 w-4 shrink-0 text-slate-400 transition-transform sm:block ${accountMenuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+              </button>
+              {accountMenuOpen && <div className="absolute right-0 top-12 z-50 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+                  <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">{account?.nickname}</p>
+                  <p className="truncate text-xs text-slate-500">{account?.username}</p>
+                </div>
+                <Link to={ROUTES.profile} onClick={() => setAccountMenuOpen(false)}
+                  className="flex min-h-10 items-center gap-2 px-4 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800">
+                  <UserRound className="h-4 w-4" aria-hidden="true" />个人资料
+                </Link>
+                <button type="button" onClick={() => void signOut()} disabled={loggingOut}
+                  className="flex min-h-10 w-full items-center gap-2 border-t border-slate-100 px-4 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-slate-800 dark:text-red-400 dark:hover:bg-red-950">
+                  <LogOut className="h-4 w-4" aria-hidden="true" />{loggingOut ? '正在退出…' : '退出登录'}
+                </button>
+              </div>}
+            </div>
+          </div>
+        </header>
+        <div className="p-2 sm:p-6 lg:p-10">
+          <motion.div
+            key={currentPath}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            transition={{ duration: 0.3 }}
+          >
+            {logoutError && <p role="alert" className="mb-4 text-sm text-red-700 dark:text-red-300">{logoutError}</p>}
+            {legacyWorkspaceBlocked ? (
+              <section className="max-w-3xl px-3 py-8 sm:px-2">
+                <h1 className="text-2xl sm:text-3xl">求职者工作台</h1>
+                <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">当前未开放旧版共享资料。可请部署人员为隔离的内部环境启用共享工作台。</p>
+              </section>
+            ) : <Outlet context={{ openInterviewModalWithResume }} />}
+          </motion.div>
+        </div>
       </main>
 
       {/* 统一面试弹窗 */}

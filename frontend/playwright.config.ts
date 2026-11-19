@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   // 默认仅运行本地替身测试；真实后端场景使用对应模块/总验收配置。
-  testMatch: ['knowledgebase-upload.spec.ts', 'resume-upload.spec.ts', 'upload-proxy.spec.ts', 'rag-stream.spec.ts'],
+  testMatch: ['knowledgebase-upload.spec.ts', 'resume-upload.spec.ts', 'upload-proxy.spec.ts', 'rag-stream.spec.ts', 'hireu-workspace.spec.ts'],
   timeout: 30_000,
   workers: 2,
   outputDir: 'test-results/mock',

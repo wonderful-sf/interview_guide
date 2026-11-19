@@ -4,6 +4,8 @@ export const ROUTES = {
   interviewSession: (sessionId: string) => `/interview/session/${sessionId}`,
   resumeUpload: '/upload',
   resumeHistory: '/history',
+  jobPlaza: '/jobs',
+  profile: '/profile',
   knowledgebaseUpload: '/knowledgebase/upload',
 } as const;
 

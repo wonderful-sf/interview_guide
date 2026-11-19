@@ -1,0 +1,147 @@
+package com.scnu.interview_guide.modules.hireujob.service;
+
+import com.scnu.interview_guide.common.exception.BusinessException;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
+import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
+import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
+import com.scnu.interview_guide.modules.hireujob.dto.JobRequest;
+import com.scnu.interview_guide.modules.hireujob.entity.HireUJobEntity;
+import com.scnu.interview_guide.modules.hireujob.enums.EducationLevel;
+import com.scnu.interview_guide.modules.hireujob.enums.EmploymentType;
+import com.scnu.interview_guide.modules.hireujob.enums.ExperienceLevel;
+import com.scnu.interview_guide.modules.hireujob.mapper.HireUJobMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class HireUJobServiceTests {
+    @Mock HireUJobMapper jobs;
+    @Mock AccountMapper accounts;
+
+    private HireUJobService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new HireUJobService(jobs, accounts, new ObjectMapper());
+    }
+
+    @Test
+    void candidateCannotCreateHrOwnedJob() {
+        var candidate = new AccountPrincipal(3L, AccountRole.CANDIDATE, 0);
+
+        assertThatThrownBy(() -> service.create(candidate, request()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("当前身份无权访问该岗位");
+
+        verify(jobs, never()).insert(any(HireUJobEntity.class));
+    }
+
+    @Test
+    void hrCannotUpdateJobOwnedByAnotherAccount() {
+        var hr = new AccountPrincipal(5L, AccountRole.HR, 0);
+        when(jobs.selectOne(any())).thenReturn(null);
+
+        assertThatThrownBy(() -> service.update(hr, 99L, request()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("岗位不存在");
+
+        verify(jobs, never()).updateById(any(HireUJobEntity.class));
+    }
+
+    @Test
+    void hrCanDeleteOwnedJob() {
+        var hr = new AccountPrincipal(5L, AccountRole.HR, 0);
+        when(jobs.delete(any())).thenReturn(1);
+
+        service.delete(hr, 99L);
+
+        verify(jobs).delete(any());
+    }
+
+    @Test
+    void candidateCannotDeleteHrOwnedJob() {
+        var candidate = new AccountPrincipal(3L, AccountRole.CANDIDATE, 0);
+
+        assertThatThrownBy(() -> service.delete(candidate, 99L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("当前身份无权访问该岗位");
+
+        verify(jobs, never()).delete(any());
+    }
+
+    @Test
+    void createStoresStructuredJobFieldsAndUniqueTags() {
+        var hr = new AccountPrincipal(5L, AccountRole.HR, 0);
+        var account = new com.scnu.interview_guide.modules.auth.entity.AccountEntity();
+        account.setId(5L);
+        account.setRole(AccountRole.HR);
+        account.setEnabled(true);
+        account.setNickname("用户hrhr");
+        when(accounts.selectById(5L)).thenReturn(account);
+        when(jobs.insert(any(HireUJobEntity.class))).thenAnswer(invocation -> {
+            ((HireUJobEntity) invocation.getArgument(0)).setId(12L);
+            return 1;
+        });
+
+        var result = service.create(hr, request());
+
+        assertThat(result.employmentType()).isEqualTo(EmploymentType.FULL_TIME);
+        assertThat(result.city()).isEqualTo("杭州");
+        assertThat(result.salaryNegotiable()).isFalse();
+        assertThat(result.salaryMin()).isEqualByComparingTo("15000");
+        assertThat(result.salaryMax()).isEqualByComparingTo("25000");
+        assertThat(result.experienceLevel()).isEqualTo(ExperienceLevel.ONE_TO_THREE_YEARS);
+        assertThat(result.educationLevel()).isEqualTo(EducationLevel.BACHELOR);
+        assertThat(result.skillTags()).containsExactly("Java", "Spring Boot", "PostgreSQL");
+        assertThat(result.description()).isEqualTo("负责招聘平台后端服务设计、开发与维护。");
+    }
+
+    @Test
+    void nonNegotiableSalaryRequiresOrderedMonthlyBounds() {
+        var hr = new AccountPrincipal(5L, AccountRole.HR, 0);
+        var invalid = new JobRequest("Java 工程师", EmploymentType.FULL_TIME, "杭州", false,
+                new BigDecimal("25000"), new BigDecimal("15000"), ExperienceLevel.ONE_TO_THREE_YEARS,
+                EducationLevel.BACHELOR, List.of("Java"), "岗位描述");
+
+        assertThatThrownBy(() -> service.create(hr, invalid))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("月薪范围不正确");
+
+        verify(jobs, never()).insert(any(HireUJobEntity.class));
+    }
+
+    @Test
+    void negotiableSalaryMustNotIncludeBounds() {
+        var hr = new AccountPrincipal(5L, AccountRole.HR, 0);
+        var invalid = new JobRequest("Java 工程师", EmploymentType.FULL_TIME, "杭州", true,
+                new BigDecimal("15000"), null, ExperienceLevel.ONE_TO_THREE_YEARS,
+                EducationLevel.BACHELOR, List.of("Java"), "岗位描述");
+
+        assertThatThrownBy(() -> service.create(hr, invalid))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("面议时不能填写薪资上下限");
+
+        verify(jobs, never()).insert(any(HireUJobEntity.class));
+    }
+
+    private JobRequest request() {
+        return new JobRequest("Java 后端开发工程师", EmploymentType.FULL_TIME, "杭州", false,
+                new BigDecimal("15000"), new BigDecimal("25000"), ExperienceLevel.ONE_TO_THREE_YEARS,
+                EducationLevel.BACHELOR, List.of(" Java ", "Spring Boot", "PostgreSQL", "java"),
+                "负责招聘平台后端服务设计、开发与维护。");
+    }
+}

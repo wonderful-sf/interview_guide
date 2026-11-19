@@ -1,0 +1,16 @@
+ALTER TABLE hireu_accounts
+    ADD COLUMN nickname VARCHAR(64),
+    ADD COLUMN avatar_key VARCHAR(512),
+    ADD COLUMN avatar_content_type VARCHAR(64),
+    ADD COLUMN avatar_version BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN session_version BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+UPDATE hireu_accounts
+SET nickname = '用户' || username
+WHERE nickname IS NULL;
+
+ALTER TABLE hireu_accounts
+    ALTER COLUMN nickname SET NOT NULL;
