@@ -1,6 +1,6 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
-import com.scnu.interview_guide.modules.auth.AccountRole;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
 import com.scnu.interview_guide.support.AuthenticatedHttp;
 import com.scnu.interview_guide.common.exception.BusinessException;

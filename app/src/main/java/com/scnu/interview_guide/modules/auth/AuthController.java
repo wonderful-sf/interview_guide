@@ -3,6 +3,7 @@ package com.scnu.interview_guide.modules.auth;
 import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
 import com.scnu.interview_guide.modules.auth.dto.AuthDTO;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

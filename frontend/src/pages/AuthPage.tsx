@@ -80,7 +80,7 @@ export default function AuthPage({ registering = false }: { registering?: boolea
                 <p className="hireu-description" role="status">你已注册为{ROLE_NAMES[role]}。返回首页后，使用同一身份登录。</p>
                 <Link className="hireu-submit btn-primary" to={`/?role=${role}`}>返回登录 <ArrowRight size={18} /></Link>
               </> : <>
-                <p className="hireu-description">{registering ? '注册为 HR 或求职者。平台管理员由部署人员创建。' : '3种身份，共用一个入口。'}</p>
+                {registering && <p className="hireu-description">注册为 HR 或求职者。平台管理员由部署人员创建。</p>}
                 <form onSubmit={submit} aria-busy={pending || loading}>
                   <fieldset className="hireu-roles" disabled={pending}>
                     <legend>{registering ? '注册身份' : '登录身份'}</legend>
@@ -100,10 +100,10 @@ export default function AuthPage({ registering = false }: { registering?: boolea
                   <div className="hireu-field">
                     <label htmlFor="hireu-password">密码</label>
                     <div className="hireu-password">
-                      <input className="dark-input" id="hireu-password" name="password" required maxLength={72} minLength={registering ? 12 : undefined}
+                      <input className="dark-input" id="hireu-password" name="password" required maxLength={72} minLength={registering ? 6 : undefined}
                         type={visible ? 'text' : 'password'} disabled={pending}
                         autoComplete={registering ? 'new-password' : 'current-password'} value={password}
-                        placeholder={registering ? '至少 12 位' : '输入密码'} onChange={event => setPassword(event.target.value)} />
+                        placeholder={registering ? '至少 6 位' : '输入密码'} onChange={event => setPassword(event.target.value)} />
                       <button type="button" aria-label={visible ? '隐藏密码' : '显示密码'} onClick={() => setVisible(!visible)}>
                         {visible ? <EyeOff size={19} /> : <Eye size={19} />}
                       </button>

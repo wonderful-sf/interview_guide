@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { randomUUID } from 'node:crypto';
 
 const password = `Test!${randomUUID()}`;
+const minimumPassword = 'Ab1234';
 const accountName = (role: string) => `check_${role}_${randomUUID().slice(0, 8)}`;
 
 async function csrf(request: APIRequestContext) {
@@ -15,9 +16,9 @@ async function fill(page: Page, username: string, secret = password) {
   await page.getByLabel('密码', { exact: true }).fill(secret);
 }
 
-async function register(page: Page, username: string, role: string) {
+async function register(page: Page, username: string, role: string, secret = password) {
   await page.getByRole('radio', { name: role, exact: true }).check();
-  await fill(page, username);
+  await fill(page, username, secret);
   await page.getByRole('button', { name: '注册 HireU' }).click();
   await expect(page.getByRole('heading', { name: '账号已创建' })).toBeVisible();
   await page.getByRole('link', { name: '返回登录' }).click();
@@ -28,6 +29,7 @@ test('求职者注册、登录原版格局、刷新及退出', async ({ page, co
   await page.goto('/interview-hub');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('radio')).toHaveCount(3);
+  await expect(page.getByText('3种身份，共用一个入口。', { exact: true })).toHaveCount(0);
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole('button', { name: '登录 HireU' })).toBeVisible();
@@ -39,13 +41,17 @@ test('求职者注册、登录原版格局、刷新及退出', async ({ page, co
   await page.getByRole('link', { name: '注册账号' }).click();
   await expect(page.getByRole('radio')).toHaveCount(2);
   await expect(page.getByRole('radio', { name: '平台管理员' })).toHaveCount(0);
-  await register(page, username, '求职者');
+  const passwordInput = page.getByLabel('密码', { exact: true });
+  expect(await passwordInput.evaluate(input => (input as HTMLInputElement).minLength)).toBe(6);
+  await passwordInput.fill('Ab123');
+  expect(await passwordInput.evaluate(input => (input as HTMLInputElement).validity.tooShort)).toBe(true);
+  await register(page, username, '求职者', minimumPassword);
   const previousCsrf = await csrf(page.request);
   const oldCookie = (await context.cookies()).find(c => c.name === 'HIREU_SESSION');
   expect(oldCookie?.httpOnly).toBe(true);
   expect(oldCookie?.sameSite).toBe('Lax');
   await page.getByRole('radio', { name: 'HR', exact: true }).check();
-  await fill(page, username);
+  await fill(page, username, minimumPassword);
   await page.getByRole('button', { name: '登录 HireU' }).click();
   await expect(page.getByRole('alert')).toHaveText('账号、密码或登录身份不正确');
   await page.getByRole('radio', { name: '求职者' }).check();

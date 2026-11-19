@@ -1,7 +1,7 @@
 package com.scnu.interview_guide.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.scnu.interview_guide.modules.auth.AccountRole;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.dto.AuthDTO;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
 

@@ -3,7 +3,7 @@ package com.scnu.interview_guide.modules.auth.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.modules.auth.AccountRole;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.dto.AuthDTO;
 import com.scnu.interview_guide.modules.auth.entity.AccountEntity;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
@@ -82,8 +82,8 @@ public class AccountService {
     }
 
     private static void checkNewPassword(String password) {
-        if (password.isBlank() || password.length() < 12 || utf8Bytes(password) > 72) {
-            throw new BusinessException("密码至少 12 位，且 UTF-8 编码不超过 72 字节");
+        if (password.isBlank() || password.length() < 6 || utf8Bytes(password) > 72) {
+            throw new BusinessException("密码至少 6 位，且 UTF-8 编码不超过 72 字节");
         }
     }
 

@@ -1,6 +1,6 @@
 package com.scnu.interview_guide.modules.auth.dto;
 
-import com.scnu.interview_guide.modules.auth.AccountRole;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;

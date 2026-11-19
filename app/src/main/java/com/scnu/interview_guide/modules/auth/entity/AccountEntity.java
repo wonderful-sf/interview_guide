@@ -3,7 +3,7 @@ package com.scnu.interview_guide.modules.auth.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.scnu.interview_guide.modules.auth.AccountRole;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import lombok.Data;
 import lombok.ToString;
 
