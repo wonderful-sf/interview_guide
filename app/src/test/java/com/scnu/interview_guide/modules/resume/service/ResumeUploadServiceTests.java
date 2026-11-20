@@ -37,7 +37,7 @@ class ResumeUploadServiceTests {
     @Test
     @DisplayName("新文件保存解析正文及真实存储信息，返回简历标识且不触发删除")
     void saveNewResume() {
-        var result = service.uploadResume(file());
+        var result = service.uploadResume(12L, file());
 
         assertThat(result).containsOnlyKeys("resume", "storage", "enqueueAccepted", "message", "duplicate");
         assertThat(result.get("resume")).isEqualTo(java.util.Map.of("id", 42L, "filename", "简历.txt", "analyzeStatus", "PENDING"));
@@ -59,7 +59,7 @@ class ResumeUploadServiceTests {
     void reuseDuplicate() {
         ResumeEntity existing = resume(7L, "旧文件名.txt", "resumes/existing.txt", "http://existing");
         persistence.existing = Optional.of(existing);
-        var result = service.uploadResume(file());
+        var result = service.uploadResume(12L, file());
 
         assertThat(result.get("duplicate")).isEqualTo(true);
         assertThat(result.get("resume")).isEqualTo(java.util.Map.of("id", 7L, "filename", "旧文件名.txt", "analyzeStatus", "PENDING"));
@@ -94,7 +94,7 @@ class ResumeUploadServiceTests {
     void rejectEmptyText() {
         for (String text : new String[]{null, " \n\t"}) {
             parser.text = text;
-            assertThatThrownBy(() -> service.uploadResume(file()))
+            assertThatThrownBy(() -> service.uploadResume(12L, file()))
                     .isInstanceOfSatisfying(BusinessException.class,
                             error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESUME_PARSE_FAILED));
         }
@@ -106,7 +106,7 @@ class ResumeUploadServiceTests {
     @DisplayName("上传失败时保留存储异常，不保存数据库或删除其他文件")
     void uploadFailureStopsPersistence() {
         storage.uploadError = new BusinessException(ErrorCode.STORAGE_UPLOAD_FAILED, "文件存储失败");
-        assertThatThrownBy(() -> service.uploadResume(file())).isSameAs(storage.uploadError);
+        assertThatThrownBy(() -> service.uploadResume(12L, file())).isSameAs(storage.uploadError);
         assertThat(persistence.saves).isZero();
         assertThat(storage.deletedKey).isNull();
     }
@@ -115,7 +115,7 @@ class ResumeUploadServiceTests {
     @DisplayName("数据库保存失败时只删除本次新文件，并继续抛出原异常")
     void compensateSaveFailure() {
         persistence.saveError = new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "保存简历失败");
-        assertThatThrownBy(() -> service.uploadResume(file())).isSameAs(persistence.saveError);
+        assertThatThrownBy(() -> service.uploadResume(12L, file())).isSameAs(persistence.saveError);
         assertThat(storage.deletedKey).isEqualTo("resumes/new.txt");
     }
 
@@ -124,7 +124,7 @@ class ResumeUploadServiceTests {
     void preserveSaveFailureWhenCleanupFails() {
         persistence.saveError = new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "保存简历失败");
         storage.deleteError = new BusinessException(ErrorCode.STORAGE_DELETE_FAILED, "文件删除失败");
-        assertThatThrownBy(() -> service.uploadResume(file())).isSameAs(persistence.saveError);
+        assertThatThrownBy(() -> service.uploadResume(12L, file())).isSameAs(persistence.saveError);
         assertThat(persistence.saveError.getSuppressed()).containsExactly(storage.deleteError);
         assertThat(storage.deletedKey).isEqualTo("resumes/new.txt");
     }
@@ -132,7 +132,7 @@ class ResumeUploadServiceTests {
     @Test
     void enqueueFailureReturnsRealStatusAndKeepsUploadedFile() {
         producer.accepted = false;
-        var result = service.uploadResume(file());
+        var result = service.uploadResume(12L, file());
         assertThat(result.get("enqueueAccepted")).isEqualTo(false);
         assertThat(((java.util.Map<?, ?>) result.get("resume")).get("analyzeStatus")).isEqualTo("FAILED");
         assertThat(persistence.failedId).isEqualTo(42L);
@@ -144,7 +144,7 @@ class ResumeUploadServiceTests {
         ResumeEntity existing = resume(7L, "resume.txt", "key", "url");
         existing.setAnalyzeStatusEnum(AsyncTaskStatus.FAILED);
         persistence.existing = Optional.of(existing);
-        var result = service.uploadResume(file());
+        var result = service.uploadResume(12L, file());
         assertThat(result.get("enqueueAccepted")).isEqualTo(false);
         assertThat(((java.util.Map<?, ?>) result.get("resume")).get("analyzeStatus")).isEqualTo("FAILED");
         assertThat(producer.sends).isZero();
@@ -152,15 +152,15 @@ class ResumeUploadServiceTests {
 
     @Test
     void reanalyzeEnqueuesAfterResetAndReportsDeliveryFailure() {
-        service.reanalyze(7L);
+        service.reanalyze(12L, 7L);
         assertThat(producer.sends).isEqualTo(1);
         producer.accepted = false;
-        assertThatThrownBy(() -> service.reanalyze(7L)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.reanalyze(12L, 7L)).isInstanceOf(BusinessException.class);
         assertThat(persistence.failedId).isEqualTo(7L);
     }
 
     private void assertBadRequest(MultipartFile file) {
-        assertThatThrownBy(() -> service.uploadResume(file))
+        assertThatThrownBy(() -> service.uploadResume(12L, file))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST));
     }
@@ -242,13 +242,13 @@ class ResumeUploadServiceTests {
         }
 
         @Override
-        public Optional<ResumeEntity> findExistingResume(MultipartFile file) {
+        public Optional<ResumeEntity> findExistingResume(Long accountId, MultipartFile file) {
             lookups++;
             return existing;
         }
 
         @Override
-        public ResumeEntity saveResume(MultipartFile file, String text, String key, String url) {
+        public ResumeEntity saveResume(Long accountId, MultipartFile file, String text, String key, String url) {
             saves++;
             savedText = text;
             if (saveError != null) throw saveError;
@@ -261,7 +261,7 @@ class ResumeUploadServiceTests {
         }
 
         @Override
-        public boolean prepareReanalysis(Long id) {
+        public boolean prepareReanalysis(Long accountId, Long id) {
             return true;
         }
     }

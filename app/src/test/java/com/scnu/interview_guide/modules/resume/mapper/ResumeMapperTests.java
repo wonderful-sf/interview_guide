@@ -37,7 +37,7 @@ class ResumeMapperTests {
     private FileHashService fileHashService;
 
     @Test
-    @DisplayName("简历元数据可保存并按内容哈希查询，同内容改名仍命中且数据库拒绝重复哈希")
+    @DisplayName("简历元数据可按账号和哈希查询，数据库拒绝同账号重复文件")
     void saveAndFindByFileHash() {
         // 仅在事务内的临时表写入测试数据，不操作实际简历记录。
         jdbcTemplate.execute("""
@@ -58,6 +58,7 @@ class ResumeMapperTests {
 
         LocalDateTime now = LocalDateTime.now().withNano(0);
         ResumeEntity entity = new ResumeEntity();
+        entity.setAccountId(12L);
         entity.setFileHash(hash);
         entity.setOriginalFilename(original.getOriginalFilename());
         entity.setFileSize(original.getSize());
@@ -73,12 +74,14 @@ class ResumeMapperTests {
         assertThat(entity.getId()).isPositive();
 
         ResumeEntity stored = mapper.selectOne(new LambdaQueryWrapper<ResumeEntity>()
+                .eq(ResumeEntity::getAccountId, 12L)
                 .eq(ResumeEntity::getFileHash, fileHashService.calculateHash(renamed)));
         assertThat(stored).usingRecursiveComparison().isEqualTo(entity);
         assertThat(mapper.selectOne(new LambdaQueryWrapper<ResumeEntity>()
                 .eq(ResumeEntity::getFileHash, "0".repeat(64)))).isNull();
 
         ResumeEntity duplicate = new ResumeEntity();
+        duplicate.setAccountId(12L);
         duplicate.setFileHash(hash);
         duplicate.setOriginalFilename(renamed.getOriginalFilename());
         duplicate.setUploadedAt(now);

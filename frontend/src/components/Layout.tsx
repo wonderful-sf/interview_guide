@@ -3,7 +3,7 @@ import {motion} from 'framer-motion';
 import {BookOpen, BriefcaseBusiness, Calendar, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Database, FileStack, LogOut, MessageSquare, Moon, Settings, ShieldCheck, Sparkles, Sun, UserRound, Users, Workflow,} from 'lucide-react';
 import {useTheme} from '../hooks/useTheme';
 import {useEffect, useRef, useState} from 'react';
-import UnifiedInterviewModal, {UnifiedInterviewConfig} from './UnifiedInterviewModal';
+import UnifiedInterviewModal, {type UnifiedInterviewConfig} from './UnifiedInterviewModal';
 import {ROUTES} from '../constants/routes';
 import {ROLE_HOME, ROLE_NAMES, useAuth} from '../auth/AuthContext';
 import {getErrorMessage} from '../api/request';
@@ -31,6 +31,9 @@ export default function Layout() {
   const administrator = account?.role === 'ADMIN';
   const enabled = candidate && session?.sharedWorkspaceEnabled;
   const hireuRoute = currentPath === ROUTES.profile
+    || currentPath === ROUTES.resumeUpload
+    || currentPath === ROUTES.resumeHistory
+    || currentPath.startsWith(`${ROUTES.resumeHistory}/`)
     || currentPath === ROUTES.jobPlaza
     || currentPath.startsWith(`${ROUTES.jobPlaza}/`)
     || currentPath === ROUTES.messages

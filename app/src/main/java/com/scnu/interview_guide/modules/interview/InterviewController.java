@@ -2,11 +2,13 @@ package com.scnu.interview_guide.modules.interview;
 
 import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
+import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import com.scnu.interview_guide.modules.interview.dto.*;
 import com.scnu.interview_guide.modules.interview.service.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -17,34 +19,86 @@ import java.util.*;
 public class InterviewController {
     private final InterviewSessionService sessions;
     private final InterviewHistoryService history;
-    @GetMapping public Result<List<SessionListItemDTO>> list() { return Result.success(history.list()); }
+    private final InterviewPersistenceService persistence;
+
+    @GetMapping
+    public Result<List<SessionListItemDTO>> list(@AuthenticationPrincipal AccountPrincipal account) {
+        return Result.success(history.list(account.id()));
+    }
+
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
-    @PostMapping public Result<InterviewSessionDTO> create(@Valid @RequestBody CreateInterviewRequest request) {
-        return Result.success(sessions.createSession(request));
+    @PostMapping
+    public Result<InterviewSessionDTO> create(@AuthenticationPrincipal AccountPrincipal account,
+                                              @Valid @RequestBody CreateInterviewRequest request) {
+        return Result.success(sessions.createSession(account.id(), request));
     }
-    @GetMapping("/{id}") public Result<InterviewSessionDTO> get(@PathVariable String id) { return Result.success(sessions.getSession(id)); }
-    @GetMapping("/unfinished/{resumeId}") public Result<InterviewSessionDTO> unfinished(@PathVariable Long resumeId) {
-        return Result.success(sessions.unfinished(resumeId));
+
+    @GetMapping("/{id}")
+    public Result<InterviewSessionDTO> get(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id) {
+        persistence.requireAccessible(id, account.id());
+        return Result.success(sessions.getSession(id));
     }
-    @GetMapping("/{id}/question") public Result<Map<String,Object>> question(@PathVariable String id) {
+
+    @GetMapping("/unfinished/{resumeId}")
+    public Result<InterviewSessionDTO> unfinished(@AuthenticationPrincipal AccountPrincipal account,
+                                                  @PathVariable Long resumeId) {
+        return Result.success(sessions.unfinished(account.id(), resumeId));
+    }
+
+    @GetMapping("/{id}/question")
+    public Result<Map<String,Object>> question(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id) {
+        persistence.requireAccessible(id, account.id());
         return Result.success(sessions.currentQuestion(id));
     }
+
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
-    @PostMapping("/{id}/answers") public Result<SubmitAnswerResponse> submit(@PathVariable String id, @Valid @RequestBody AnswerRequest request) {
+    @PostMapping("/{id}/answers")
+    public Result<SubmitAnswerResponse> submit(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id,
+                                                @Valid @RequestBody AnswerRequest request) {
+        persistence.requireAccessible(id, account.id());
         return Result.success(sessions.submit(id, request));
     }
-    @PutMapping("/{id}/answers") public Result<Void> draft(@PathVariable String id, @Valid @RequestBody AnswerRequest request) {
-        sessions.saveAnswer(id, request); return Result.success();
+
+    @PutMapping("/{id}/answers")
+    public Result<Void> draft(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id,
+                              @Valid @RequestBody AnswerRequest request) {
+        persistence.requireAccessible(id, account.id());
+        sessions.saveAnswer(id, request);
+        return Result.success();
     }
-    @PostMapping("/{id}/complete") public Result<Void> complete(@PathVariable String id) { sessions.complete(id); return Result.success(); }
-    @GetMapping("/{id}/report") public Result<InterviewReportDTO> report(@PathVariable String id) { return Result.success(sessions.report(id)); }
-    @GetMapping("/{id}/details") public Result<InterviewDetailDTO> detail(@PathVariable String id) { return Result.success(history.detail(id)); }
-    @GetMapping("/{id}/export") public ResponseEntity<byte[]> export(@PathVariable String id) {
+
+    @PostMapping("/{id}/complete")
+    public Result<Void> complete(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id) {
+        persistence.requireAccessible(id, account.id());
+        sessions.complete(id);
+        return Result.success();
+    }
+
+    @GetMapping("/{id}/report")
+    public Result<InterviewReportDTO> report(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id) {
+        persistence.requireAccessible(id, account.id());
+        return Result.success(sessions.report(id));
+    }
+
+    @GetMapping("/{id}/details")
+    public Result<InterviewDetailDTO> detail(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id) {
+        persistence.requireAccessible(id, account.id());
+        return Result.success(history.detail(id));
+    }
+
+    @GetMapping("/{id}/export")
+    public ResponseEntity<byte[]> export(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id) {
+        persistence.requireAccessible(id, account.id());
         byte[] bytes = history.export(id);
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename("模拟面试报告_" + id + ".pdf", StandardCharsets.UTF_8).build().toString()).body(bytes);
     }
-    @DeleteMapping("/{id}") public Result<Void> delete(@PathVariable String id) { history.delete(id); return Result.success(); }
+    @DeleteMapping("/{id}")
+    public Result<Void> delete(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id) {
+        persistence.requireAccessible(id, account.id());
+        history.delete(id);
+        return Result.success();
+    }
 }

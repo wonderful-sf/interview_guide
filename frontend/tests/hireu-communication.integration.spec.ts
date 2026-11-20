@@ -36,9 +36,17 @@ function writeHeaders(session: Session) {
   return { 'X-CSRF-TOKEN': session.csrf };
 }
 
-test('真实 HireU 接口验证增量消息、隐私字段清空和岗位撤下后保留会话', async () => {
+async function uploadResume(session: Session, name: string, buffer: Buffer) {
+  return resultData<{ resume: { id: number }; duplicate: boolean }>(await session.api.post('/api/resumes/upload', {
+    headers: writeHeaders(session), multipart: { file: { name, mimeType: 'text/plain', buffer } },
+  }));
+}
+
+test('真实 HireU 接口验证消息、文件简历授权以及关闭沟通后继续下载已发原件', async () => {
   const hr = await createAccount('HR', hrName);
   const candidate = await createAccount('CANDIDATE', candidateName);
+  const otherCandidate = await createAccount('CANDIDATE', `comm_c_${randomUUID().slice(0, 8)}`);
+  const otherHr = await createAccount('HR', `comm_h_${randomUUID().slice(0, 8)}`);
 
   try {
     await resultData(await hr.api.put('/api/profile', {
@@ -104,11 +112,12 @@ test('真实 HireU 接口验证增量消息、隐私字段清空和岗位撤下�
     expect(reused.id).toBe(started.id);
     expect(reused.messages).toHaveLength(1);
 
-    const replied = await resultData<{ actionsUnlocked: boolean }>(
+    const replied = await resultData<{ actionsUnlocked: boolean; canSendMessage: boolean }>(
       await candidate.api.post(`/api/hireu/conversations/${started.id}/messages`, {
         headers: writeHeaders(candidate), data: { content: '你好，我可以介绍项目经历。' },
       }));
     expect(replied.actionsUnlocked).toBe(true);
+    expect(replied.canSendMessage).toBe(true);
     const replies = await resultData<{ messages: Array<{ id: number; content: string }>; canSendMessage: boolean }>(
       await hr.api.get(detailUrl, afterGreeting));
     expect(replies.messages.map(message => message.content)).toEqual(['你好，我可以介绍项目经历。']);
@@ -119,8 +128,25 @@ test('真实 HireU 接口验证增量消息、隐私字段清空和岗位撤下�
       id: started.id, lastMessage: '你好，我可以介绍项目经历。', canSendMessage: true,
     }));
     expect(candidateAfterReply).toContainEqual(expect.objectContaining({
-      id: started.id, canSendMessage: false,
+      id: started.id, canSendMessage: true,
     }));
+
+    const consecutiveMessages = [
+      { sender: candidate, content: '我负责过服务开发。' },
+      { sender: candidate, content: '也维护过 PostgreSQL 数据库。' },
+      { sender: hr, content: '项目经验符合岗位要求。' },
+      { sender: hr, content: '可以约个时间进一步聊。' },
+    ];
+    for (const { sender, content } of consecutiveMessages) {
+      const sent = await resultData<{ canSendMessage: boolean }>(await sender.api.post(`${detailUrl}/messages`, {
+        headers: writeHeaders(sender), data: { content },
+      }));
+      expect(sent.canSendMessage).toBe(true);
+    }
+    const additions = await resultData<{ messages: Array<{ content: string }> }>(await hr.api.get(detailUrl, {
+      params: { afterMessageId: replies.messages[0].id },
+    }));
+    expect(additions.messages.map(message => message.content)).toEqual(consecutiveMessages.map(message => message.content));
 
     await resultData(await hr.api.post(`/api/hireu/conversations/${started.id}/contacts/request`, { headers: writeHeaders(hr) }));
     const pendingContacts = await resultData<{ contactStatus: string; contacts: unknown }>(
@@ -167,13 +193,63 @@ test('真实 HireU 接口验证增量消息、隐私字段清空和岗位撤下�
     const hidden = await resultData<Array<unknown>>(await hr.api.get('/api/hr/resumes'));
     expect(hidden).not.toContainEqual(expect.objectContaining({ candidateAccountId: candidateId }));
 
-    await resultData(await hr.api.post(`/api/hireu/conversations/${started.id}/resume/request`, { headers: writeHeaders(hr) }));
-    await resultData(await candidate.api.post(`/api/hireu/conversations/${started.id}/resume/respond`, {
-      headers: writeHeaders(candidate), data: { accepted: true },
+    const fileName = '后端开发简历.txt';
+    const contents = Buffer.from(`HireU 联调原文件\r\n项目经历 ${randomUUID()}\r\n`);
+    expect(await resultData(await candidate.api.get('/api/resumes/files'))).toEqual([]);
+    const uploaded = await uploadResume(candidate, fileName, contents);
+    const duplicate = await uploadResume(candidate, fileName, contents);
+    const otherUpload = await uploadResume(otherCandidate, '同内容其他账号.txt', contents);
+    expect(duplicate).toMatchObject({ resume: { id: uploaded.resume.id }, duplicate: true });
+    expect(otherUpload.duplicate).toBe(false);
+    expect(otherUpload.resume.id).not.toBe(uploaded.resume.id);
+    expect(await resultData(await candidate.api.get('/api/resumes/files'))).toEqual([
+      { id: uploaded.resume.id, filename: fileName },
+    ]);
+    expect(await resultData(await candidate.api.get('/api/resumes'))).toMatchObject([
+      { id: uploaded.resume.id, filename: fileName },
+    ]);
+    const otherDetail = await otherCandidate.api.get(`/api/resumes/${uploaded.resume.id}/detail`);
+    expect((await otherDetail.json()).code).toBe(2001);
+    expect((await hr.api.get('/api/resumes/files')).status()).toBe(403);
+
+    const otherConversation = await resultData<{ id: number }>(await otherCandidate.api.post(
+      `/api/hireu/conversations/from-job/${job.id}`, { headers: writeHeaders(otherCandidate) }));
+    const otherUrl = `/api/hireu/conversations/${otherConversation.id}`;
+    const beforeReply = await otherCandidate.api.post(`${otherUrl}/resume/send`, {
+      headers: writeHeaders(otherCandidate), data: { resumeId: otherUpload.resume.id },
+    });
+    expect((await beforeReply.json()).code).toBe(400);
+    await resultData(await hr.api.post(`${otherUrl}/messages`, {
+      headers: writeHeaders(hr), data: { content: '你好，可以发一份简历吗？' },
     }));
-    const pdf = await hr.api.get(`/api/hireu/conversations/${started.id}/resume.pdf`);
-    expect(pdf.headers()['content-type']).toContain('application/pdf');
-    expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+    const unauthorizedShare = await otherCandidate.api.post(`${otherUrl}/resume/send`, {
+      headers: writeHeaders(otherCandidate), data: { resumeId: uploaded.resume.id },
+    });
+    expect((await unauthorizedShare.json()).code).toBe(2001);
+    expect(await resultData(await otherCandidate.api.post(`${otherUrl}/resume/send`, {
+      headers: writeHeaders(otherCandidate), data: { resumeId: otherUpload.resume.id },
+    }))).toMatchObject({ resumeStatus: 'SHARED', sharedResumeFilename: '同内容其他账号.txt' });
+
+    await resultData(await hr.api.post(`${detailUrl}/resume/request`, { headers: writeHeaders(hr) }));
+    const beforeConsent = await hr.api.get(`${detailUrl}/resume/file`);
+    expect((await beforeConsent.json()).code).toBe(403);
+    const noFile = await candidate.api.post(`${detailUrl}/resume/respond`, {
+      headers: writeHeaders(candidate), data: { accepted: true },
+    });
+    expect((await noFile.json()).code).toBe(400);
+    expect(await resultData(await candidate.api.post(`${detailUrl}/resume/respond`, {
+      headers: writeHeaders(candidate), data: { accepted: true, resumeId: uploaded.resume.id },
+    }))).toMatchObject({ resumeStatus: 'SHARED', resumeRequestedBy: null, sharedResumeFilename: fileName });
+    expect(await resultData(await hr.api.get(detailUrl))).toMatchObject({ resumeRequestedBy: null, sharedResumeFilename: fileName });
+    const sharedFile = await hr.api.get(`${detailUrl}/resume/file`);
+    expect(sharedFile.ok()).toBe(true);
+    expect(decodeURIComponent(sharedFile.headers()['content-disposition'])).toContain(fileName);
+    expect(await sharedFile.body()).toEqual(contents);
+    const unauthorizedDownload = await otherHr.api.get(`${detailUrl}/resume/file`);
+    expect((await unauthorizedDownload.json()).code).toBe(404);
+
+    await resultData(await candidate.api.delete(`/api/resumes/${uploaded.resume.id}`, { headers: writeHeaders(candidate) }));
+    expect(await resultData(await candidate.api.get('/api/resumes/files'))).toEqual([]);
 
     await resultData(await hr.api.delete(`/api/hr/jobs/${job.id}`, { headers: writeHeaders(hr) }));
     const remainingJobs = await resultData<unknown[]>(await hr.api.get('/api/hr/jobs'));
@@ -193,21 +269,27 @@ test('真实 HireU 接口验证增量消息、隐私字段清空和岗位撤下�
     expect(retained.job).toMatchObject({ id: job.id, status: 'CLOSED' });
     expect(retained.status).toBe('ACTIVE');
     expect(retained.messages).toContainEqual(expect.objectContaining({ messageType: 'GREETING' }));
-    const retainedPdf = await hr.api.get(`${detailUrl}/resume.pdf`);
-    expect((await retainedPdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+    const retainedFile = await hr.api.get(`${detailUrl}/resume/file`);
+    expect(await retainedFile.body()).toEqual(contents);
 
     await resultData(await candidate.api.post(`/api/hireu/conversations/${started.id}/not-interested`, { headers: writeHeaders(candidate) }));
-    const pendingClose = await resultData<{ status: string; actionMessage: string }>(
+    const pendingClose = await resultData<{ status: string; canSendMessage: boolean; actionMessage: string }>(
       await hr.api.get(`/api/hireu/conversations/${started.id}`));
     expect(pendingClose.status).toBe('DECLINED_PENDING');
+    expect(pendingClose.canSendMessage).toBe(false);
     expect(pendingClose.actionMessage).toContain('请确认');
     await resultData(await hr.api.post(`/api/hireu/conversations/${started.id}/confirm-close`, { headers: writeHeaders(hr) }));
     const hrConversations = await resultData<Array<{ id: number; status: string }>>(await hr.api.get('/api/hireu/conversations'));
     const candidateConversations = await resultData<Array<{ id: number; status: string }>>(await candidate.api.get('/api/hireu/conversations'));
-    expect(hrConversations).toContainEqual(expect.objectContaining({ id: started.id, status: 'CLOSED' }));
-    expect(candidateConversations).toContainEqual(expect.objectContaining({ id: started.id, status: 'CLOSED' }));
+    expect(hrConversations).toContainEqual(expect.objectContaining({ id: started.id, status: 'CLOSED', canSendMessage: false }));
+    expect(candidateConversations).toContainEqual(expect.objectContaining({ id: started.id, status: 'CLOSED', canSendMessage: false }));
+    const closedSend = await hr.api.post(`${detailUrl}/messages`, { headers: writeHeaders(hr), data: { content: '已关闭' } });
+    expect((await closedSend.json()).code).toBe(400);
+    expect(await (await hr.api.get(`${detailUrl}/resume/file`)).body()).toEqual(contents);
   } finally {
     await hr.api.dispose();
     await candidate.api.dispose();
+    await otherCandidate.api.dispose();
+    await otherHr.api.dispose();
   }
 });

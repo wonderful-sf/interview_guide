@@ -1,7 +1,6 @@
 package com.scnu.interview_guide.modules.resume.service;
 
-import com.scnu.interview_guide.common.exception.BusinessException;
-import com.scnu.interview_guide.common.exception.ErrorCode;
+import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import lombok.RequiredArgsConstructor;
@@ -24,22 +23,17 @@ public class ResumeDeleteService {
      *
      * @param id 简历ID
      */
-    public void deleteResume(Long id) {
+    public void deleteResume(Long accountId, Long id) {
         log.info("收到删除简历请求: id={}", id);
 
-        // 获取简历信息(用于删除存储文件)
-        ResumeEntity resume = persistenceService.findById(id)
-            .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND, "简历不存在"));
+        ResumeEntity resume = persistenceService.deleteResume(accountId, id);
 
-        // 1. 删除 MinIO 文件
         try {
             storageService.deleteResume(resume.getStorageKey());
-        } catch (Exception e) {
-            log.warn("删除存储文件失败,继续删除数据库记录: {}", e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("简历的存储文件清理失败: id={}, fileKey={}", id, resume.getStorageKey(),
+                    ErrorLogSanitizer.forLogging(e));
         }
-
-        // 2. 删除数据库记录(包括简历分析记录,如果有的话)
-        persistenceService.deleteResume(id);
 
         log.info("简历删除完成: id={}", id);
     }

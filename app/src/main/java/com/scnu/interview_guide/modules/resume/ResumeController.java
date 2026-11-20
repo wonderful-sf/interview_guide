@@ -2,7 +2,9 @@ package com.scnu.interview_guide.modules.resume;
 
 import com.scnu.interview_guide.common.annotation.RateLimit;
 import com.scnu.interview_guide.common.result.Result;
+import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import com.scnu.interview_guide.modules.resume.dto.ResumeDetailDTO;
+import com.scnu.interview_guide.modules.resume.dto.ResumeFileDTO;
 import com.scnu.interview_guide.modules.resume.dto.ResumeListItemDTO;
 import com.scnu.interview_guide.modules.resume.service.ResumeDeleteService;
 import com.scnu.interview_guide.modules.resume.service.ResumeHistoryService;
@@ -15,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -46,10 +49,11 @@ public class ResumeController {
     @Operation(summary = "上传简历", description = "上传简历文件并提取文本内容，支持 PDF、Word、TXT 格式")
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
-    public Result<Map<String, Object>> upload(@RequestParam("file") MultipartFile file) {
+    public Result<Map<String, Object>> upload(@AuthenticationPrincipal AccountPrincipal account,
+                                               @RequestParam("file") MultipartFile file) {
         log.info("收到简历上传请求: filename={}, size={}", file.getOriginalFilename(), file.getSize());
 
-        Map<String, Object> result = uploadService.uploadResume(file);
+        Map<String, Object> result = uploadService.uploadResume(account.id(), file);
 
         // 检查是否为重复文件
         boolean isDuplicate = (Boolean) result.get("duplicate");
@@ -68,10 +72,17 @@ public class ResumeController {
      * 获取所有简历列表
      */
     @GetMapping
-    @Operation(summary = "获取简历列表", description = "获取所有已上传的简历")
-    public Result<List<ResumeListItemDTO>> getAllResumes() {
-        List<ResumeListItemDTO> resumes = historyService.getAllResumes();
+    @Operation(summary = "获取当前账号的简历列表")
+    public Result<List<ResumeListItemDTO>> getAllResumes(@AuthenticationPrincipal AccountPrincipal account) {
+        List<ResumeListItemDTO> resumes = historyService.getAllResumes(account.id());
         return Result.success(resumes);
+    }
+
+    /** 返回供聊天发送时选择的本人文件。 */
+    @GetMapping("/files")
+    @Operation(summary = "获取当前账号上传的简历文件")
+    public Result<List<ResumeFileDTO>> listFiles(@AuthenticationPrincipal AccountPrincipal account) {
+        return Result.success(historyService.listFiles(account.id()));
     }
 
     /**
@@ -79,16 +90,18 @@ public class ResumeController {
      */
     @GetMapping("/{id}/detail")
     @Operation(summary = "获取简历详情", description = "获取指定简历的详细信息")
-    public Result<ResumeDetailDTO> getResumeDetail(@PathVariable Long id) {
-        ResumeDetailDTO detail = historyService.getResumeDetail(id);
+    public Result<ResumeDetailDTO> getResumeDetail(@AuthenticationPrincipal AccountPrincipal account,
+                                                    @PathVariable Long id) {
+        ResumeDetailDTO detail = historyService.getResumeDetail(account.id(), id);
         return Result.success(detail);
     }
 
     /** 导出数据库中最新的简历分析报告，不重新调用模型。 */
     @GetMapping("/{id}/export")
     @Operation(summary = "导出简历分析报告 PDF")
-    public ResponseEntity<byte[]> exportAnalysisPdf(@PathVariable Long id) {
-        var result = historyService.exportAnalysisPdf(id);
+    public ResponseEntity<byte[]> exportAnalysisPdf(@AuthenticationPrincipal AccountPrincipal account,
+                                                     @PathVariable Long id) {
+        var result = historyService.exportAnalysisPdf(account.id(), id);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(result.filename(), StandardCharsets.UTF_8).build().toString())
@@ -113,8 +126,8 @@ public class ResumeController {
     @Operation(summary = "重新分析简历")
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 2)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 2)
-    public Result<Void> reanalyze(@PathVariable Long id) {
-        uploadService.reanalyze(id);
+    public Result<Void> reanalyze(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id) {
+        uploadService.reanalyze(account.id(), id);
         return Result.success();
     }
 
@@ -126,9 +139,9 @@ public class ResumeController {
      */
     @DeleteMapping("/{id}")
     @Operation(summary = "删除简历", description = "删除指定ID的简历及其存储文件")
-    public Result<Void> deleteResume(@PathVariable Long id) {
+    public Result<Void> deleteResume(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id) {
         log.info("收到删除简历请求: id={}", id);
-        deleteService.deleteResume(id);
+        deleteService.deleteResume(account.id(), id);
         return Result.success();
     }
 }

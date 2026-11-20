@@ -6,7 +6,9 @@ import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ConsentRequest;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ConversationListItem;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ConversationView;
+import com.scnu.interview_guide.modules.hireucommunication.dto.RespondResumeRequest;
 import com.scnu.interview_guide.modules.hireucommunication.dto.SendMessageRequest;
+import com.scnu.interview_guide.modules.hireucommunication.dto.ShareResumeRequest;
 import com.scnu.interview_guide.modules.hireucommunication.dto.StartForHrRequest;
 import com.scnu.interview_guide.modules.hireucommunication.service.HireUConversationService;
 import jakarta.validation.Valid;
@@ -102,25 +104,28 @@ public class HireUConversationController {
     @PostMapping("/{id}/resume/respond")
     public Result<ConversationView> respondResume(@AuthenticationPrincipal AccountPrincipal principal,
                                                   @PathVariable Long id,
-                                                  @RequestBody ConsentRequest request) {
+                                                  @Valid @RequestBody RespondResumeRequest request) {
         return Result.success(conversations.respondResume(principal, id, request));
     }
 
     @PostMapping("/{id}/resume/send")
     public Result<ConversationView> shareResume(@AuthenticationPrincipal AccountPrincipal principal,
-                                                @PathVariable Long id) {
-        return Result.success(conversations.shareResume(principal, id));
+                                                @PathVariable Long id,
+                                                @Valid @RequestBody ShareResumeRequest request) {
+        return Result.success(conversations.shareResume(principal, id, request.resumeId()));
     }
 
-    @GetMapping("/{id}/resume.pdf")
+    @GetMapping({"/{id}/resume/file", "/{id}/resume.pdf"})
     public ResponseEntity<byte[]> downloadResume(@AuthenticationPrincipal AccountPrincipal principal,
                                                  @PathVariable Long id) {
-        byte[] bytes = conversations.downloadSharedResume(principal, id);
+        var resume = conversations.downloadSharedResume(principal, id);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename("HireU在线简历.pdf", StandardCharsets.UTF_8).build().toString())
-                .contentType(MediaType.APPLICATION_PDF)
-                .body(bytes);
+                        .filename(resume.filename(), StandardCharsets.UTF_8).build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(resume.legacyPdf() ? MediaType.APPLICATION_PDF : MediaType.APPLICATION_OCTET_STREAM)
+                .body(resume.contents());
     }
 
     @PostMapping("/{id}/not-interested")

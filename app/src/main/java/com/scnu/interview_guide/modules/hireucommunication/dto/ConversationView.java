@@ -16,6 +16,7 @@ public record ConversationView(
         Long contactRequestedBy,
         String resumeStatus,
         Long resumeRequestedBy,
+        String sharedResumeFilename,
         boolean actionsUnlocked,
         boolean canSendMessage,
         String actionMessage,

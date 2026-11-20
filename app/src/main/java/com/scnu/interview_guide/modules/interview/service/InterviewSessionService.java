@@ -21,23 +21,26 @@ public class InterviewSessionService {
     private final EvaluateStreamProducer producer;
 
     /** 根据幂等键或简历锁创建会话，刷新重试复用持久化结果。 */
-    public InterviewSessionDTO createSession(CreateInterviewRequest request) {
+    public InterviewSessionDTO createSession(Long accountId, CreateInterviewRequest request) {
         String identity = request.requestId() != null ? "request:" + request.requestId()
                 : request.resumeId() != null ? "resume:" + request.resumeId() : UUID.randomUUID().toString();
         return cache.withCreationLock(identity, () -> {
             if (request.requestId() != null && request.resumeId() != null && !Boolean.TRUE.equals(request.forceCreate()))
-                return cache.withCreationLock("resume:" + request.resumeId(), () -> createInternal(request));
-            return createInternal(request);
+                return cache.withCreationLock("resume:" + request.resumeId(), () -> createInternal(accountId, request));
+            return createInternal(accountId, request);
         });
     }
 
     /** 先找可复用会话；有简历 ID 时使用数据库正文，避免前端传入不同版本。 */
-    private InterviewSessionDTO createInternal(CreateInterviewRequest request) {
+    private InterviewSessionDTO createInternal(Long accountId, CreateInterviewRequest request) {
         var prior = persistence.findByRequestId(request.requestId());
-        if (prior.isPresent()) return dto(prior.get());
+        if (prior.isPresent()) {
+            persistence.requireAccessible(prior.get().getSessionId(), accountId);
+            return dto(prior.get());
+        }
         String text = request.resumeText() == null ? "" : request.resumeText();
         if (request.resumeId() != null) {
-            var resume = resumes.findById(request.resumeId()).orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND));
+            var resume = resumes.requireOwned(accountId, request.resumeId());
             text = resume.getResumeText() == null ? "" : resume.getResumeText();
             if (!Boolean.TRUE.equals(request.forceCreate())) {
                 var unfinished = persistence.findUnfinished(request.resumeId());
@@ -64,7 +67,8 @@ public class InterviewSessionService {
     public InterviewSessionDTO getSession(String id) { return dto(persistence.require(id)); }
 
     /** 恢复某简历最近的未完成会话。 */
-    public InterviewSessionDTO unfinished(Long resumeId) {
+    public InterviewSessionDTO unfinished(Long accountId, Long resumeId) {
+        resumes.requireOwned(accountId, resumeId);
         return dto(persistence.findUnfinished(resumeId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND)));
     }

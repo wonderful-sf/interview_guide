@@ -33,7 +33,7 @@ function conversation(role: 'HR' | 'CANDIDATE', fields: Partial<Conversation> = 
     id: 41, status: 'ACTIVE', counterpartId: role === 'HR' ? 12 : 5,
     counterpartRole: role === 'HR' ? 'CANDIDATE' : 'HR', counterpartNickname: role === 'HR' ? '用户faj' : '用户hrhr',
     counterpartAvatarUrl: null, contactStatus: 'LOCKED', contactRequestedBy: null,
-    resumeStatus: 'LOCKED', resumeRequestedBy: null, actionsUnlocked: false, canSendMessage: false,
+    resumeStatus: 'LOCKED', resumeRequestedBy: null, sharedResumeFilename: null, actionsUnlocked: false, canSendMessage: false,
     actionMessage: null, job, counterpartResume: role === 'HR' ? resume : null,
     contacts: null,
     messages: [{ id: 1, senderAccountId: role === 'HR' ? 5 : 12, messageType: 'GREETING',
@@ -234,13 +234,12 @@ test('求职者保存标签简历并可导出 PDF', async ({ page }, testInfo) =
   expect(download.suggestedFilename()).toBe('HireU在线简历.pdf');
 });
 
-test('从岗位开始沟通并遵守一问一答和联系方式确认', async ({ page }, testInfo) => {
+test('从岗位发出招呼，收到首次回复后可连发消息，联系方式仍需确认', async ({ page }, testInfo) => {
   await mockSession(page, 'CANDIDATE', 'faj');
   await page.route('**/api/jobs/tags', route => route.fulfill(ok([])));
   await page.route('**/api/jobs/1', route => route.fulfill(ok(job)));
   await page.route('**/api/jobs', route => route.fulfill(ok([job])));
 
-  let detailReads = 0;
   let allowReply = false;
   let active = conversation('CANDIDATE');
   let list = [listItem('CANDIDATE')];
@@ -250,7 +249,6 @@ test('从岗位开始沟通并遵守一问一答和联系方式确认', async ({
     if (url.pathname.endsWith('/from-job/1') && method === 'POST') return route.fulfill(ok(active));
     if (url.pathname === '/api/hireu/conversations' && method === 'GET') return route.fulfill(ok(list));
     if (url.pathname === '/api/hireu/conversations/41' && method === 'GET') {
-      detailReads++;
       if (allowReply && active.messages.length === 1) {
         active = conversation('CANDIDATE', {
           actionsUnlocked: true, canSendMessage: true,
@@ -261,20 +259,21 @@ test('从岗位开始沟通并遵守一问一答和联系方式确认', async ({
       return route.fulfill(ok(active));
     }
     if (url.pathname === '/api/hireu/conversations/41/messages' && method === 'POST') {
-      active = conversation('CANDIDATE', {
-        actionsUnlocked: true, canSendMessage: false, contactStatus: 'AVAILABLE', resumeStatus: 'AVAILABLE',
-        messages: [...active.messages, { id: 3, senderAccountId: 12, messageType: 'TEXT', content: route.request().postDataJSON().content, createdAt: '2026-11-20T09:02:00' }],
-      });
-      list = [listItem('CANDIDATE', { lastMessage: '感谢回复' })];
+      const content = route.request().postDataJSON().content;
+      active = { ...active, messages: [...active.messages, { id: active.messages.length + 1, senderAccountId: 12,
+        messageType: 'TEXT', content, createdAt: '2026-11-20T09:02:00' }] };
+      list = [listItem('CANDIDATE', { contactStatus: active.contactStatus, resumeStatus: active.resumeStatus,
+        canSendMessage: true, lastMessage: content })];
       return route.fulfill(ok(active));
     }
     if (url.pathname === '/api/hireu/conversations/41/contacts/request' && method === 'POST') {
       active = conversation('CANDIDATE', {
-        actionsUnlocked: true, canSendMessage: false, contactStatus: 'PENDING', contactRequestedBy: 12,
-        resumeStatus: 'AVAILABLE', messages: [...active.messages, { id: 4, senderAccountId: 12,
+        actionsUnlocked: true, canSendMessage: true, contactStatus: 'PENDING', contactRequestedBy: 12,
+        resumeStatus: 'AVAILABLE', messages: [...active.messages, { id: active.messages.length + 1, senderAccountId: 12,
           messageType: 'CONTACT_REQUEST', content: '申请交换联系方式', createdAt: '2026-11-20T09:03:00' }],
       });
-      list = [listItem('CANDIDATE', { contactStatus: 'PENDING', contactRequestedBy: 12, lastMessage: '申请交换联系方式' })];
+      list = [listItem('CANDIDATE', { contactStatus: 'PENDING', resumeStatus: 'AVAILABLE',
+        canSendMessage: true, lastMessage: '申请交换联系方式' })];
       return route.fulfill(ok(active));
     }
     return route.continue();
@@ -292,12 +291,17 @@ test('从岗位开始沟通并遵守一问一答和联系方式确认', async ({
   expect((await page.locator('main').first().boundingBox())?.width).toBeGreaterThanOrEqual(280);
   await page.screenshot({ path: testInfo.outputPath('messages-mobile.png') });
   allowReply = true;
-  await page.waitForTimeout(5500);
-  await expect(page.getByText('你好，可以介绍一下项目经历吗？')).toBeVisible();
-  await expect(page.getByLabel('输入消息')).toBeEnabled();
-  await page.getByLabel('输入消息').fill('感谢回复');
-  await page.getByRole('button', { name: '发送消息' }).click();
-  await expect(page.getByLabel('输入消息')).toBeDisabled();
+  await expect(page.getByText('你好，可以介绍一下项目经历吗？')).toBeVisible({ timeout: 10_000 });
+  const input = page.getByRole('textbox', { name: '输入消息' });
+  const history = page.getByLabel('消息记录');
+  for (const message of ['感谢回复', '我再补充一条项目经历']) {
+    await expect(input).toBeEnabled();
+    await input.fill(message);
+    await page.getByRole('button', { name: '发送消息' }).click();
+    await expect(history.getByText(message, { exact: true })).toBeVisible();
+    await expect(input).toHaveValue('');
+  }
+  await expect(input).toBeEnabled();
   await page.getByRole('button', { name: '交换联系方式' }).click();
   await expect(page.getByText('等待对方确认联系方式')).toBeVisible();
   await expect(page.getByText('13800138000')).toHaveCount(0);
@@ -393,8 +397,13 @@ test('确认不感兴趣后保留会话和历史消息', async ({ page }) => {
   await expect(page.getByText('已确认结束沟通').last()).toBeVisible();
 });
 
-test('双方互相回复后才显示联系方式，简历请求需求职者同意', async ({ page }) => {
+test('交换联系方式需要同意，简历请求需要选定本人上传的文件后确认', async ({ page }) => {
   await mockSession(page, 'CANDIDATE', 'faj');
+  await page.route('**/api/resumes/files', route => route.fulfill(ok([
+    { id: 17, filename: '前端简历.pdf' },
+    { id: 23, filename: '后端开发简历.docx' },
+  ])));
+  let responseCount = 0;
   let active = conversation('CANDIDATE', {
     actionsUnlocked: true,
     canSendMessage: true,
@@ -406,7 +415,7 @@ test('双方互相回复后才显示联系方式，简历请求需求职者同�
       { id: 1, senderAccountId: 5, messageType: 'GREETING', content: '你好，我看了你的在线简历。', createdAt: '2026-11-20T09:00:00' },
       { id: 2, senderAccountId: 12, messageType: 'TEXT', content: '你好，可以聊聊岗位吗？', createdAt: '2026-11-20T09:01:00' },
       { id: 3, senderAccountId: 5, messageType: 'CONTACT_REQUEST', content: '申请交换联系方式', createdAt: '2026-11-20T09:02:00' },
-      { id: 4, senderAccountId: 5, messageType: 'RESUME_REQUEST', content: '申请接收在线简历 PDF', createdAt: '2026-11-20T09:03:00' },
+      { id: 4, senderAccountId: 5, messageType: 'RESUME_REQUEST', content: '申请接收简历文件', createdAt: '2026-11-20T09:03:00' },
     ],
   });
   await page.route('**/api/hireu/conversations**', async route => {
@@ -421,8 +430,10 @@ test('双方互相回复后才显示联系方式，简历请求需求职者同�
       return route.fulfill(ok(active));
     }
     if (url.pathname === '/api/hireu/conversations/41/resume/respond' && method === 'POST') {
-      active = { ...active, resumeStatus: 'SHARED', resumeRequestedBy: null,
-        messages: [...active.messages, { id: 6, senderAccountId: 12, messageType: 'RESUME_ACCEPTED', content: '已同意分享在线简历', createdAt: '2026-11-20T09:05:00' }] };
+      responseCount++;
+      expect(route.request().postDataJSON()).toEqual({ accepted: true, resumeId: 23 });
+      active = { ...active, resumeStatus: 'SHARED', resumeRequestedBy: null, sharedResumeFilename: '后端开发简历.docx',
+        messages: [...active.messages, { id: 6, senderAccountId: 12, messageType: 'RESUME_ACCEPTED', content: '已发送简历文件 后端开发简历.docx', createdAt: '2026-11-20T09:05:00' }] };
       return route.fulfill(ok(active));
     }
     return route.continue();
@@ -435,5 +446,37 @@ test('双方互相回复后才显示联系方式，简历请求需求职者同�
   await expect(page.getByText('13900000001')).toBeVisible();
   await expect(page.getByText('hr_wechat')).toBeVisible();
   await page.getByRole('button', { name: '同意分享简历' }).click();
-  await expect(page.getByText('已同意分享在线简历')).toBeVisible();
+  const picker = page.getByRole('dialog', { name: '选择简历文件' });
+  await expect(picker.getByRole('button', { name: '确认发送' })).toBeDisabled();
+  await picker.getByRole('radio', { name: '前端简历.pdf' }).check();
+  await picker.getByRole('button', { name: '取消' }).click();
+  await expect(picker).toHaveCount(0);
+  expect(responseCount).toBe(0);
+  await page.getByRole('button', { name: '同意分享简历' }).click();
+  await picker.getByRole('radio', { name: '后端开发简历.docx' }).check();
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(picker.getByRole('button', { name: '确认发送' })).toBeVisible();
+    expect(await picker.evaluate(dialog => dialog.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await picker.getByRole('button', { name: '确认发送' }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByText('已发送简历文件 后端开发简历.docx')).toBeVisible();
+  expect(responseCount).toBe(1);
+});
+
+test('没有文件时可以从聊天前往简历管理上传', async ({ page }) => {
+  await mockSession(page, 'CANDIDATE', 'faj');
+  await page.route('**/api/hireu/conversations', route => route.fulfill(ok([listItem('CANDIDATE')])));
+  await page.route('**/api/hireu/conversations/41', route => route.fulfill(ok(conversation('CANDIDATE', {
+    actionsUnlocked: true, canSendMessage: true, contactStatus: 'AVAILABLE', resumeStatus: 'AVAILABLE',
+  }))));
+  await page.route('**/api/resumes/files', route => route.fulfill(ok([])));
+  await page.goto('/messages/41');
+  await page.getByRole('button', { name: '发送简历', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: '选择简历文件' });
+  await expect(picker.getByRole('button', { name: '确认发送' })).toBeDisabled();
+  await picker.getByRole('link', { name: '去上传简历' }).click();
+  await expect(page).toHaveURL(/\/upload$/);
+  await expect(page.locator('input[type="file"]')).toBeAttached();
 });

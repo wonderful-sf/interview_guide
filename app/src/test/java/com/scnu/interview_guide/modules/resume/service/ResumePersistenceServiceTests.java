@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,7 +70,7 @@ class ResumePersistenceServiceTests {
         MockMultipartFile uploaded = file("简历.txt", "Java 简历正文");
         LocalDateTime before = LocalDateTime.now().minusSeconds(1);
 
-        ResumeEntity saved = persistenceService.saveResume(uploaded, "Java 简历正文",
+        ResumeEntity saved = persistenceService.saveResume(12L, uploaded, "Java 简历正文",
                 "resumes/test.txt", "https://example.com/resumes/test.txt");
 
         assertThat(saved.getId()).isPositive();
@@ -91,7 +92,7 @@ class ResumePersistenceServiceTests {
         assertThat(stored.getUploadedAt()).isBetween(before, LocalDateTime.now());
         assertThat(stored.getLastAccessedAt()).isEqualTo(stored.getUploadedAt());
 
-        ResumeEntity duplicate = persistenceService.findExistingResume(file("改名.txt", "Java 简历正文"))
+        ResumeEntity duplicate = persistenceService.findExistingResume(12L, file("改名.txt", "Java 简历正文"))
                 .orElseThrow();
         assertThat(duplicate.getId()).isEqualTo(saved.getId());
         assertThat(duplicate.getAccessCount()).isEqualTo(2);
@@ -100,17 +101,13 @@ class ResumePersistenceServiceTests {
     }
 
     @Test
-    @DisplayName("数据库拒绝重复哈希时返回原项目的简历上传失败错误码")
-    void duplicateSaveReturnsUploadFailure() {
+    @DisplayName("数据库拒绝同一账号的重复文件哈希")
+    void duplicateSaveIsRejectedByAccountHashIndex() {
         MockMultipartFile uploaded = file("resume.txt", "相同内容");
-        persistenceService.saveResume(uploaded, "相同内容", "test/first", "test/first");
+        persistenceService.saveResume(12L, uploaded, "相同内容", "test/first", "test/first");
 
-        assertThatThrownBy(() -> persistenceService.saveResume(uploaded, "相同内容", "test/second", "test/second"))
-                .isInstanceOfSatisfying(BusinessException.class, exception -> {
-                    assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.RESUME_UPLOAD_FAILED);
-                    assertThat(exception.getErrorCode().getCode()).isEqualTo(2003);
-                    assertThat(exception.getMessage()).isEqualTo("保存简历失败");
-                });
+        assertThatThrownBy(() -> persistenceService.saveResume(12L, uploaded, "相同内容", "test/second", "test/second"))
+                .isInstanceOf(DuplicateKeyException.class);
     }
 
     @Test
@@ -120,6 +117,7 @@ class ResumePersistenceServiceTests {
         MockMultipartFile renamed = file("renamed.txt", "简历正文");
         LocalDateTime previous = LocalDateTime.now().minusDays(1).withNano(0);
         ResumeEntity entity = new ResumeEntity();
+        entity.setAccountId(12L);
         entity.setFileHash(fileHashService.calculateHash(original));
         entity.setOriginalFilename(original.getOriginalFilename());
         entity.setFileSize(original.getSize());
@@ -131,10 +129,10 @@ class ResumePersistenceServiceTests {
         entity.setAnalyzeStatusEnum(AsyncTaskStatus.PENDING);
         mapper.insert(entity);
 
-        assertThat(persistenceService.findExistingResume(file("original.txt", "不同内容"))).isEmpty();
+        assertThat(persistenceService.findExistingResume(12L, file("original.txt", "不同内容"))).isEmpty();
         assertThat(mapper.selectById(entity.getId())).usingRecursiveComparison().isEqualTo(entity);
 
-        ResumeEntity found = persistenceService.findExistingResume(renamed).orElseThrow();
+        ResumeEntity found = persistenceService.findExistingResume(12L, renamed).orElseThrow();
         assertThat(found.getId()).isEqualTo(entity.getId());
         assertThat(found.getAccessCount()).isEqualTo(2);
         assertThat(found.getLastAccessedAt()).isAfter(previous);
@@ -142,7 +140,7 @@ class ResumePersistenceServiceTests {
                 .ignoringFields("accessCount", "lastAccessedAt").isEqualTo(entity);
         assertThat(mapper.selectById(entity.getId())).usingRecursiveComparison().isEqualTo(found);
 
-        ResumeEntity repeated = persistenceService.findExistingResume(original).orElseThrow();
+        ResumeEntity repeated = persistenceService.findExistingResume(12L, original).orElseThrow();
         assertThat(repeated.getAccessCount()).isEqualTo(3);
         assertThat(repeated.getLastAccessedAt()).isAfterOrEqualTo(found.getLastAccessedAt());
         assertThat(mapper.selectCount(null)).isEqualTo(1);
@@ -158,7 +156,7 @@ class ResumePersistenceServiceTests {
             }
         };
 
-        assertThatThrownBy(() -> persistenceService.findExistingResume(unreadable))
+        assertThatThrownBy(() -> persistenceService.findExistingResume(12L, unreadable))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_ERROR);
                     assertThat(exception.getMessage()).isEqualTo("计算文件哈希失败");
@@ -216,12 +214,12 @@ class ResumePersistenceServiceTests {
         assertThat(persistenceService.recoverStaleAnalyses(LocalDateTime.now().minusMinutes(5),
                 LocalDateTime.now().minusMinutes(5), 3)).isEmpty();
         assertThat(mapper.selectById(resume.getId()).getAnalyzeStatusEnum()).isEqualTo(AsyncTaskStatus.FAILED);
-        assertThat(persistenceService.prepareReanalysis(resume.getId())).isTrue();
+        assertThat(persistenceService.prepareReanalysis(12L, resume.getId())).isTrue();
         ResumeEntity reset = mapper.selectById(resume.getId());
         assertThat(reset.getAnalyzeRecoveryCount()).isZero();
         assertThat(reset.getAnalyzeError()).isNull();
         assertThat(reset.getAnalyzeStatusEnum()).isEqualTo(AsyncTaskStatus.PENDING);
-        assertThat(persistenceService.prepareReanalysis(resume.getId())).isFalse();
+        assertThat(persistenceService.prepareReanalysis(12L, resume.getId())).isFalse();
     }
 
     @Test
@@ -232,10 +230,10 @@ class ResumePersistenceServiceTests {
         ResumeHistoryService history = new ResumeHistoryService(persistenceService,
                 new com.fasterxml.jackson.databind.ObjectMapper(), null,
                 org.mockito.Mockito.mock(com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService.class));
-        var detail = history.getResumeDetail(resume.getId());
+        var detail = history.getResumeDetail(12L, resume.getId());
         assertThat(detail.analyzeStatus()).isEqualTo(AsyncTaskStatus.FAILED);
         assertThat(detail.analyzeError()).isEqualTo("简历分析失败，请稍后重新分析");
-        assertThat(history.getAllResumes().getFirst().analyzeStatus()).isEqualTo(AsyncTaskStatus.FAILED);
+        assertThat(history.getAllResumes(12L).getFirst().analyzeStatus()).isEqualTo(AsyncTaskStatus.FAILED);
     }
 
     @Test
@@ -253,7 +251,7 @@ class ResumePersistenceServiceTests {
     }
 
     private ResumeEntity saveForAnalysis() {
-        return persistenceService.saveResume(file("analysis.txt", "test analysis"), "正文", "test/key", "test/url");
+        return persistenceService.saveResume(12L, file("analysis.txt", "test analysis"), "正文", "test/key", "test/url");
     }
 
     private ResumeAnalysisResponse analysis() {

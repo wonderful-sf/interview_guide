@@ -1,7 +1,16 @@
 import { request } from './request';
 import type { UploadResponse } from '../types/resume';
 
+export interface ResumeFile {
+  id: number;
+  filename: string;
+}
+
 export const resumeApi = {
+  listFiles(signal?: AbortSignal) {
+    return request.get<ResumeFile[]>('/api/resumes/files', { signal });
+  },
+
   /**
    * 上传简历并获取分析结果
    */

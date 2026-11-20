@@ -5,30 +5,36 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.export.PdfExportService;
+import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.modules.auth.entity.AccountEntity;
 import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
 import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ConsentRequest;
+import com.scnu.interview_guide.modules.hireucommunication.dto.RespondResumeRequest;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ContactView;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ConversationListItem;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ConversationMessageView;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ConversationView;
 import com.scnu.interview_guide.modules.hireucommunication.entity.HireUConversationEntity;
 import com.scnu.interview_guide.modules.hireucommunication.entity.HireUMessageEntity;
+import com.scnu.interview_guide.modules.hireucommunication.entity.HireUSharedResumeFileEntity;
 import com.scnu.interview_guide.modules.hireucommunication.enums.HireUMessageType;
 import com.scnu.interview_guide.modules.hireucommunication.mapper.HireUConversationMapper;
 import com.scnu.interview_guide.modules.hireucommunication.mapper.HireUMessageMapper;
+import com.scnu.interview_guide.modules.hireucommunication.mapper.HireUSharedResumeFileMapper;
 import com.scnu.interview_guide.modules.hireujob.dto.JobView;
 import com.scnu.interview_guide.modules.hireujob.entity.HireUJobEntity;
 import com.scnu.interview_guide.modules.hireujob.enums.JobStatus;
 import com.scnu.interview_guide.modules.hireujob.mapper.HireUJobMapper;
 import com.scnu.interview_guide.modules.hireuresume.dto.OnlineResumeView;
 import com.scnu.interview_guide.modules.hireuresume.service.OnlineResumeService;
+import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -44,11 +50,16 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class HireUConversationService {
     private static final int MAX_CONVERSATIONS = 200;
+    private static final String LEGACY_RESUME_FILENAME = "HireU在线简历.pdf";
     private final HireUConversationMapper conversations;
     private final HireUMessageMapper messages;
     private final HireUJobMapper jobs;
     private final AccountMapper accounts;
     private final OnlineResumeService resumes;
+    private final ResumePersistenceService uploadedResumes;
+    private final HireUSharedResumeFileMapper sharedResumeFiles;
+    private final FileStorageService storage;
+    private final TransactionTemplate transactions;
     private final PdfExportService pdf;
     private final ObjectMapper json;
 
@@ -117,7 +128,7 @@ public class HireUConversationService {
         Map<Long, HireUMessageEntity> latest = latestByConversation(
                 recent.stream().map(HireUConversationEntity::getId).toList(), false);
         Map<Long, HireUMessageEntity> latestSpoken = latestByConversation(
-                recent.stream().filter(item -> "ACTIVE".equals(item.getStatus()))
+                recent.stream().filter(this::awaitingFirstReply)
                         .map(HireUConversationEntity::getId).toList(), true);
 
         return recent.stream().map(item -> toListItem(principal, item,
@@ -139,14 +150,14 @@ public class HireUConversationService {
         return counterpartId(principal, conversation);
     }
 
-    /** 发送文本消息；双方按轮流发送的方式交流。 */
+    /** 首次回复前发起方需要等待，双方都发过消息后可连续发送。 */
     @Transactional
     public ConversationView sendMessage(AccountPrincipal principal, Long conversationId, String content) {
         HireUConversationEntity conversation = requireConversation(principal, conversationId, true);
         requireActive(conversation);
-        HireUMessageEntity previous = latestTextMessage(conversationId);
+        HireUMessageEntity previous = latestTextWhileAwaitingReply(conversation);
         if (!canSendText(principal, conversation, previous)) {
-            throw bad("请等待对方回复后再发送下一条消息");
+            throw bad("请等待对方首次回复后再继续发送");
         }
         String normalized = content == null ? "" : content.trim();
         if (!StringUtils.hasText(normalized) || normalized.length() > 4000) {
@@ -186,63 +197,91 @@ public class HireUConversationService {
         return toView(principal, conversation);
     }
 
-    /** HR 在完成双向沟通后申请求职者的在线简历 PDF。 */
+    /** HR 在完成双向沟通后申请求职者发送简历文件。 */
     @Transactional
     public ConversationView requestResume(AccountPrincipal hr, Long id) {
         requireRole(hr, AccountRole.HR);
         HireUConversationEntity conversation = requireConversation(hr, id, true);
         requireActionAvailable(hr, conversation, conversation.getResumeStatus());
-        resumes.getForSharing(conversation.getCandidateAccountId());
         conversation.setResumeStatus("PENDING");
         conversation.setResumeRequestedBy(hr.id());
         update(conversation);
-        addMessage(conversation, hr.id(), HireUMessageType.RESUME_REQUEST, "申请接收在线简历 PDF");
+        addMessage(conversation, hr.id(), HireUMessageType.RESUME_REQUEST, "申请接收简历文件");
         return toView(hr, conversation);
     }
 
-    /** 求职者接受或拒绝 HR 的在线简历申请。 */
-    @Transactional
-    public ConversationView respondResume(AccountPrincipal candidate, Long id, ConsentRequest request) {
-        requireRole(candidate, AccountRole.CANDIDATE);
-        HireUConversationEntity conversation = requireConversation(candidate, id, true);
-        requirePendingResponse(candidate, conversation, conversation.getResumeStatus(), conversation.getResumeRequestedBy());
-        if (request.accepted()) saveResumeSnapshot(conversation, resumes.getForSharing(candidate.id()));
-        conversation.setResumeStatus(request.accepted() ? "SHARED" : "AVAILABLE");
-        conversation.setResumeRequestedBy(null);
-        update(conversation);
-        addMessage(conversation, candidate.id(), request.accepted()
-                ? HireUMessageType.RESUME_ACCEPTED : HireUMessageType.RESUME_DECLINED,
-                request.accepted() ? "已同意分享在线简历" : "暂不同意分享在线简历");
-        return toView(candidate, conversation);
+    /** 求职者选定文件后接受申请，也可以直接拒绝。 */
+    public ConversationView respondResume(AccountPrincipal candidate, Long id, RespondResumeRequest request) {
+        if (request.accepted()) return sendResume(candidate, id, request.resumeId(), true);
+        return transactions.execute(status -> {
+            HireUConversationEntity conversation = requireResumeSend(candidate, id, true, true);
+            conversation.setResumeStatus("AVAILABLE");
+            conversation.setResumeRequestedBy(null);
+            addMessage(conversation, candidate.id(), HireUMessageType.RESUME_DECLINED, "暂不分享简历文件");
+            return toView(candidate, conversation);
+        });
     }
 
-    /** 求职者主动向 HR 分享在线简历 PDF。 */
-    @Transactional
-    public ConversationView shareResume(AccountPrincipal candidate, Long id) {
-        requireRole(candidate, AccountRole.CANDIDATE);
-        HireUConversationEntity conversation = requireConversation(candidate, id, true);
-        requireActionAvailable(candidate, conversation, conversation.getResumeStatus());
-        saveResumeSnapshot(conversation, resumes.getForSharing(candidate.id()));
-        conversation.setResumeStatus("SHARED");
-        conversation.setResumeRequestedBy(null);
-        update(conversation);
-        addMessage(conversation, candidate.id(), HireUMessageType.RESUME_SHARED, "已分享在线简历 PDF");
-        return toView(candidate, conversation);
+    /** 求职者主动发送本人在简历管理中上传的原文件。 */
+    public ConversationView shareResume(AccountPrincipal candidate, Long id, Long resumeId) {
+        return sendResume(candidate, id, resumeId, false);
     }
 
-    /** 下载已由求职者主动分享或确认分享的在线简历 PDF。 */
-    public byte[] downloadSharedResume(AccountPrincipal hr, Long id) {
+    /** 在事务外读取原文件，再锁定对话复查状态并一起保存文件和消息。 */
+    private ConversationView sendResume(AccountPrincipal candidate, Long id, Long resumeId, boolean responding) {
+        if (resumeId == null) throw bad("请选择要发送的简历文件");
+        requireResumeSend(candidate, id, responding, false);
+        var resume = uploadedResumes.requireOwned(candidate.id(), resumeId);
+        byte[] contents = storage.downloadFile(resume.getStorageKey());
+        String originalName = StringUtils.getFilename(resume.getOriginalFilename().replace('\\', '/'));
+        String safeName = originalName.replaceAll("\\p{Cntrl}", "").strip();
+        String filename = safeName.isEmpty() ? "简历文件" : safeName;
+        return transactions.execute(status -> {
+            HireUConversationEntity conversation = requireResumeSend(candidate, id, responding, true);
+            uploadedResumes.requireOwned(candidate.id(), resumeId);
+            var file = new HireUSharedResumeFileEntity();
+            file.setConversationId(id);
+            file.setFilename(filename);
+            file.setContents(contents);
+            if (sharedResumeFiles.insert(file) != 1) {
+                throw new BusinessException(ErrorCode.INTERNAL_ERROR, "保存简历附件失败");
+            }
+            conversation.setResumeStatus("SHARED");
+            conversation.setResumeRequestedBy(null);
+            HireUMessageType event = responding ? HireUMessageType.RESUME_ACCEPTED : HireUMessageType.RESUME_SHARED;
+            addMessage(conversation, candidate.id(), event, "已发送简历文件 " + filename);
+            return toView(candidate, conversation);
+        });
+    }
+
+    private HireUConversationEntity requireResumeSend(AccountPrincipal candidate, Long id, boolean responding, boolean lock) {
+        requireRole(candidate, AccountRole.CANDIDATE);
+        HireUConversationEntity conversation = requireConversation(candidate, id, lock);
+        if (responding) {
+            requirePendingResponse(candidate, conversation, conversation.getResumeStatus(), conversation.getResumeRequestedBy());
+        } else {
+            requireActionAvailable(candidate, conversation, conversation.getResumeStatus());
+        }
+        return conversation;
+    }
+
+    /** 仅对话所属 HR 可下载，兼容历史对话中已分享的在线简历。 */
+    public SharedResumeDownload downloadSharedResume(AccountPrincipal hr, Long id) {
         requireRole(hr, AccountRole.HR);
         HireUConversationEntity conversation = requireConversation(hr, id, false);
         if (!"SHARED".equals(conversation.getResumeStatus()) || !actionsUnlocked(conversation)) {
-            throw new BusinessException(ErrorCode.FORBIDDEN, "求职者尚未分享在线简历");
+            throw new BusinessException(ErrorCode.FORBIDDEN, "求职者尚未发送简历");
         }
+        var file = sharedResumeFiles.selectById(id);
+        if (file != null) return new SharedResumeDownload(file.getFilename(), file.getContents(), false);
         if (conversation.getResumeSnapshotJson() == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "共享的在线简历快照不存在");
+            throw new BusinessException(ErrorCode.NOT_FOUND, "简历附件不存在");
         }
         OnlineResumeView snapshot = json.readValue(conversation.getResumeSnapshotJson(), OnlineResumeView.class);
-        return pdf.exportOnlineResume(snapshot);
+        return new SharedResumeDownload(LEGACY_RESUME_FILENAME, pdf.exportOnlineResume(snapshot), true);
     }
+
+    public record SharedResumeDownload(String filename, byte[] contents, boolean legacyPdf) {}
 
     /** 将不感兴趣状态交由对方确认。 */
     @Transactional
@@ -337,12 +376,20 @@ public class HireUConversationService {
     private boolean canSendText(AccountPrincipal principal, HireUConversationEntity conversation,
                                 HireUMessageEntity latestSpoken) {
         return "ACTIVE".equals(conversation.getStatus())
-                && (latestSpoken == null || !Objects.equals(latestSpoken.getSenderAccountId(), principal.id()));
+                && (actionsUnlocked(conversation)
+                    || latestSpoken == null
+                    || !Objects.equals(latestSpoken.getSenderAccountId(), principal.id()));
     }
 
-    private HireUMessageEntity latestTextMessage(Long id) {
+    /** 双方回复后沿用已持久化的解锁状态。 */
+    private boolean awaitingFirstReply(HireUConversationEntity conversation) {
+        return "ACTIVE".equals(conversation.getStatus()) && !actionsUnlocked(conversation);
+    }
+
+    private HireUMessageEntity latestTextWhileAwaitingReply(HireUConversationEntity conversation) {
+        if (!awaitingFirstReply(conversation)) return null;
         return messages.selectOne(Wrappers.<HireUMessageEntity>lambdaQuery()
-                .eq(HireUMessageEntity::getConversationId, id)
+                .eq(HireUMessageEntity::getConversationId, conversation.getId())
                 .in(HireUMessageEntity::getMessageType, HireUMessageType.TEXT.name(), HireUMessageType.GREETING.name())
                 .orderByDesc(HireUMessageEntity::getId).last("LIMIT 1"));
     }
@@ -409,12 +456,12 @@ public class HireUConversationService {
         ContactView contacts = "SHARED".equals(conversation.getContactStatus()) && candidate != null && owner != null
                 ? new ContactView(candidate.getPhone(), candidate.getWechat(), owner.getPhone(), owner.getWechat()) : null;
         OnlineResumeView resume = hr ? resumes.getVisibleForConversation(principal, conversation.getCandidateAccountId()) : null;
-        HireUMessageEntity latestSpoken = "ACTIVE".equals(conversation.getStatus())
-                ? latestTextMessage(conversation.getId()) : null;
+        HireUMessageEntity latestSpoken = latestTextWhileAwaitingReply(conversation);
         return new ConversationView(conversation.getId(), conversation.getStatus(), peerId,
                 hr ? AccountRole.CANDIDATE.name() : AccountRole.HR.name(),
                 peer == null ? "账号已不可用" : peer.getNickname(), avatarUrl(conversation, peer), conversation.getContactStatus(),
                 conversation.getContactRequestedBy(), conversation.getResumeStatus(), conversation.getResumeRequestedBy(),
+                sharedResumeFilename(conversation),
                 actionsUnlocked(conversation), canSendText(principal, conversation, latestSpoken),
                 actionMessage(principal, conversation), toJobView(conversation.getJobId(), owner), resume, contacts, history);
     }
@@ -472,8 +519,10 @@ public class HireUConversationService {
         }
     }
 
-    private void saveResumeSnapshot(HireUConversationEntity conversation, OnlineResumeView resume) {
-        conversation.setResumeSnapshotJson(json.writeValueAsString(resume));
+    private String sharedResumeFilename(HireUConversationEntity conversation) {
+        if (!"SHARED".equals(conversation.getResumeStatus())) return null;
+        if (conversation.getResumeSnapshotJson() != null) return LEGACY_RESUME_FILENAME;
+        return sharedResumeFiles.findFilename(conversation.getId());
     }
 
     private void update(HireUConversationEntity conversation) {

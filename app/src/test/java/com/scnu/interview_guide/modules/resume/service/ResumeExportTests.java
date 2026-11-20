@@ -50,10 +50,10 @@ class ResumeExportTests {
         String recommendation = "补充项目中承担的职责、数据库事务和消息重试的设计依据。".repeat(55);
         analysis.setSuggestionsJson("[{\"category\":\"项目经验\",\"priority\":\"高\",\"issue\":\"缺少量化结果\","
                 + "\"recommendation\":\"" + recommendation + "\"}]");
-        when(persistence.findById(7L)).thenReturn(Optional.of(resume));
+        when(persistence.requireOwned(12L, 7L)).thenReturn(resume);
         when(persistence.getLatestAnalysis(7L)).thenReturn(Optional.of(analysis));
 
-        var result = history.exportAnalysisPdf(7L);
+        var result = history.exportAnalysisPdf(12L, 7L);
         assertThat(result.filename()).isEqualTo("简历分析报告_Java后端简历.pdf");
         try (PdfDocument pdf = new PdfDocument(new PdfReader(new ByteArrayInputStream(result.pdfBytes())))) {
             assertThat(pdf.getNumberOfPages()).isGreaterThan(1);
@@ -73,24 +73,24 @@ class ResumeExportTests {
 
     @Test
     void missingResumeOrReportReturnsSpecificBusinessError() {
-        when(persistence.findById(7L)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> history.exportAnalysisPdf(7L))
+        when(persistence.requireOwned(12L, 7L)).thenThrow(new BusinessException(ErrorCode.RESUME_NOT_FOUND));
+        assertThatThrownBy(() -> history.exportAnalysisPdf(12L, 7L))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESUME_NOT_FOUND));
-        when(persistence.findById(7L)).thenReturn(Optional.of(new ResumeEntity()));
+        doReturn(new ResumeEntity()).when(persistence).requireOwned(12L, 7L);
         when(persistence.getLatestAnalysis(7L)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> history.exportAnalysisPdf(7L))
+        assertThatThrownBy(() -> history.exportAnalysisPdf(12L, 7L))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESUME_ANALYSIS_NOT_FOUND));
     }
 
     @Test
     void corruptStoredReportReturnsSanitizedExportError() {
-        when(persistence.findById(7L)).thenReturn(Optional.of(new ResumeEntity()));
+        when(persistence.requireOwned(12L, 7L)).thenReturn(new ResumeEntity());
         ResumeAnalysisEntity analysis = new ResumeAnalysisEntity();
         analysis.setStrengthsJson("invalid private data");
         when(persistence.getLatestAnalysis(7L)).thenReturn(Optional.of(analysis));
-        assertThatThrownBy(() -> history.exportAnalysisPdf(7L))
+        assertThatThrownBy(() -> history.exportAnalysisPdf(12L, 7L))
                 .isInstanceOfSatisfying(BusinessException.class, error -> {
                     assertThat(error.getErrorCode()).isEqualTo(ErrorCode.EXPORT_PDF_FAILED);
                     assertThat(error.getMessage()).doesNotContain("private data");

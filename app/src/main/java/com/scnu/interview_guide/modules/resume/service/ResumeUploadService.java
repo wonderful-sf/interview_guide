@@ -11,6 +11,7 @@ import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import com.scnu.interview_guide.modules.resume.listener.AnalyzeStreamProducer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -41,12 +42,12 @@ public class ResumeUploadService {
      * @param file 简历文件
      * @return 上传结果（分析将异步进行）
      */
-    public Map<String, Object> uploadResume(MultipartFile file) {
+    public Map<String, Object> uploadResume(Long accountId, MultipartFile file) {
         fileValidationService.validateFile(file, MAX_FILE_SIZE, "简历");
         validateContentType(parseService.detectContentType(file));
 
         // 检查重复
-        Optional<ResumeEntity> existing = persistenceService.findExistingResume(file);
+        Optional<ResumeEntity> existing = persistenceService.findExistingResume(accountId, file);
         if (existing.isPresent()) {
             return toUploadResult(existing.get(), true,
                     existing.get().getAnalyzeStatusEnum() != AsyncTaskStatus.FAILED);
@@ -66,7 +67,7 @@ public class ResumeUploadService {
         try {
             String fileUrl = storageService.getFileUrl(fileKey);
             // 保存到数据库，状态为 PENDING
-            savedResume = persistenceService.saveResume(file, resumeText, fileKey, fileUrl);
+            savedResume = persistenceService.saveResume(accountId, file, resumeText, fileKey, fileUrl);
 
         } catch (RuntimeException saveError) {
             // 保存失败，删除已上传的文件
@@ -76,6 +77,14 @@ public class ResumeUploadService {
                 saveError.addSuppressed(cleanupError);
                 log.error("保存简历失败后的文件清理失败，需检查对象: fileKey={}", fileKey,
                         ErrorLogSanitizer.forLogging(cleanupError));
+            }
+            if (saveError instanceof DuplicateKeyException) {
+                Optional<ResumeEntity> concurrentUpload = persistenceService.findExistingResume(accountId, file);
+                if (concurrentUpload.isPresent()) {
+                    ResumeEntity resume = concurrentUpload.get();
+                    return toUploadResult(resume, true, resume.getAnalyzeStatusEnum() != AsyncTaskStatus.FAILED);
+                }
+                throw new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "保存简历失败，请重试");
             }
             throw saveError;
         }
@@ -122,8 +131,8 @@ public class ResumeUploadService {
     }
 
     /** 重置终态任务后在事务外重新投递，投递失败向调用方返回明确错误。 */
-    public void reanalyze(Long id) {
-        if (!persistenceService.prepareReanalysis(id)) return;
+    public void reanalyze(Long accountId, Long id) {
+        if (!persistenceService.prepareReanalysis(accountId, id)) return;
         if (!analyzeStreamProducer.sendAnalyzeTask(id)) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "分析任务投递失败，请稍后重试");
         }

@@ -109,13 +109,6 @@ public class OnlineResumeService {
         return toView(resume, requireCandidate(candidateId));
     }
 
-    /** 生成已由求职者发送或确认分享的在线简历 PDF。 */
-    public OnlineResumeView getForSharing(Long candidateId) {
-        OnlineResumeEntity resume = findByCandidate(candidateId);
-        if (resume == null) throw new BusinessException(ErrorCode.NOT_FOUND, "在线简历不存在");
-        return toView(resume, requireCandidate(candidateId));
-    }
-
     private OnlineResumeEntity findByCandidate(Long id) {
         return resumes.selectOne(Wrappers.<OnlineResumeEntity>lambdaQuery()
                 .eq(OnlineResumeEntity::getCandidateAccountId, id));

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.infrastructure.export.PdfExportService;
+import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.modules.auth.entity.AccountEntity;
 import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
@@ -11,9 +12,12 @@ import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import com.scnu.interview_guide.modules.hireucommunication.entity.HireUConversationEntity;
 import com.scnu.interview_guide.modules.hireucommunication.entity.HireUMessageEntity;
 import com.scnu.interview_guide.modules.hireucommunication.dto.ConsentRequest;
+import com.scnu.interview_guide.modules.hireucommunication.dto.RespondResumeRequest;
+import com.scnu.interview_guide.modules.hireucommunication.entity.HireUSharedResumeFileEntity;
 import com.scnu.interview_guide.modules.hireucommunication.enums.HireUMessageType;
 import com.scnu.interview_guide.modules.hireucommunication.mapper.HireUConversationMapper;
 import com.scnu.interview_guide.modules.hireucommunication.mapper.HireUMessageMapper;
+import com.scnu.interview_guide.modules.hireucommunication.mapper.HireUSharedResumeFileMapper;
 import com.scnu.interview_guide.modules.hireujob.entity.HireUJobEntity;
 import com.scnu.interview_guide.modules.hireujob.enums.EducationLevel;
 import com.scnu.interview_guide.modules.hireujob.enums.EmploymentType;
@@ -22,13 +26,19 @@ import com.scnu.interview_guide.modules.hireujob.enums.JobStatus;
 import com.scnu.interview_guide.modules.hireujob.mapper.HireUJobMapper;
 import com.scnu.interview_guide.modules.hireuresume.service.OnlineResumeService;
 import com.scnu.interview_guide.modules.hireuresume.dto.OnlineResumeView;
+import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
+import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
@@ -48,6 +58,10 @@ class HireUConversationServiceTests {
     @Mock HireUJobMapper jobs;
     @Mock AccountMapper accounts;
     @Mock OnlineResumeService resumes;
+    @Mock ResumePersistenceService uploadedResumes;
+    @Mock HireUSharedResumeFileMapper sharedResumeFiles;
+    @Mock FileStorageService storage;
+    @Mock TransactionTemplate transactions;
     @Mock PdfExportService pdf;
 
     private HireUConversationService service;
@@ -63,7 +77,8 @@ class HireUConversationServiceTests {
 
     @BeforeEach
     void setUp() {
-        service = new HireUConversationService(conversations, messages, jobs, accounts, resumes, pdf, new ObjectMapper());
+        service = new HireUConversationService(conversations, messages, jobs, accounts, resumes,
+                uploadedResumes, sharedResumeFiles, storage, transactions, pdf, new ObjectMapper());
         conversation = new HireUConversationEntity();
         conversation.setId(41L);
         conversation.setCandidateAccountId(12L);
@@ -85,7 +100,7 @@ class HireUConversationServiceTests {
     }
 
     @Test
-    void senderMustWaitUntilTheOtherParticipantReplies() {
+    void initiatorMustWaitForTheFirstReply() {
         when(conversations.selectOne(any())).thenReturn(conversation);
         when(messages.selectOne(any())).thenReturn(candidateGreeting);
         when(accounts.selectById(12L)).thenReturn(account(12L, AccountRole.CANDIDATE, "用户faj"));
@@ -94,40 +109,30 @@ class HireUConversationServiceTests {
         assertThatThrownBy(() -> service.sendMessage(new AccountPrincipal(12L, AccountRole.CANDIDATE, 0),
                 41L, "再补充一条"))
                 .isInstanceOf(BusinessException.class)
-                .hasMessage("请等待对方回复后再发送下一条消息");
+                .hasMessage("请等待对方首次回复后再继续发送");
 
         verify(messages, never()).insert(any(HireUMessageEntity.class));
     }
 
     @Test
-    void otherSideReplyUnlocksContactAndResumeActions() {
+    void firstReplyKeepsSendingAvailableAndUnlocksContactAndResumeActions() {
         AccountEntity candidate = account(12L, AccountRole.CANDIDATE, "用户faj");
         AccountEntity hr = account(5L, AccountRole.HR, "用户hrhr");
         HireUJobEntity job = job();
-        HireUMessageEntity hrReply = new HireUMessageEntity();
-        hrReply.setId(102L);
-        hrReply.setConversationId(41L);
-        hrReply.setSenderAccountId(5L);
-        hrReply.setMessageType(HireUMessageType.TEXT.name());
-        hrReply.setContent("你好，可以详细介绍一下经历吗？");
-        hrReply.setCreatedAt(LocalDateTime.now());
+        HireUMessageEntity hrReply = textMessage(102L, 5L, "你好，可以详细介绍一下经历吗？");
         when(conversations.selectOne(any())).thenReturn(conversation);
-        when(messages.selectOne(any())).thenReturn(candidateGreeting, hrReply);
-        when(messages.insert(any(HireUMessageEntity.class))).thenAnswer(invocation -> {
-            ((HireUMessageEntity) invocation.getArgument(0)).setId(103L);
-            return 1;
-        });
-        when(messages.selectList(any())).thenReturn(List.of(candidateGreeting, hrReply,
-                textMessage(103L, 5L, "项目经验与岗位相关。")));
+        when(messages.selectOne(any())).thenReturn(candidateGreeting);
+        when(messages.insert(any(HireUMessageEntity.class))).thenReturn(1);
+        when(messages.selectList(any())).thenReturn(List.of(candidateGreeting, hrReply));
         when(conversations.updateById(conversation)).thenReturn(1);
         when(accounts.selectById(12L)).thenReturn(candidate);
         when(accounts.selectById(5L)).thenReturn(hr);
         when(jobs.selectById(8L)).thenReturn(job);
 
-        var result = service.sendMessage(new AccountPrincipal(5L, AccountRole.HR, 0), 41L, "项目经验与岗位相关。");
+        var result = service.sendMessage(new AccountPrincipal(5L, AccountRole.HR, 0), 41L, hrReply.getContent());
 
         assertThat(result.actionsUnlocked()).isTrue();
-        assertThat(result.canSendMessage()).isFalse();
+        assertThat(result.canSendMessage()).isTrue();
         assertThat(conversation.getContactStatus()).isEqualTo("AVAILABLE");
         assertThat(conversation.getResumeStatus()).isEqualTo("AVAILABLE");
     }
@@ -163,9 +168,11 @@ class HireUConversationServiceTests {
         when(conversations.selectOne(any())).thenReturn(conversation);
         when(pdf.exportOnlineResume(any())).thenReturn(new byte[]{1, 2, 3});
 
-        byte[] exported = service.downloadSharedResume(new AccountPrincipal(5L, AccountRole.HR, 0), 41L);
+        var exported = service.downloadSharedResume(new AccountPrincipal(5L, AccountRole.HR, 0), 41L);
 
-        assertThat(exported).containsExactly((byte) 1, (byte) 2, (byte) 3);
+        assertThat(exported.legacyPdf()).isTrue();
+        assertThat(exported.filename()).isEqualTo("HireU在线简历.pdf");
+        assertThat(exported.contents()).containsExactly((byte) 1, (byte) 2, (byte) 3);
         org.mockito.ArgumentCaptor<com.scnu.interview_guide.modules.hireuresume.dto.OnlineResumeView> snapshot =
                 org.mockito.ArgumentCaptor.forClass(com.scnu.interview_guide.modules.hireuresume.dto.OnlineResumeView.class);
         verify(pdf).exportOnlineResume(snapshot.capture());
@@ -191,29 +198,38 @@ class HireUConversationServiceTests {
     }
 
     @Test
-    void acceptingResumeRequestStoresTheResumeSnapshot() {
+    void acceptingResumeRequestStoresTheSelectedUploadedFile() {
         conversation.setResumeStatus("PENDING");
         conversation.setResumeRequestedBy(5L);
         AccountEntity candidate = account(12L, AccountRole.CANDIDATE, "用户faj");
         AccountEntity hr = account(5L, AccountRole.HR, "用户hrhr");
         HireUMessageEntity hrReply = textMessage(102L, 5L, "你好");
-        OnlineResumeView sharedResume = new OnlineResumeView(15L, 12L, "用户faj", null,
-                "小帆分享时的姓名", null, 26, List.of("Java工程师"), List.of("Java"),
-                List.of(), List.of(), List.of(), true, LocalDateTime.now());
+        var originalResume = new ResumeEntity();
+        originalResume.setOriginalFilename("后端简历.docx");
+        originalResume.setStorageKey("resumes/test.docx");
+        byte[] contents = { 5, 6, 7 };
+        when(uploadedResumes.requireOwned(12L, 23L)).thenReturn(originalResume);
+        when(storage.downloadFile("resumes/test.docx")).thenReturn(contents);
+        when(transactions.execute(any())).thenAnswer(call ->
+                call.<TransactionCallback<?>>getArgument(0).doInTransaction(new SimpleTransactionStatus()));
+        when(sharedResumeFiles.insert(any(HireUSharedResumeFileEntity.class))).thenReturn(1);
+        when(sharedResumeFiles.findFilename(41L)).thenReturn("后端简历.docx");
         when(conversations.selectOne(any())).thenReturn(conversation, conversation);
         when(conversations.updateById(conversation)).thenReturn(1, 1);
         when(messages.selectList(any())).thenReturn(List.of(candidateGreeting, hrReply));
-        when(messages.selectOne(any())).thenReturn(hrReply);
         when(messages.insert(any(HireUMessageEntity.class))).thenReturn(1);
         when(accounts.selectById(12L)).thenReturn(candidate);
         when(accounts.selectById(5L)).thenReturn(hr);
         when(jobs.selectById(8L)).thenReturn(job());
-        when(resumes.getForSharing(12L)).thenReturn(sharedResume);
+        var sent = service.respondResume(new AccountPrincipal(12L, AccountRole.CANDIDATE, 0),
+                41L, new RespondResumeRequest(true, 23L));
 
-        service.respondResume(new AccountPrincipal(12L, AccountRole.CANDIDATE, 0), 41L, new ConsentRequest(true));
-
-        assertThat(conversation.getResumeStatus()).isEqualTo("SHARED");
-        assertThat(conversation.getResumeSnapshotJson()).contains("小帆分享时的姓名");
+        assertThat(sent.resumeStatus()).isEqualTo("SHARED");
+        assertThat(sent.sharedResumeFilename()).isEqualTo("后端简历.docx");
+        var file = ArgumentCaptor.forClass(HireUSharedResumeFileEntity.class);
+        verify(sharedResumeFiles).insert(file.capture());
+        assertThat(file.getValue().getConversationId()).isEqualTo(41L);
+        assertThat(file.getValue().getContents()).containsExactly(contents);
     }
 
     private AccountEntity account(Long id, AccountRole role, String nickname) {

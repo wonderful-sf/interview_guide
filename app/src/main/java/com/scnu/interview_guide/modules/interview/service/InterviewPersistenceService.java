@@ -57,6 +57,24 @@ public class InterviewPersistenceService {
                 .orderByDesc(InterviewSessionEntity::getCreatedAt));
     }
 
+    /** 文件简历关联的面试仅向该文件的上传者开放。 */
+    public void requireAccessible(String id, Long accountId) {
+        if (!sessions.exists(visibleTo(accountId).eq(InterviewSessionEntity::getSessionId, id))) {
+            throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
+        }
+    }
+
+    /** 保留通用练习，只返回账号自己的简历关联面试。 */
+    public List<InterviewSessionEntity> listVisibleTo(Long accountId) {
+        return sessions.selectList(visibleTo(accountId).orderByDesc(InterviewSessionEntity::getCreatedAt));
+    }
+
+    private LambdaQueryWrapper<InterviewSessionEntity> visibleTo(Long accountId) {
+        return new LambdaQueryWrapper<InterviewSessionEntity>().and(query -> query
+                .isNull(InterviewSessionEntity::getResumeId)
+                .or().apply("resume_id IN (SELECT id FROM resumes WHERE account_id = {0})", accountId));
+    }
+
     /** 获取出题去重所需的历史摘要，限制最近二十个会话。 */
     public List<HistoricalQuestion> historical(String skillId, Long resumeId) {
         var query = new LambdaQueryWrapper<InterviewSessionEntity>().eq(InterviewSessionEntity::getSkillId, skillId);

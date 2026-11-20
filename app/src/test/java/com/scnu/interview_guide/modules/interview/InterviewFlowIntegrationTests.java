@@ -104,8 +104,8 @@ class InterviewFlowIntegrationTests {
     }
 
     @Test void resumeModeReusesUnfinishedSessionAndEarlySubmissionScoresUnansweredZero() throws Exception {
-        Long resumeId = jdbc.queryForObject("INSERT INTO resumes(file_hash,original_filename,resume_text,uploaded_at) VALUES(?,?,?,CURRENT_TIMESTAMP) RETURNING id",
-                Long.class, UUID.randomUUID().toString(), "合成简历.txt", "Java后端项目经验");
+        Long resumeId = jdbc.queryForObject("INSERT INTO resumes(account_id,file_hash,original_filename,resume_text,uploaded_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) RETURNING id",
+                Long.class, http.accountId(), UUID.randomUUID().toString(), "合成简历.txt", "Java后端项目经验");
         resumeIds.add(resumeId);
         var session = create(UUID.randomUUID().toString(), resumeId);
         String id = session.path("sessionId").asText();

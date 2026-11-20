@@ -11,6 +11,7 @@ import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
 import com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import com.scnu.interview_guide.modules.resume.dto.ResumeDetailDTO;
+import com.scnu.interview_guide.modules.resume.dto.ResumeFileDTO;
 import com.scnu.interview_guide.modules.resume.dto.ResumeListItemDTO;
 import com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService;
 import lombok.RequiredArgsConstructor;
@@ -36,9 +37,8 @@ public class ResumeHistoryService {
     private final InterviewPersistenceService interviews;
 
     /** 查询最新报告并生成 PDF；没有分析结果时返回明确的业务错误。 */
-    public ExportResult exportAnalysisPdf(Long id) {
-        ResumeEntity resume = persistenceService.findById(id)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND, "简历不存在"));
+    public ExportResult exportAnalysisPdf(Long accountId, Long id) {
+        ResumeEntity resume = persistenceService.requireOwned(accountId, id);
         ResumeAnalysisEntity entity = persistenceService.getLatestAnalysis(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_ANALYSIS_NOT_FOUND, "简历分析结果不存在"));
         try {
@@ -67,11 +67,18 @@ public class ResumeHistoryService {
     public record ExportResult(byte[] pdfBytes, String filename) {
     }
 
+    /** 只列出本账号可发送的已上传文件。 */
+    public List<ResumeFileDTO> listFiles(Long accountId) {
+        return persistenceService.findFiles(accountId).stream()
+                .map(resume -> new ResumeFileDTO(resume.getId(), resume.getOriginalFilename()))
+                .toList();
+    }
+
     /**
      * 获取所有简历列表
      */
-    public List<ResumeListItemDTO> getAllResumes() {
-        List<ResumeEntity> resumes = persistenceService.findAllResumes();
+    public List<ResumeListItemDTO> getAllResumes(Long accountId) {
+        List<ResumeEntity> resumes = persistenceService.findAllResumes(accountId);
 
         return resumes.stream().map(resume -> {
             // 获取最新分析结果的分数
@@ -105,13 +112,8 @@ public class ResumeHistoryService {
     /**
      * 获取简历详情
      */
-    public ResumeDetailDTO getResumeDetail(Long id) {
-        Optional<ResumeEntity> resumeOpt = persistenceService.findById(id);
-        if (resumeOpt.isEmpty()) {
-            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND, "简历不存在");
-        }
-
-        ResumeEntity resume = resumeOpt.get();
+    public ResumeDetailDTO getResumeDetail(Long accountId, Long id) {
+        ResumeEntity resume = persistenceService.requireOwned(accountId, id);
 
         // 获取所有分析记录
         List<ResumeAnalysisEntity> analyses = persistenceService.findAnalysesByResumeId(id);

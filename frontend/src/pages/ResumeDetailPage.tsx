@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useState} from 'react';
 import {useLocation} from 'react-router-dom';
 import {AnimatePresence, motion} from 'framer-motion';
-import {historyApi, InterviewDetail, ResumeDetail} from '../api/history';
+import {historyApi, type InterviewDetail, type ResumeDetail} from '../api/history';
+import { useAuth } from '../auth/AuthContext';
 import AnalysisPanel from '../components/AnalysisPanel';
 import InterviewPanel from '../components/InterviewPanel';
 import InterviewDetailPanel from '../components/InterviewDetailPanel';
@@ -19,6 +20,7 @@ type DetailViewType = 'list' | 'interviewDetail';
 
 export default function ResumeDetailPage({ resumeId, onBack, onStartInterview }: ResumeDetailPageProps) {
   const location = useLocation();
+  const interviewEnabled = useAuth().session?.sharedWorkspaceEnabled;
   const [resume, setResume] = useState<ResumeDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabType>('analysis');
@@ -222,7 +224,7 @@ export default function ResumeDetailPage({ resumeId, onBack, onStartInterview }:
   const latestAnalysis = resume.analyses?.[0];
   const tabs = [
     { id: 'analysis' as const, label: '简历分析', icon: CheckSquare },
-    { id: 'interview' as const, label: '面试记录', icon: MessageSquare, count: resume.interviews?.length || 0 },
+    ...(interviewEnabled ? [{ id: 'interview' as const, label: '面试记录', icon: MessageSquare, count: resume.interviews?.length || 0 }] : []),
   ];
 
   return (
@@ -269,7 +271,7 @@ export default function ResumeDetailPage({ resumeId, onBack, onStartInterview }:
               {exporting === selectedInterview.sessionId ? '导出中...' : '导出 PDF'}
             </motion.button>
           )}
-          {detailView !== 'interviewDetail' && (
+          {interviewEnabled && detailView !== 'interviewDetail' && (
             <motion.button
               onClick={() => onStartInterview(resumeId)}
               className="px-5 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 text-white rounded-xl font-medium shadow-lg shadow-primary-500/30 hover:shadow-xl transition-all flex items-center gap-2"

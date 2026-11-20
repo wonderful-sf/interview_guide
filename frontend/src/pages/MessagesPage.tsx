@@ -7,6 +7,7 @@ import { resumeGenderLabels } from '../api/hireuResume';
 import { getErrorMessage } from '../api/request';
 import { useAuth } from '../auth/AuthContext';
 import Modal from '../components/Modal';
+import ResumeFilePicker from '../components/ResumeFilePicker';
 import { ROUTES } from '../constants/routes';
 
 const POLL_INTERVAL_MS = 5000;
@@ -47,6 +48,7 @@ export default function MessagesPage() {
   const [detailError, setDetailError] = useState('');
   const [actionError, setActionError] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [resumePicker, setResumePicker] = useState<{ conversationId: number; responding: boolean } | null>(null);
   const latestConversation = useRef<Conversation | null>(null);
   const listRequestId = useRef(0);
 
@@ -75,6 +77,7 @@ export default function MessagesPage() {
   useEffect(() => {
     updateConversation(null);
     setDetailError('');
+    setResumePicker(null);
     if (id === null) return;
     if (!Number.isSafeInteger(id) || id <= 0) return;
 
@@ -117,7 +120,7 @@ export default function MessagesPage() {
       : { phone: conversation.contacts.hrPhone, wechat: conversation.contacts.hrWechat };
   }, [conversation, isHr]);
 
-  async function runAction(action: () => Promise<Conversation>) {
+  async function runAction(action: () => Promise<Conversation>, showError: (message: string) => void = setActionError) {
     if (!id || busy) return false;
     setBusy(true);
     setActionError('');
@@ -126,7 +129,7 @@ export default function MessagesPage() {
       void loadList();
       return true;
     } catch (reason) {
-      setActionError(getErrorMessage(reason));
+      showError(getErrorMessage(reason));
       return false;
     } finally {
       setBusy(false);
@@ -140,11 +143,11 @@ export default function MessagesPage() {
     if (await runAction(() => hireuCommunicationApi.send(id, content))) setDraft('');
   }
 
-  function download(blob: Blob) {
+  function download(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'HireU在线简历.pdf';
+    anchor.download = filename;
     anchor.click();
     URL.revokeObjectURL(url);
   }
@@ -154,7 +157,7 @@ export default function MessagesPage() {
     setBusy(true);
     setActionError('');
     try {
-      download(await hireuCommunicationApi.downloadResume(id));
+      download(await hireuCommunicationApi.downloadResume(id), conversation?.sharedResumeFilename || 'HireU在线简历.pdf');
     } catch (reason) {
       setActionError(getErrorMessage(reason));
     } finally {
@@ -227,12 +230,12 @@ export default function MessagesPage() {
                   </>}
                   {conversation.resumeStatus === 'AVAILABLE' && isHr && <button type="button" disabled={busy} onClick={() => void runAction(() => hireuCommunicationApi.requestResume(conversation.id))}
                     className="min-h-9 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">申请简历</button>}
-                  {conversation.resumeStatus === 'AVAILABLE' && !isHr && <button type="button" disabled={busy} onClick={() => void runAction(() => hireuCommunicationApi.shareResume(conversation.id))}
+                  {conversation.resumeStatus === 'AVAILABLE' && !isHr && <button type="button" disabled={busy} onClick={() => setResumePicker({ conversationId: conversation.id, responding: false })}
                     className="min-h-9 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">发送简历</button>}
                   {conversation.resumeStatus === 'PENDING' && conversation.resumeRequestedBy === account?.id && <span className="text-xs text-slate-500">等待求职者确认简历申请</span>}
-                  {conversation.resumeStatus === 'PENDING' && conversation.resumeRequestedBy !== account?.id && <>
-                    <button type="button" disabled={busy} onClick={() => void runAction(() => hireuCommunicationApi.respondResume(conversation.id, true))} className="min-h-9 rounded-lg bg-primary-600 px-3 text-sm font-semibold text-white disabled:opacity-50">同意分享简历</button>
-                    <button type="button" disabled={busy} onClick={() => void runAction(() => hireuCommunicationApi.respondResume(conversation.id, false))} className="min-h-9 rounded-lg px-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">暂不分享</button>
+                  {conversation.resumeStatus === 'PENDING' && !isHr && <>
+                    <button type="button" disabled={busy} onClick={() => setResumePicker({ conversationId: conversation.id, responding: true })} className="min-h-9 rounded-lg bg-primary-600 px-3 text-sm font-semibold text-white disabled:opacity-50">同意分享简历</button>
+                    <button type="button" disabled={busy} onClick={() => void runAction(() => hireuCommunicationApi.respondResume(conversation.id, { accepted: false }))} className="min-h-9 rounded-lg px-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">暂不分享</button>
                   </>}
                   {conversation.resumeStatus === 'SHARED' && isHr && <button type="button" disabled={busy} onClick={() => void downloadResume()}
                     className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"><Download className="size-[0.9375rem]" />下载简历</button>}
@@ -254,11 +257,11 @@ export default function MessagesPage() {
               </div>
             </div>}
 
-            {!conversation.actionsUnlocked && conversation.status === 'ACTIVE' && <div className="border-b border-slate-100 px-4 py-2.5 text-xs text-slate-500 dark:border-slate-800 sm:px-5">双方互相回复后，可申请交换联系方式或分享在线简历。</div>}
+            {!conversation.actionsUnlocked && conversation.status === 'ACTIVE' && <div className="border-b border-slate-100 px-4 py-2.5 text-xs text-slate-500 dark:border-slate-800 sm:px-5">双方互相回复后，可交换联系方式或发送简历文件。</div>}
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6" aria-label="消息记录">
               {conversation.messages.map(message => eventTypes.has(message.messageType)
-                ? <p key={message.id} className="mx-auto max-w-[90%] rounded-full bg-slate-100 px-4 py-2 text-center text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">{message.content}</p>
+                ? <p key={message.id} className="mx-auto max-w-[90%] rounded-full bg-slate-100 px-4 py-2 text-center text-xs text-slate-500 [overflow-wrap:anywhere] dark:bg-slate-800 dark:text-slate-400">{message.content}</p>
                 : <div key={message.id} className={`flex ${myMessage(message) ? 'justify-end' : 'justify-start'}`}>
                   {!myMessage(message) && <span className="mr-2 mt-1 grid size-8 shrink-0 place-items-center rounded-full bg-teal-600 text-xs font-semibold text-white">{conversation.counterpartNickname.slice(0, 1)}</span>}
                   <div className={`max-w-[min(82%,38.75rem)] rounded-2xl px-4 py-3 text-sm leading-6 ${myMessage(message) ? 'rounded-br-md bg-primary-600 text-white' : 'rounded-bl-md bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-100'}`}>
@@ -287,6 +290,13 @@ export default function MessagesPage() {
           </>}
       </main>
     </div>
+
+    {resumePicker && resumePicker.conversationId === id && (
+      <ResumeFilePicker busy={busy} onClose={() => setResumePicker(null)}
+        onSend={(resumeId, showError) => runAction(() => resumePicker.responding
+          ? hireuCommunicationApi.respondResume(resumePicker.conversationId, { accepted: true, resumeId })
+          : hireuCommunicationApi.shareResume(resumePicker.conversationId, resumeId), showError)} />
+    )}
 
     <Modal open={profileOpen} title={isHr ? '求职者在线简历' : '岗位信息'} onClose={() => setProfileOpen(false)} widthClass="max-w-3xl">
       {isHr && conversation?.counterpartResume ? <div className="grid min-w-0 grid-cols-1 max-h-[70vh] gap-5 overflow-y-auto pr-1 [overflow-wrap:anywhere]">

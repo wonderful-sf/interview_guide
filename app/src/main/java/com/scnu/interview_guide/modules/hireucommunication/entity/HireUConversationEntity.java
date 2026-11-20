@@ -1,6 +1,7 @@
 package com.scnu.interview_guide.modules.hireucommunication.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -22,6 +23,7 @@ public class HireUConversationEntity {
     private String contactStatus;
     private Long contactRequestedBy;
     private String resumeStatus;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Long resumeRequestedBy;
     @TableField(typeHandler = JsonbStringTypeHandler.class)
     private String resumeSnapshotJson;

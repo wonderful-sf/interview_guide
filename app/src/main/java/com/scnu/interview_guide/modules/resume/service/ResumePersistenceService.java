@@ -16,6 +16,7 @@ import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -47,9 +48,10 @@ public class ResumePersistenceService {
      * @return 保存成功并回填主键的简历实体
      */
     @Transactional
-    public ResumeEntity saveResume(MultipartFile file, String resumeText,
+    public ResumeEntity saveResume(Long accountId, MultipartFile file, String resumeText,
                                    String storageKey, String storageUrl) {
         ResumeEntity resume = new ResumeEntity();
+        resume.setAccountId(accountId);
         resume.setFileHash(fileHashService.calculateHash(file));
         resume.setOriginalFilename(file.getOriginalFilename());
         resume.setFileSize(file.getSize());
@@ -72,6 +74,8 @@ public class ResumePersistenceService {
             if (resumeMapper.insert(resume) != 1) {
                 throw new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "保存简历失败");
             }
+        } catch (DuplicateKeyException e) {
+            throw e;
         } catch (DataAccessException e) {
             log.error("保存简历失败: {}", ErrorLogSanitizer.summarize(e), ErrorLogSanitizer.forLogging(e));
             throw new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "保存简历失败");
@@ -86,10 +90,11 @@ public class ResumePersistenceService {
      * @return 已有简历及更新后的访问记录，未找到时返回空
      */
     @Transactional
-    public Optional<ResumeEntity> findExistingResume(MultipartFile file) {
+    public Optional<ResumeEntity> findExistingResume(Long accountId, MultipartFile file) {
         String fileHash = fileHashService.calculateHash(file);
-        ResumeEntity existing = resumeMapper.selectOne(new LambdaQueryWrapper<ResumeEntity>()
-                .eq(ResumeEntity::getFileHash, fileHash));
+        ResumeEntity existing = resumeMapper.selectOne(forAccount(accountId)
+                .eq(ResumeEntity::getFileHash, fileHash)
+                .last("FOR UPDATE"));
         if (existing == null) {
             return Optional.empty();
         }
@@ -113,28 +118,44 @@ public class ResumePersistenceService {
     }
 
     /**
-     * 获取所有简历列表
+     * 根据账号及 ID 获取简历，用于校验用户发起的操作。
      */
-    public List<ResumeEntity> findAllResumes() {
-        return resumeMapper.selectList(null);
+    public ResumeEntity requireOwned(Long accountId, Long id) {
+        ResumeEntity resume = resumeMapper.selectOne(forAccount(accountId).eq(ResumeEntity::getId, id));
+        if (resume == null) throw new BusinessException(ErrorCode.RESUME_NOT_FOUND, "简历不存在");
+        return resume;
+    }
+
+    /** 获取当前账号的简历管理列表。 */
+    public List<ResumeEntity> findAllResumes(Long accountId) {
+        return resumeMapper.selectList(forAccount(accountId));
+    }
+
+    /** 文件选择仅查询标识与名称。 */
+    public List<ResumeEntity> findFiles(Long accountId) {
+        return resumeMapper.selectList(forAccount(accountId)
+                .select(ResumeEntity::getId, ResumeEntity::getOriginalFilename)
+                .isNotNull(ResumeEntity::getStorageKey)
+                .ne(ResumeEntity::getStorageKey, "")
+                .orderByDesc(ResumeEntity::getUploadedAt, ResumeEntity::getId));
     }
 
     /**
      * 删除简历及其所有关联数据
      */
     @Transactional
-    public void deleteResume(Long id) {
-        Optional<ResumeEntity> resumeOpt = findById(id);
-        if (resumeOpt.isEmpty()) {
+    public ResumeEntity deleteResume(Long accountId, Long id) {
+        ResumeEntity resume = requireOwned(accountId, id);
+        if (resumeMapper.delete(forAccount(accountId).eq(ResumeEntity::getId, id)) != 1) {
             throw new BusinessException(ErrorCode.RESUME_NOT_FOUND, "简历不存在");
         }
 
-        // 删除简历记录
-        if (resumeMapper.deleteById(id) != 1) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "删除简历失败");
-        }
+        log.info("简历已删除: id={}, filename={}", id, resume.getOriginalFilename());
+        return resume;
+    }
 
-        log.info("简历已删除: id={}, filename={}", id, resumeOpt.get().getOriginalFilename());
+    private LambdaQueryWrapper<ResumeEntity> forAccount(Long accountId) {
+        return new LambdaQueryWrapper<ResumeEntity>().eq(ResumeEntity::getAccountId, accountId);
     }
 
     /**
@@ -279,12 +300,11 @@ public class ResumePersistenceService {
 
     /** 手动重试清零恢复次数；已排队或正在分析时保持当前任务。 */
     @Transactional
-    public boolean prepareReanalysis(Long id) {
-        if (findById(id).isEmpty()) {
-            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND, "简历不存在");
-        }
+    public boolean prepareReanalysis(Long accountId, Long id) {
+        requireOwned(accountId, id);
         return resumeMapper.update(null, new LambdaUpdateWrapper<ResumeEntity>()
                 .eq(ResumeEntity::getId, id)
+                .eq(ResumeEntity::getAccountId, accountId)
                 .in(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.COMPLETED.name(), AsyncTaskStatus.FAILED.name())
                 .set(ResumeEntity::getAnalyzeStatus, AsyncTaskStatus.PENDING.name())
                 .set(ResumeEntity::getAnalyzeError, null)

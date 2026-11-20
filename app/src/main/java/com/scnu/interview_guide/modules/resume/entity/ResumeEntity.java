@@ -19,6 +19,8 @@ public class ResumeEntity {
     private Long id;
 
     // 文件内容的 SHA-256 哈希值，用于去重
+    private Long accountId;
+
     private String fileHash;
 
     private String originalFilename;

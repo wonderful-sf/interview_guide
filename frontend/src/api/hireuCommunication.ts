@@ -47,6 +47,7 @@ export interface Conversation {
   contactRequestedBy: number | null;
   resumeStatus: ResumeShareStatus;
   resumeRequestedBy: number | null;
+  sharedResumeFilename: string | null;
   actionsUnlocked: boolean;
   canSendMessage: boolean;
   actionMessage: string | null;
@@ -81,14 +82,14 @@ export const hireuCommunicationApi = {
   requestResume(id: number) {
     return request.post<Conversation>(`/api/hireu/conversations/${id}/resume/request`);
   },
-  respondResume(id: number, accepted: boolean) {
-    return request.post<Conversation>(`/api/hireu/conversations/${id}/resume/respond`, { accepted });
+  respondResume(id: number, response: { accepted: false } | { accepted: true; resumeId: number }) {
+    return request.post<Conversation>(`/api/hireu/conversations/${id}/resume/respond`, response);
   },
-  shareResume(id: number) {
-    return request.post<Conversation>(`/api/hireu/conversations/${id}/resume/send`);
+  shareResume(id: number, resumeId: number) {
+    return request.post<Conversation>(`/api/hireu/conversations/${id}/resume/send`, { resumeId });
   },
   downloadResume(id: number) {
-    return request.download(`/api/hireu/conversations/${id}/resume.pdf`);
+    return request.download(`/api/hireu/conversations/${id}/resume/file`);
   },
   markNotInterested(id: number) {
     return request.post<Conversation>(`/api/hireu/conversations/${id}/not-interested`);

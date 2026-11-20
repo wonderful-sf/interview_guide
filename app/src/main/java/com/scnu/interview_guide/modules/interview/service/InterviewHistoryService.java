@@ -15,7 +15,9 @@ public class InterviewHistoryService {
     private final PdfExportService pdf;
 
     /** 返回轻量面试列表，供页面轮询评估进度。 */
-    public List<SessionListItemDTO> list() { return persistence.list(null).stream().map(SessionListItemDTO::from).toList(); }
+    public List<SessionListItemDTO> list(Long accountId) {
+        return persistence.listVisibleTo(accountId).stream().map(SessionListItemDTO::from).toList();
+    }
 
     /** 返回题目、草稿、逐题评价以及最终报告。 */
     public InterviewDetailDTO detail(String id) {
