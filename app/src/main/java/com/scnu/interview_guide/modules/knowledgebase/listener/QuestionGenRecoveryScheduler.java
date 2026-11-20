@@ -5,7 +5,7 @@ import com.scnu.interview_guide.modules.knowledgebase.service.QuestionGeneration
 import com.scnu.interview_guide.modules.knowledgebase.service.QuestionGenerationProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "app.embedding", name = "enabled", havingValue = "true")
+@ConditionalOnExpression("${app.ai.providers-enabled:false} || ${app.embedding.enabled:false}")
 public class QuestionGenRecoveryScheduler {
     private final QuestionGenerationStateService tasks;
     private final QuestionGenStreamProducer producer;

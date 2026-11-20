@@ -7,6 +7,9 @@ import com.itextpdf.kernel.pdf.canvas.parser.PdfTextExtractor;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.export.PdfExportService;
+import com.scnu.interview_guide.modules.hireuresume.dto.OnlineResumeRequest;
+import com.scnu.interview_guide.modules.hireuresume.dto.OnlineResumeView;
+import com.scnu.interview_guide.modules.hireuresume.enums.ResumeGender;
 import com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import org.junit.jupiter.api.Test;
@@ -15,6 +18,8 @@ import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,5 +95,29 @@ class ResumeExportTests {
                     assertThat(error.getErrorCode()).isEqualTo(ErrorCode.EXPORT_PDF_FAILED);
                     assertThat(error.getMessage()).doesNotContain("private data");
                 });
+    }
+
+    @Test
+    void exportsChineseHireUOnlineResumeWithoutContactDetails() throws Exception {
+        OnlineResumeView resume = new OnlineResumeView(15L, 12L, "用户faj", null, "小帆",
+                ResumeGender.UNDISCLOSED, 26, List.of("Java 后端开发"), List.of("Java", "Spring Boot"),
+                List.of(new OnlineResumeRequest.WorkExperience("甲公司", "后端工程师", LocalDate.of(2023, 7, 1),
+                        null, true, "负责服务开发和维护。")),
+                List.of(new OnlineResumeRequest.ProjectExperience("招聘平台", "后端开发", LocalDate.of(2024, 1, 1),
+                        null, List.of("Java", "PostgreSQL"), "实现岗位和消息服务。")),
+                List.of(new OnlineResumeRequest.EducationExperience("华南师范大学", "计算机", "本科",
+                        LocalDate.of(2019, 9, 1), LocalDate.of(2023, 6, 30))), true, LocalDateTime.now());
+
+        byte[] bytes = new PdfExportService().exportOnlineResume(resume);
+
+        try (PdfDocument pdf = new PdfDocument(new PdfReader(new ByteArrayInputStream(bytes)))) {
+            StringBuilder text = new StringBuilder();
+            for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
+                text.append(PdfTextExtractor.getTextFromPage(pdf.getPage(page)));
+            }
+            assertThat(text.toString()).contains("小帆", "Java 后端开发", "工作经历", "甲公司",
+                    "招聘平台", "华南师范大学", "26岁");
+            assertThat(text.toString()).doesNotContain("手机", "微信");
+        }
     }
 }

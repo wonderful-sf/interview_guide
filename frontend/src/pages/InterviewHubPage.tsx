@@ -93,7 +93,6 @@ export default function InterviewHubPage() {
             skillName,
             difficulty: config.difficulty,
             questionCount: config.questionCount,
-            llmProvider: config.llmProvider,
             jdText: config.isCustomSkill ? config.parsedCustomJdText : undefined,
             customCategories: config.isCustomSkill ? config.customCategories : undefined,
           },
@@ -137,7 +136,7 @@ export default function InterviewHubPage() {
             <label className="flex items-center gap-2 mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
               面试模式
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {([
                 {
                   value: 'text' as InterviewMode,
@@ -172,7 +171,7 @@ export default function InterviewHubPage() {
                       <p className={`font-semibold text-sm flex items-center gap-2 ${selected ? 'text-primary-700 dark:text-primary-300' : 'text-slate-900 dark:text-white'}`}>
                         <span>{opt.label}</span>
                         {opt.recommended && (
-                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                          <span className="px-1.5 py-0.5 rounded-full text-[0.625rem] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
                             推荐
                           </span>
                         )}
@@ -196,7 +195,7 @@ export default function InterviewHubPage() {
                 <span className="text-sm">加载中...</span>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {config.skills.map(skill => {
                   const selected = config.skillId === skill.id;
                   const IconComponent = getSkillIcon(skill.id);
@@ -292,7 +291,7 @@ export default function InterviewHubPage() {
                           className="px-3 py-1 text-xs font-medium rounded-full bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300"
                         >
                           {cat.label}
-                          <span className="ml-1 text-[10px] text-primary-500">({cat.priority})</span>
+                          <span className="ml-1 text-[0.625rem] text-primary-500">({cat.priority})</span>
                         </span>
                       ))}
                     </div>
@@ -312,7 +311,7 @@ export default function InterviewHubPage() {
             <label className="flex items-center gap-2 mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
               难度
             </label>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {DIFFICULTY_OPTIONS.map(opt => {
                 const selected = config.difficulty === opt.value;
                 return (
@@ -498,7 +497,7 @@ export default function InterviewHubPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-sm text-slate-800 dark:text-white truncate">{item.title}</span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${
+                      <span className={`px-2 py-0.5 rounded text-[0.625rem] font-medium ${
                         item.type === 'text'
                           ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400'
                           : 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400'

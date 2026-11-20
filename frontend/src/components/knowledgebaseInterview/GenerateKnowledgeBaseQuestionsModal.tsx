@@ -97,7 +97,7 @@ export default function GenerateKnowledgeBaseQuestionsModal({
 
                 <p className="text-sm text-amber-700 dark:text-amber-300">生成成功后会替换这个知识库的全部旧题（包括手动题、已启用和归档题）。失败保留旧题，新题均为草稿。</p>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block">
                     <span className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">难度</span>
                     <select
@@ -124,7 +124,7 @@ export default function GenerateKnowledgeBaseQuestionsModal({
                   </label>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block">
                     <span className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
                       方向上限

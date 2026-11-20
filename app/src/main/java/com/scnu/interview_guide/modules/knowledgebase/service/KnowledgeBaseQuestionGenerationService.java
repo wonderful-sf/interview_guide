@@ -31,9 +31,6 @@ public class KnowledgeBaseQuestionGenerationService {
     private final KnowledgeBaseQuestionMapper questions;
     private final ObjectProvider<KnowledgeBaseVectorService> vectorProvider;
     private final ChatClient chatClient;
-    private com.scnu.interview_guide.common.ai.LlmProviderRegistry registry;
-    @org.springframework.beans.factory.annotation.Autowired
-    void setRegistry(com.scnu.interview_guide.common.ai.LlmProviderRegistry registry) {this.registry=registry;}
     private final ObjectMapper json;
     private final PromptSanitizer sanitizer;
     private final String system;
@@ -65,7 +62,7 @@ public class KnowledgeBaseQuestionGenerationService {
                     "existingCategories",data(questions.categories(kb.getId()).stream().limit(10).map(CategoryCount::category).collect(Collectors.joining("、"))),
                     "existingQuestions",data(existing),"context",data(context)));
             if(!state.renew(task)) return;
-            var generated=registry.select(config.llmProvider(),chatClient).prompt().system(system).user(user).call().entity(GeneratedQuestions.class);
+            var generated=chatClient.prompt().system(system).user(user).call().entity(GeneratedQuestions.class);
             if(generated==null || generated.questions()==null || generated.questions().isEmpty()) throw failed();
             List<KnowledgeBaseQuestionEntity> valid=new ArrayList<>(); Set<String> keys=new HashSet<>(); Set<String> categories=new HashSet<>();
             int skipped=0;

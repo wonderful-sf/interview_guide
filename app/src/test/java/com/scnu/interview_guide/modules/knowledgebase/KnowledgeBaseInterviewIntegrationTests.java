@@ -120,9 +120,14 @@ class KnowledgeBaseInterviewIntegrationTests {
             assertThat(api("GET","/api/knowledgebase/"+kb+"/interview-capacity?"+query,null).path("code").asInt()).isEqualTo(400);
         for(var body:List.of(request(kb,null,0,0),request(kb,null,1,6),Map.of("knowledgeBaseId",kb,"mainQuestionCount",1,"difficulty","expert")))
             assertThat(api("POST","/api/knowledgebase-interviews/sessions",body).path("code").asInt()).isEqualTo(400);
-        assertThat(api("POST","/api/knowledgebase-interviews/sessions",Map.of("knowledgeBaseId",kb,"mainQuestionCount",1,"followUpCount",0,"llmProvider","not-configured")).path("code").asInt()).isEqualTo(11001);
         assertThat(api("POST","/api/knowledgebase-interviews/sessions",request(99999999L,null,1,0)).path("code").asInt()).isEqualTo(6001);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM interview_sessions WHERE knowledge_base_id=?",Integer.class,kb)).isZero();
+        var legacy = api("POST", "/api/knowledgebase-interviews/sessions",
+                Map.of("knowledgeBaseId", kb, "mainQuestionCount", 1, "followUpCount", 0, "llmProvider", "not-configured"));
+        assertThat(legacy.path("code").asInt()).isEqualTo(200);
+        sessionIds.add(legacy.path("data").path("sessionId").asText());
+        assertThat(jdbc.queryForObject("SELECT llm_provider FROM interview_sessions WHERE session_id=?", String.class,
+                legacy.path("data").path("sessionId").asText())).isNull();
     }
 
     @Test void questionSnapshotAndSourceSurviveQuestionChangesKnowledgeBaseDeletionAndCacheLoss() throws Exception {

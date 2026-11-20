@@ -34,14 +34,14 @@
   display: grid;
   place-items: center;
   min-height: 100svh;
-  padding: 32px clamp(24px, 5vw, 72px);
+  padding: 2rem clamp(1.5rem, 5vw, 4.5rem);
 }
 
 .hireu-access-card {
   display: grid;
-  grid-template-columns: minmax(212px, 36%) minmax(0, 1fr);
-  width: min(100%, 864px);
-  min-height: 532px;
+  grid-template-columns: minmax(13.25rem, 36%) minmax(0, 1fr);
+  width: min(100%, 54rem);
+  min-height: 33.25rem;
   overflow: hidden;
   border-color: var(--access-line);
 }
@@ -51,89 +51,89 @@
   isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: 38px;
-  padding: 44px clamp(23px, 3.1vw, 40px) 144px;
-  border-inline-end: 1px solid var(--access-line);
+  gap: 2.375rem;
+  padding: 2.75rem clamp(1.4375rem, 3.1vw, 2.5rem) 9rem;
+  border-inline-end: 0.0625rem solid var(--access-line);
   background: linear-gradient(155deg, var(--access-intro) 32%, var(--access-tint));
 }
 
-.hireu-brand { display: flex; align-items: center; gap: 12px; }
-.hireu-brand-mark { width: 42px; height: 42px; flex: none; }
-.hireu-brand strong { display: block; font: 700 28px/1 var(--font-display); letter-spacing: -.04em; }
-.hireu-brand p { margin-top: 5px; color: var(--access-muted); font-size: 13px; }
-.hireu-features { display: grid; gap: 22px; }
-.hireu-feature { display: flex; align-items: flex-start; gap: 12px; }
-.hireu-feature-icon { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border: 1px solid var(--access-line); border-radius: 10px; background: var(--access-surface); color: var(--access-accent); }
-.hireu-feature strong { display: block; font-size: 15px; font-weight: 650; line-height: 1.35; }
-.hireu-feature div span { display: block; margin-top: 5px; color: var(--access-muted); font-size: 13px; line-height: 1.45; }
-.hireu-skyline { position: absolute; z-index: -1; inset: auto 0 0; width: 100%; height: 144px; color: var(--access-skyline); pointer-events: none; }
+.hireu-brand { display: flex; align-items: center; gap: 0.75rem; }
+.hireu-brand-mark { width: 2.625rem; height: 2.625rem; flex: none; }
+.hireu-brand strong { display: block; font: 700 1.75rem/1 var(--font-display); letter-spacing: -.04em; }
+.hireu-brand p { margin-top: 0.3125rem; color: var(--access-muted); font-size: 0.8125rem; }
+.hireu-features { display: grid; gap: 1.375rem; }
+.hireu-feature { display: flex; align-items: flex-start; gap: 0.75rem; }
+.hireu-feature-icon { display: grid; place-items: center; flex: 0 0 2.375rem; height: 2.375rem; border: 0.0625rem solid var(--access-line); border-radius: 0.625rem; background: var(--access-surface); color: var(--access-accent); }
+.hireu-feature strong { display: block; font-size: 0.9375rem; font-weight: 650; line-height: 1.35; }
+.hireu-feature div span { display: block; margin-top: 0.3125rem; color: var(--access-muted); font-size: 0.8125rem; line-height: 1.45; }
+.hireu-skyline { position: absolute; z-index: -1; inset: auto 0 0; width: 100%; height: 9rem; color: var(--access-skyline); pointer-events: none; }
 
-.hireu-access-body { display: grid; place-items: center; min-width: 0; padding: 40px clamp(25px, 5vw, 58px) 36px; }
-.hireu-form-shell { width: min(100%, 410px); }
-.hireu-form-shell h1 { margin-bottom: 8px; font-size: clamp(27px, 3.3vw, 34px); line-height: 1.2; }
-.hireu-form-shell h1:focus-visible { border-radius: 4px; }
-.hireu-description { margin-bottom: 24px; color: var(--access-muted); font-size: 14px; line-height: 1.6; }
-.hireu-roles { margin: 0 0 19px; padding: 0; border: 0; min-inline-size: 0; }
-.hireu-roles legend, .hireu-field { margin-bottom: 8px; font-size: 14px; font-weight: 600; }
-.hireu-role-grid { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--access-line); border-radius: 12px; background: var(--access-control); }
+.hireu-access-body { display: grid; place-items: center; min-width: 0; padding: 2.5rem clamp(1.5625rem, 5vw, 3.625rem) 2.25rem; }
+.hireu-form-shell { width: min(100%, 25.625rem); }
+.hireu-form-shell h1 { margin-bottom: 0.5rem; font-size: clamp(1.6875rem, 3.3vw, 2.125rem); line-height: 1.2; }
+.hireu-form-shell h1:focus-visible { border-radius: 0.25rem; }
+.hireu-description { margin-bottom: 1.5rem; color: var(--access-muted); font-size: 0.875rem; line-height: 1.6; }
+.hireu-roles { margin: 0 0 1.1875rem; padding: 0; border: 0; min-inline-size: 0; }
+.hireu-roles legend, .hireu-field { margin-bottom: 0.5rem; font-size: 0.875rem; font-weight: 600; }
+.hireu-role-grid { display: flex; gap: 0.25rem; padding: 0.25rem; border: 0.0625rem solid var(--access-line); border-radius: 0.75rem; background: var(--access-control); }
 .hireu-role-choice { flex: 1; min-width: 0; position: relative; }
-.hireu-role-choice input { position: absolute; inset: 0; width: 100%; height: 100%; appearance: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer; transition: background .18s ease; }
+.hireu-role-choice input { position: absolute; inset: 0; width: 100%; height: 100%; appearance: none; border: 0.0625rem solid transparent; border-radius: 0.5rem; cursor: pointer; transition: background .18s ease; }
 .hireu-role-choice input:disabled { cursor: wait; }
-.hireu-role-choice span { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 58px; padding: 4px 2px; position: relative; pointer-events: none; color: var(--access-muted); font-size: 13px; font-weight: 600; text-align: center; transition: background .18s ease, color .18s ease; }
+.hireu-role-choice span { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3125rem; min-height: 3.625rem; padding: 0.25rem 0.125rem; position: relative; pointer-events: none; color: var(--access-muted); font-size: 0.8125rem; font-weight: 600; text-align: center; transition: background .18s ease, color .18s ease; }
 .hireu-role-choice:hover input:not(:disabled) { background: var(--access-hover); }
 .hireu-role-choice:hover input:not(:disabled) + span { color: var(--access-ink); }
-.hireu-role-choice input:checked, .hireu-role-choice:hover input:checked { border-color: var(--access-line); background: var(--access-surface); box-shadow: 0 1px 3px rgb(15 23 42 / 8%); }
+.hireu-role-choice input:checked, .hireu-role-choice:hover input:checked { border-color: var(--access-line); background: var(--access-surface); box-shadow: 0 0.0625rem 0.1875rem rgb(15 23 42 / 8%); }
 .hireu-role-choice input:checked + span, .hireu-role-choice:hover input:checked + span { color: var(--access-accent); }
-.hireu-field { display: grid; gap: 7px; margin-bottom: 15px; }
-.hireu-field input { min-width: 0; width: 100%; min-height: 48px; padding-inline: 13px; border-radius: 12px; font-size: 16px; font-weight: 400; }
-.hireu-field input::placeholder { color: var(--access-muted); font-size: 14px; }
+.hireu-field { display: grid; gap: 0.4375rem; margin-bottom: 0.9375rem; }
+.hireu-field input { min-width: 0; width: 100%; min-height: 3rem; padding-inline: 0.8125rem; border-radius: 0.75rem; font-size: 1rem; font-weight: 400; }
+.hireu-field input::placeholder { color: var(--access-muted); font-size: 0.875rem; }
 .hireu-field input:disabled { opacity: .7; cursor: wait; }
 .hireu-password { position: relative; }
-.hireu-password input { padding-inline-end: 52px; }
-.hireu-password button { position: absolute; inset-block-start: 2px; inset-inline-end: 2px; width: 44px; height: 44px; display: grid; place-items: center; color: var(--access-muted); border-radius: 8px; cursor: pointer; transition: color .18s ease; }
+.hireu-password input { padding-inline-end: 3.25rem; }
+.hireu-password button { position: absolute; inset-block-start: 0.125rem; inset-inline-end: 0.125rem; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; color: var(--access-muted); border-radius: 0.5rem; cursor: pointer; transition: color .18s ease; }
 .hireu-password button:hover { color: var(--access-accent); }
-.hireu-form-error { margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: var(--color-red-50); color: var(--color-red-800); font-size: 13px; }
+.hireu-form-error { margin-bottom: 0.75rem; padding: 0.625rem 0.75rem; border-radius: 0.5rem; background: var(--color-red-50); color: var(--color-red-800); font-size: 0.8125rem; }
 .dark .hireu-form-error { background: var(--color-red-950); color: var(--color-red-200); }
-.hireu-submit { min-height: 48px; width: 100%; padding: 0 15px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; font-size: 14px; font-weight: 650; cursor: pointer; }
+.hireu-submit { min-height: 3rem; width: 100%; padding: 0 0.9375rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; border-radius: 0.75rem; font-size: 0.875rem; font-weight: 650; cursor: pointer; }
 .hireu-submit.btn-primary { background-image: linear-gradient(105deg, var(--color-primary-700), var(--color-primary-600)); }
-.hireu-submit.btn-primary:not(:disabled):hover { background-image: linear-gradient(105deg, var(--color-primary-800), var(--color-primary-700)); transform: translateY(-1px); }
-.hireu-submit:not(:disabled):active { transform: translateY(1px); }
+.hireu-submit.btn-primary:not(:disabled):hover { background-image: linear-gradient(105deg, var(--color-primary-800), var(--color-primary-700)); transform: translateY(-0.0625rem); }
+.hireu-submit:not(:disabled):active { transform: translateY(0.0625rem); }
 .hireu-submit:disabled { opacity: .75; cursor: wait; }
-.hireu-form-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: center; margin-top: 16px; padding-block-start: 4px; border-block-start: 1px solid var(--access-line); color: var(--access-muted); font-size: 14px; }
-.hireu-form-footer a { display: inline-flex; gap: 5px; align-items: center; min-height: 44px; color: var(--access-accent); font-weight: 650; }
-.hireu-form-footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.hireu-access :focus-visible { outline: 2px solid var(--access-ring); outline-offset: 3px; }
-.hireu-role-choice input:focus-visible { outline-offset: -2px; }
-.hireu-skip { position: fixed; z-index: 2; inset: 12px auto auto 12px; transform: translateY(-160%); background: var(--access-surface); padding: 12px 14px; border-radius: 8px; }
+.hireu-form-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; justify-content: center; margin-top: 1rem; padding-block-start: 0.25rem; border-block-start: 0.0625rem solid var(--access-line); color: var(--access-muted); font-size: 0.875rem; }
+.hireu-form-footer a { display: inline-flex; gap: 0.3125rem; align-items: center; min-height: 2.75rem; color: var(--access-accent); font-weight: 650; }
+.hireu-form-footer a:hover { text-decoration: underline; text-underline-offset: 0.1875rem; }
+.hireu-access :focus-visible { outline: 0.125rem solid var(--access-ring); outline-offset: 0.1875rem; }
+.hireu-role-choice input:focus-visible { outline-offset: -0.125rem; }
+.hireu-skip { position: fixed; z-index: 2; inset: 0.75rem auto auto 0.75rem; transform: translateY(-160%); background: var(--access-surface); padding: 0.75rem 0.875rem; border-radius: 0.5rem; }
 .hireu-skip:focus { transform: none; }
 
 .m-enter .hireu-stage[data-enter] .hireu-access-card { animation: hireu-enter .32s ease both; }
 .m-enter .hireu-skyline { animation: hireu-draw .6s .12s ease-out both; }
 @keyframes hireu-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes hireu-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes hireu-enter { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
 
-@media (max-width: 650px) {
-  .hireu-stage { padding: 22px 16px; }
-  .hireu-access-card { grid-template-columns: minmax(0, 1fr); width: min(100%, 420px); min-height: 0; }
-  .hireu-intro { padding: 16px clamp(18px, 6vw, 25px); border-inline-end: 0; border-block-end: 1px solid var(--access-line); }
-  .hireu-brand-mark { width: 36px; height: 36px; }
-  .hireu-brand strong { font-size: 24px; }
-  .hireu-brand p { margin-top: 3px; font-size: 12px; }
+@media (max-width: 40.625rem) {
+  .hireu-stage { padding: 1.375rem 1rem; }
+  .hireu-access-card { grid-template-columns: minmax(0, 1fr); width: min(100%, 26.25rem); min-height: 0; }
+  .hireu-intro { padding: 1rem clamp(1.125rem, 6vw, 1.5625rem); border-inline-end: 0; border-block-end: 0.0625rem solid var(--access-line); }
+  .hireu-brand-mark { width: 2.25rem; height: 2.25rem; }
+  .hireu-brand strong { font-size: 1.5rem; }
+  .hireu-brand p { margin-top: 0.1875rem; font-size: 0.75rem; }
   .hireu-features, .hireu-skyline { display: none; }
-  .hireu-access-body { padding: 24px clamp(18px, 6vw, 25px) 17px; }
-  .hireu-description { margin-bottom: 18px; }
-  .hireu-role-choice span { min-height: 54px; }
+  .hireu-access-body { padding: 1.5rem clamp(1.125rem, 6vw, 1.5625rem) 1.0625rem; }
+  .hireu-description { margin-bottom: 1.125rem; }
+  .hireu-role-choice span { min-height: 3.375rem; }
 }
 
-@media (max-width: 650px) and (max-height: 660px) {
-  .hireu-stage { padding-block: 14px; }
-  .hireu-intro { padding-block: 12px; }
-  .hireu-access-body { padding-block: 17px 10px; }
-  .hireu-description { margin-bottom: 13px; }
-  .hireu-roles { margin-bottom: 13px; }
-  .hireu-role-choice span { min-height: 48px; }
-  .hireu-field { margin-bottom: 10px; }
-  .hireu-form-footer { margin-top: 10px; }
+@media (max-width: 40.625rem) and (max-height: 41.25rem) {
+  .hireu-stage { padding-block: 0.875rem; }
+  .hireu-intro { padding-block: 0.75rem; }
+  .hireu-access-body { padding-block: 1.0625rem 0.625rem; }
+  .hireu-description { margin-bottom: 0.8125rem; }
+  .hireu-roles { margin-bottom: 0.8125rem; }
+  .hireu-role-choice span { min-height: 3rem; }
+  .hireu-field { margin-bottom: 0.625rem; }
+  .hireu-form-footer { margin-top: 0.625rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

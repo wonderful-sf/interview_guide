@@ -74,6 +74,11 @@ public class KnowledgeBaseController {
         return Result.success(listService.getKnowledgeBase(id));
     }
 
+    @GetMapping("/{id}/text")
+    public Result<String> text(@PathVariable Long id) {
+        return Result.success(listService.getDocumentText(id));
+    }
+
     @GetMapping("/{id}/download")
     public ResponseEntity<byte[]> download(@PathVariable Long id) {
         var entity = listService.getEntityForDownload(id);

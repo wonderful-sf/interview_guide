@@ -56,12 +56,12 @@ export default function AuthPage({ registering = false }: { registering?: boolea
         <div className="hireu-access-card dark-card app-frame">
           <aside className="hireu-intro" aria-label="HireU 平台介绍">
             <div className="hireu-brand">
-              <img className="hireu-brand-mark" src="/favicon.svg" width={42} height={42} alt="" />
+              <img className="hireu-brand-mark" src="/favicon.svg" alt="" />
               <div><strong>HireU</strong><p>招聘平台</p></div>
             </div>
             <ul className="hireu-features" aria-label="平台特色">
               {FEATURES.map(({ title, Icon, copy }) => <li className="hireu-feature" key={title}>
-                <span className="hireu-feature-icon"><Icon size={18} aria-hidden="true" /></span>
+                <span className="hireu-feature-icon"><Icon className="size-[1.125rem]" aria-hidden="true" /></span>
                 <div><strong>{title}</strong><span>{copy}</span></div>
               </li>)}
             </ul>
@@ -78,7 +78,7 @@ export default function AuthPage({ registering = false }: { registering?: boolea
               <h1 id="hireu-form" tabIndex={-1}>{registered ? '账号已创建' : registering ? '创建账号' : '登录 HireU'}</h1>
               {registered ? <>
                 <p className="hireu-description" role="status">你已注册为{ROLE_NAMES[role]}。返回首页后，使用同一身份登录。</p>
-                <Link className="hireu-submit btn-primary" to={`/?role=${role}`}>返回登录 <ArrowRight size={18} /></Link>
+                <Link className="hireu-submit btn-primary" to={`/?role=${role}`}>返回登录 <ArrowRight className="size-[1.125rem]" /></Link>
               </> : <>
                 {registering && <p className="hireu-description">注册为 HR 或求职者。平台管理员由部署人员创建。</p>}
                 <form onSubmit={submit} aria-busy={pending || loading}>
@@ -88,7 +88,7 @@ export default function AuthPage({ registering = false }: { registering?: boolea
                       {ROLES.filter(({ role: item }) => !registering || item !== 'ADMIN').map(({ role: item, Icon }) => (
                         <label className="hireu-role-choice" key={item}>
                           <input type="radio" name="role" checked={role === item} onChange={() => { setRole(item); setError(''); }} />
-                          <span><Icon size={16} aria-hidden="true" />{ROLE_NAMES[item]}</span>
+                          <span><Icon className="size-[1rem]" aria-hidden="true" />{ROLE_NAMES[item]}</span>
                         </label>
                       ))}
                     </div>
@@ -105,18 +105,18 @@ export default function AuthPage({ registering = false }: { registering?: boolea
                         autoComplete={registering ? 'new-password' : 'current-password'} value={password}
                         placeholder={registering ? '至少 6 位' : '输入密码'} onChange={event => setPassword(event.target.value)} />
                       <button type="button" aria-label={visible ? '隐藏密码' : '显示密码'} onClick={() => setVisible(!visible)}>
-                        {visible ? <EyeOff size={19} /> : <Eye size={19} />}
+                        {visible ? <EyeOff className="size-[1.1875rem]" /> : <Eye className="size-[1.1875rem]" />}
                       </button>
                     </div>
                   </div>
                   {error && <p className="hireu-form-error" role="alert">{error}</p>}
                   <button className="hireu-submit btn-primary" disabled={pending || loading} type="submit">
                     {loading ? '正在检查会话…' : pending ? '正在提交…' : registering ? '注册 HireU' : '登录 HireU'}
-                    <ArrowRight size={18} aria-hidden="true" />
+                    <ArrowRight className="size-[1.125rem]" aria-hidden="true" />
                   </button>
                 </form>
                 <div className="hireu-form-footer">
-                  {registering ? <Link to={`/?role=${role}`}><ArrowLeft size={16} /> 返回登录</Link>
+                  {registering ? <Link to={`/?role=${role}`}><ArrowLeft className="size-[1rem]" /> 返回登录</Link>
                     : <>还没有账号？ <Link to={`/register?role=${role === 'HR' ? 'HR' : 'CANDIDATE'}`}>注册账号</Link></>}
                 </div>
               </>}

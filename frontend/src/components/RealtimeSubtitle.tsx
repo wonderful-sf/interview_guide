@@ -45,13 +45,13 @@ export default function RealtimeSubtitle({
           {isAiSpeaking && (
             <div className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 bg-primary-500 rounded-full animate-pulse" />
-              <span className="text-[10px] uppercase tracking-wider text-primary-400 font-semibold">AI 说</span>
+              <span className="text-[0.625rem] uppercase tracking-wider text-primary-400 font-semibold">AI 说</span>
             </div>
           )}
           {userText && (
             <div className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-              <span className="text-[10px] uppercase tracking-wider text-green-400 font-semibold">你在说</span>
+              <span className="text-[0.625rem] uppercase tracking-wider text-green-400 font-semibold">你在说</span>
             </div>
           )}
         </div>

@@ -145,7 +145,7 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
           max={finalMaxTime}
           step={30}
           timeslots={2}
-          style={{ height: 800 }}
+          style={{ height: 'min(50rem, 70dvh)' }}
           eventPropGetter={eventStyleGetter}
           components={{
             event: InterviewEvent as any,

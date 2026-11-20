@@ -36,10 +36,11 @@ public class RagChatSessionService {
     private final ConcurrentMap<Long, Turn> activeTurns = new ConcurrentHashMap<>();
 
     /** 校验已完成文档，按选择顺序创建会话；默认标题取首个文档名。 */
-    public SessionDTO createSession(CreateSessionRequest request) {
+    public SessionDTO createSession(Long accountId, CreateSessionRequest request) {
         return transactions.execute(status -> {
             List<Long> ids = validKnowledgeBases(request.knowledgeBaseIds());
             var session = new RagChatSessionEntity();
+            session.setAccountId(accountId);
             String defaultTitle = listService.getKnowledgeBaseNames(ids).getFirst() + (ids.size() > 1 ? " 等知识库问答" : " 问答");
             session.setTitle(request.title() == null || request.title().isBlank()
                     ? defaultTitle.substring(0, Math.min(255, defaultTitle.length())) : title(request.title()));
@@ -52,8 +53,9 @@ public class RagChatSessionService {
     }
 
     /** 置顶优先、更新时间倒序；仅查询关联文档名称，不加载正文。 */
-    public List<SessionListItemDTO> listSessions() {
+    public List<SessionListItemDTO> listSessions(Long accountId) {
         return sessions.selectList(Wrappers.<RagChatSessionEntity>lambdaQuery()
+                .eq(RagChatSessionEntity::getAccountId, accountId)
                 .orderByDesc(RagChatSessionEntity::getIsPinned, RagChatSessionEntity::getUpdatedAt, RagChatSessionEntity::getId))
                 .stream().map(session -> {
                     var ids = sessions.knowledgeBaseIds(session.getId());
@@ -63,9 +65,9 @@ public class RagChatSessionService {
     }
 
     /** 详情返回元数据与有序消息；超过最长运行期限的遗留占位在短事务中收尾。 */
-    public SessionDetailDTO getSessionDetail(Long id) {
+    public SessionDetailDTO getSessionDetail(Long accountId, Long id) {
         return transactions.execute(status -> {
-            var session = required(id);
+            var session = required(accountId, id);
             messages.recoverStale(id);
             var kbs = sessions.knowledgeBaseIds(id).stream().map(listService::getKnowledgeBase).toList();
             var history = messages.selectList(Wrappers.<RagChatMessageEntity>lambdaQuery()
@@ -76,37 +78,40 @@ public class RagChatSessionService {
     }
 
     /** 修改标题，使用会话行锁避免覆盖并行消息计数。 */
-    public void updateSessionTitle(Long id, String value) {
+    public void updateSessionTitle(Long accountId, Long id, String value) {
         transactions.executeWithoutResult(status -> {
-            var session = required(id); session.setTitle(title(value)); touch(session);
+            var session = required(accountId, id); session.setTitle(title(value)); touch(session);
         });
     }
 
     /** 原子切换置顶状态。 */
-    public void togglePin(Long id) {
+    public void togglePin(Long accountId, Long id) {
         transactions.executeWithoutResult(status -> {
-            var session = required(id); session.setIsPinned(!session.getIsPinned()); touch(session);
+            var session = required(accountId, id); session.setIsPinned(!session.getIsPinned()); touch(session);
         });
     }
 
     /** 替换有序知识库范围；生成过程中禁止改动，避免回答与范围不一致。 */
-    public void updateSessionKnowledgeBases(Long id, List<Long> selected) {
+    public void updateSessionKnowledgeBases(Long accountId, Long id, List<Long> selected) {
         transactions.executeWithoutResult(status -> {
-            var session = required(id); ensureIdle(id);
+            var session = required(accountId, id); ensureIdle(id);
             var ids = validKnowledgeBases(selected);
             sessions.clearKnowledgeBases(id); setKnowledgeBases(id, ids); touch(session);
         });
     }
 
     /** 级联删除关联和消息；进行中的回答迟到后不会重新创建任何数据。 */
-    public void deleteSession(Long id) {
-        transactions.executeWithoutResult(status -> { required(id); sessions.deleteById(id); });
+    public void deleteSession(Long accountId, Long id) {
+        transactions.executeWithoutResult(status -> {
+            required(accountId, id);
+            sessions.deleteById(id);
+        });
     }
 
     /** 每次订阅独立准备一轮；完成/异常/取消均先持久化收尾，再结束资源生命周期。 */
-    public Flux<String> sendMessageStream(Long id, String question) {
+    public Flux<String> sendMessageStream(Long accountId, Long id, String question) {
         return Flux.usingWhen(
-                Mono.fromCallable(() -> prepareTurn(id, question))
+                Mono.fromCallable(() -> prepareTurn(accountId, id, question))
                         .doOnNext(turn -> activeTurns.put(turn.sessionId(), turn)).subscribeOn(Schedulers.boundedElastic()),
                 turn -> queryService.answerQuestionStream(new QueryRequest(turn.ids(), turn.question()), turn.history())
                         .doOnNext(turn.content()::append)
@@ -120,9 +125,9 @@ public class RagChatSessionService {
     }
 
     /** 显式停止本实例正在生成的一轮，不依赖代理是否及时转发浏览器断连。 */
-    public void cancelMessage(Long id) {
+    public void cancelMessage(Long accountId, Long id) {
         transactions.executeWithoutResult(status -> {
-            required(id);
+            required(accountId, id);
             var turn = activeTurns.get(id);
             if (turn != null) {
                 turn.cancelled().set(true);
@@ -132,12 +137,12 @@ public class RagChatSessionService {
     }
 
     /** 先锁会话再分配连续序号，历史只取当前轮之前最近五个成功问答对。 */
-    private Turn prepareTurn(Long id, String question) {
+    private Turn prepareTurn(Long accountId, Long id, String question) {
         if (question == null || question.isBlank() || question.length() > 20000) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写不超过20000字符的问题");
         }
         return transactions.execute(status -> {
-            var session = required(id); ensureIdle(id);
+            var session = required(accountId, id); ensureIdle(id);
             List<Long> ids = validKnowledgeBases(sessions.knowledgeBaseIds(id));
             int order = session.getMessageCount();
             var previous = new ArrayList<>(messages.recentHistory(id, order));
@@ -171,9 +176,9 @@ public class RagChatSessionService {
                 .doFinally(signal -> activeTurns.remove(turn.sessionId(), turn)).then();
     }
 
-    /** 会话相关写入统一先取行锁。 */
-    private RagChatSessionEntity required(Long id) {
-        var session = sessions.findForUpdate(id);
+    /** 只锁定当前登录账号拥有的会话。 */
+    private RagChatSessionEntity required(Long accountId, Long id) {
+        var session = sessions.findOwnedForUpdate(id, accountId);
         if (session == null) throw new BusinessException(ErrorCode.NOT_FOUND, "会话不存在");
         return session;
     }

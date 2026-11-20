@@ -206,6 +206,10 @@ export const knowledgeBaseApi = {
     return request.download(`/api/knowledgebase/${id}/download`);
   },
 
+  getDocumentText(id: number): Promise<string> {
+    return request.get<string>(`/api/knowledgebase/${id}/text`);
+  },
+
   /**
    * 获取所有知识库列表
    */

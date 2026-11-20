@@ -5,7 +5,7 @@ import com.scnu.interview_guide.common.constant.AsyncTaskStreamConstants;
 import com.scnu.interview_guide.infrastructure.redis.RedisService;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
 import com.scnu.interview_guide.modules.knowledgebase.service.QuestionGenerationStateService.Task;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -14,7 +14,7 @@ import java.util.UUID;
 
 /** 复用公共消费模板：领取→检索与AI出题→原子替换，失败至多重试三次。 */
 @Component
-@ConditionalOnProperty(prefix = "app.embedding", name = "enabled", havingValue = "true")
+@ConditionalOnExpression("${app.ai.providers-enabled:false} || ${app.embedding.enabled:false}")
 public class QuestionGenStreamConsumer extends AbstractStreamConsumer<Task> {
     private final QuestionGenerationStateService tasks;
     private final KnowledgeBaseQuestionGenerationService generator;

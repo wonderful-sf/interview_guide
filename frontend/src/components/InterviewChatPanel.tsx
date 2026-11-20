@@ -54,7 +54,7 @@ export default function InterviewChatPanel({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-200px)] max-w-4xl mx-auto">
+    <div className="mx-auto flex h-[min(52rem,calc(100dvh-10rem))] min-h-[28rem] w-full max-w-4xl min-w-0 flex-col">
       {/* 进度条 */}
         <div
             className="bg-white dark:bg-slate-800 rounded-2xl p-6 mb-4 shadow-sm dark:shadow-slate-900/50 border border-slate-100 dark:border-slate-700">

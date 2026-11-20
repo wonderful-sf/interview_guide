@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.common.config;
 
-import jakarta.validation.constraints.NotBlank;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -19,14 +18,18 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "app.ai")
 public class AiConfigProperties {
 
-    @NotBlank
     private String baseUrl;
 
-    @NotBlank
     private String apiKey;
 
-    @NotBlank
     private String model;
+
+    /** 是否存在可导入的旧环境配置。 */
+    public boolean hasConnection() {
+        return org.springframework.util.StringUtils.hasText(baseUrl)
+                && org.springframework.util.StringUtils.hasText(apiKey)
+                && org.springframework.util.StringUtils.hasText(model);
+    }
 
     private Duration connectTimeout = Duration.ofSeconds(10);
 

@@ -210,7 +210,7 @@ export default function BatchUploadList({
 
               {item.notice && <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{item.notice}</p>}
               {item.error && (
-                <div className="ml-0 mt-3 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300 md:ml-[52px]">
+                <div className="ml-0 mt-3 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300 md:ml-[3.25rem]">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span className="break-words">{item.error}</span>
                 </div>

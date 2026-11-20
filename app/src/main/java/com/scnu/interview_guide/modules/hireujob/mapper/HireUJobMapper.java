@@ -13,7 +13,7 @@ public interface HireUJobMapper extends BaseMapper<HireUJobEntity> {
             SELECT DISTINCT tag.value AS skill_tag
             FROM hireu_jobs AS job
             CROSS JOIN LATERAL jsonb_array_elements_text(job.skill_tags) AS tag(value)
-            WHERE job.status = 'PUBLISHED'
+            WHERE job.status = 'PUBLISHED' AND job.deleted_at IS NULL
             ORDER BY tag.value
             """)
     List<String> findPublishedSkillTags();

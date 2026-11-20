@@ -83,7 +83,24 @@ public class AuthConfig {
                             .requestMatchers("/api/profile/**").authenticated()
                             .requestMatchers(HttpMethod.GET, "/api/jobs", "/api/jobs/**").hasRole("CANDIDATE")
                             .requestMatchers("/api/hr/jobs/**").hasRole("HR")
+                            .requestMatchers("/api/hr/resumes/**").hasRole("HR")
+                            .requestMatchers("/api/candidate/resume/**").hasRole("CANDIDATE")
+                            .requestMatchers("/api/hireu/conversations/**").hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers("/api/admin/accounts/**").hasRole("ADMIN")
+                            .requestMatchers("/api/llm-provider", "/api/llm-provider/**").hasRole("ADMIN")
+                            .requestMatchers("/api/rag-chat/sessions", "/api/rag-chat/sessions/**")
+                            .hasAnyRole("ADMIN", "HR", "CANDIDATE")
+                            .requestMatchers(HttpMethod.POST, "/api/knowledgebase/query", "/api/knowledgebase/query/stream")
+                            .hasAnyRole("ADMIN", "HR", "CANDIDATE")
+                            .requestMatchers(HttpMethod.GET, "/api/knowledgebase/list", "/api/knowledgebase/categories",
+                                    "/api/knowledgebase/category/{category}", "/api/knowledgebase/uncategorized",
+                                    "/api/knowledgebase/search", "/api/knowledgebase/stats", "/api/knowledgebase/{id:[0-9]+}",
+                                    "/api/knowledgebase/{id:[0-9]+}/download", "/api/knowledgebase/{id:[0-9]+}/text",
+                                    "/api/knowledgebase/{id:[0-9]+}/questions", "/api/knowledgebase/{id:[0-9]+}/questions/categories",
+                                    "/api/knowledgebase/{id:[0-9]+}/questions/generation-status",
+                                    "/api/knowledgebase/{id:[0-9]+}/interview-capacity")
+                            .hasAnyRole("ADMIN", "HR", "CANDIDATE")
+                            .requestMatchers("/api/knowledgebase", "/api/knowledgebase/**").hasRole("ADMIN")
                             .requestMatchers(HttpMethod.GET, "/actuator/metrics/**", "/actuator/info").hasRole("ADMIN");
                     if (properties.isSharedWorkspaceEnabled()) {
                         auth.requestMatchers("/api/**").hasRole("CANDIDATE");

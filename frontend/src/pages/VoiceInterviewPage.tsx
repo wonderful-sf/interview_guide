@@ -828,7 +828,7 @@ export default function VoiceInterviewPage() {
                   <Bot className={`w-14 h-14 ${isAiSpeaking ? 'text-primary-500' : 'text-slate-400 dark:text-slate-500'}`} />
                 </motion.div>
 
-                <div className="w-full max-w-2xl min-h-[130px] rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 px-6 py-5 text-center flex items-center justify-center">
+                <div className="w-full max-w-2xl min-h-[8.125rem] rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 px-6 py-5 text-center flex items-center justify-center">
                   <AnimatePresence mode="wait">
                     {isAiSpeaking || aiText ? (
                       <motion.p
@@ -926,7 +926,7 @@ export default function VoiceInterviewPage() {
             </div>
           </div>
 
-          <div className="h-[520px] md:h-[560px] xl:h-[calc(100vh-240px)] xl:max-h-[760px] bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
+          <div className="h-[min(32.5rem,calc(100dvh-12rem))] min-h-[24rem] bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden md:h-[min(35rem,calc(100dvh-12rem))] xl:h-[min(47.5rem,calc(100dvh-15rem))]">
             <RealtimeSubtitle
               messages={messages}
               userText={userText}

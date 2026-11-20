@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 public class RagChatSessionEntity {
     @TableId(type = IdType.AUTO)
     private Long id;
+    private Long accountId;
     private String title;
     private Integer messageCount;
     private Boolean isPinned;

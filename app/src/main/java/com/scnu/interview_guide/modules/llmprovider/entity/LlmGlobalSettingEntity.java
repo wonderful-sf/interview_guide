@@ -8,5 +8,4 @@ import lombok.Data;
 public class LlmGlobalSettingEntity {
     @TableId(type=IdType.INPUT) private Integer id;
     private String defaultChatProviderId;
-    private String defaultEmbeddingProviderId;
 }

@@ -37,6 +37,7 @@ import GenerateKnowledgeBaseQuestionsModal, {
   type GenerateQuestionsConfig,
 } from '../components/knowledgebaseInterview/GenerateKnowledgeBaseQuestionsModal';
 import QuestionCard from '../components/knowledgebaseInterview/QuestionCard';
+import { useAuth } from '../auth/AuthContext';
 import {
   getQuestionGenerationNotice,
   isQuestionGenerationActive,
@@ -70,6 +71,7 @@ interface LocationState {
 }
 
 export default function KnowledgeBaseInterviewQuestionsPage() {
+  const canManage = useAuth().session?.account?.role === 'ADMIN';
   const { knowledgeBaseId } = useParams<{ knowledgeBaseId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -420,7 +422,7 @@ export default function KnowledgeBaseInterviewQuestionsPage() {
 
   if (Number.isNaN(knowledgeBaseIdNum) || !knowledgeBase) {
     return (
-      <div className="max-w-3xl mx-auto flex flex-col items-center justify-center min-h-[320px] gap-4 text-center">
+      <div className="max-w-3xl mx-auto flex flex-col items-center justify-center min-h-[20rem] gap-4 text-center">
         <p className="text-slate-500 dark:text-slate-400">知识库不存在或已被删除</p>
         <button
           onClick={() => navigate('/knowledgebase-interview')}
@@ -433,7 +435,7 @@ export default function KnowledgeBaseInterviewQuestionsPage() {
   }
 
   return (
-    <div className="max-w-[1400px] mx-auto">
+    <div className="max-w-[87.5rem] mx-auto">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-6">
         <div className="min-w-0">
           <button
@@ -441,24 +443,24 @@ export default function KnowledgeBaseInterviewQuestionsPage() {
             className="inline-flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400 hover:text-primary-500 mb-2"
           >
             <ArrowLeft className="w-4 h-4" />
-            返回知识库面试
+            {canManage ? '返回题库管理' : '返回知识库面试'}
           </button>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white truncate">
-            题库管理：{knowledgeBase.name}
+            {canManage ? '题库管理' : '题库'} · {knowledgeBase.name}
           </h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1 truncate">
+          {canManage && <p className="text-slate-500 dark:text-slate-400 mt-1 truncate">
             维护题干、答案、追问与状态
-          </p>
+          </p>}
         </div>
-        <div className="flex gap-2 shrink-0">
-          <button
+        <div className="flex flex-wrap gap-2">
+          {!canManage && <button
             onClick={() => navigate(`/knowledgebase-interview/${knowledgeBaseIdNum}/interviews`)}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-500 text-white text-sm font-medium hover:bg-indigo-600 shadow-sm shadow-indigo-500/20 whitespace-nowrap"
           >
             <BarChart3 className="w-4 h-4" />
             查看面试记录
-          </button>
-          <button
+          </button>}
+          {canManage && <button
             onClick={() => setGenerateOpen(true)}
             disabled={generationActive}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-primary-200 dark:border-primary-800 text-primary-600 dark:text-primary-400 text-sm font-medium hover:bg-primary-50 dark:hover:bg-primary-900/20 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
@@ -467,14 +469,14 @@ export default function KnowledgeBaseInterviewQuestionsPage() {
               ? <Loader2 className="w-4 h-4 animate-spin" />
               : <Sparkles className="w-4 h-4" />}
             {generationActive ? '生成中' : '生成题目'}
-          </button>
-          <button
+          </button>}
+          {canManage && <button
             onClick={openCreateForm}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-primary-500 text-white text-sm font-medium hover:bg-primary-600 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             手动新增
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -546,7 +548,7 @@ export default function KnowledgeBaseInterviewQuestionsPage() {
         </div>
       </div>
 
-      {questions.length > 0 && (
+      {canManage && questions.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 mb-4 px-1">
           <label className="inline-flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">
             <input
@@ -617,7 +619,7 @@ export default function KnowledgeBaseInterviewQuestionsPage() {
               {generationActive && <Loader2 className="w-4 h-4 animate-spin" />}
               {generationNotice.text}
             </span>
-            {generationStatus?.questionGenStatus === 'FAILED' && (
+            {canManage && generationStatus?.questionGenStatus === 'FAILED' && (
               <button
                 type="button"
                 onClick={() => {
@@ -637,16 +639,16 @@ export default function KnowledgeBaseInterviewQuestionsPage() {
             <Loader2 className="w-8 h-8 animate-spin text-primary-500" />
           </div>
         ) : questions.length === 0 ? (
-          <div className="flex min-h-[220px] items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-slate-400 flex-col gap-3">
+          <div className="flex min-h-[13.75rem] items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-slate-400 flex-col gap-3">
             <p>当前条件下暂无题目</p>
-            <button
+            {canManage && <button
               onClick={() => setGenerateOpen(true)}
               disabled={generationActive}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-500 text-white text-sm font-medium hover:bg-primary-600 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Sparkles className="w-4 h-4" />
               生成第一批题目
-            </button>
+            </button>}
           </div>
         ) : (
           <>
@@ -656,10 +658,10 @@ export default function KnowledgeBaseInterviewQuestionsPage() {
                 question={question}
                 targetFollowUpCount={generationStatus?.questionGenConfig?.followUpCount}
                 selected={selectedIds.has(question.id)}
-                onSelect={toggleSelectOne}
-                onEdit={openEditForm}
-                onUpdateStatus={handleUpdateStatus}
-                onDelete={q => setDeleteQuestion(q)}
+                onSelect={canManage ? toggleSelectOne : undefined}
+                onEdit={canManage ? openEditForm : undefined}
+                onUpdateStatus={canManage ? handleUpdateStatus : undefined}
+                onDelete={canManage ? setDeleteQuestion : undefined}
               />
             ))}
             <Pagination

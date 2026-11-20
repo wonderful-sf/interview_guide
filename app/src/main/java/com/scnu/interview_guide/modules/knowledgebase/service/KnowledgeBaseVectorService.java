@@ -12,7 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 
@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "app.embedding", name = "enabled", havingValue = "true")
+@ConditionalOnExpression("${app.ai.providers-enabled:false} || ${app.embedding.enabled:false}")
 public class KnowledgeBaseVectorService {
     private static final int BATCH_SIZE = 10;
     private final KnowledgeBaseMapper knowledgeBaseMapper;

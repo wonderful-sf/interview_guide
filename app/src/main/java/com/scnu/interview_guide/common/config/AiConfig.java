@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.common.config;
 
+import com.scnu.interview_guide.common.ai.LlmProviderRegistry;
 import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientImpl;
 import com.openai.core.ClientOptions;
@@ -12,8 +13,10 @@ import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.http.okhttp.SpringAiOpenAiHttpClient;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 
 /**
  * 使用百炼的兼容接口创建 Spring AI 客户端
@@ -29,7 +32,11 @@ public class AiConfig {
      * 按配置创建网络客户端，由 Spring 在关闭时释放连接资源
      */
     @Bean
+    @Lazy
     public OpenAIClient openAiClient() {
+        if (!aiConfig.hasConnection()) {
+            throw new IllegalStateException("请配置文字模型地址、API Key 和模型名称");
+        }
         return createClient(aiConfig.getBaseUrl(),aiConfig.getApiKey(),aiConfig);
     }
 
@@ -76,6 +83,7 @@ public class AiConfig {
      * 沿用原项目的模型和温度配置，创建聊天模型
      */
     @Bean
+    @Lazy
     public OpenAiChatModel chatModel(@Qualifier("openAiClient") OpenAIClient openAiClient) {
         return OpenAiChatModel.builder()
                 .openAiClient(openAiClient)
@@ -93,8 +101,9 @@ public class AiConfig {
      * 创建供简历分析等业务调用的聊天客户端
      */
     @Bean
-    public ChatClient chatClient(OpenAiChatModel chatModel,org.springframework.beans.factory.ObjectProvider<com.scnu.interview_guide.common.ai.LlmProviderRegistry> providers) {
-        var registry=providers.getIfAvailable();
-        return ChatClient.builder(registry==null ? chatModel : registry.routingChatModel(chatModel)).build();
+    public ChatClient chatClient(ObjectProvider<OpenAiChatModel> chatModels, ObjectProvider<LlmProviderRegistry> providers) {
+        var registry = providers.getIfAvailable();
+        return ChatClient.builder(registry == null ? chatModels.getObject()
+                : registry.routingChatModel(() -> aiConfig.hasConnection() ? chatModels.getObject() : null)).build();
     }
 }

@@ -1,4 +1,4 @@
-import { expect, test } from '../test-support/mock-candidate';
+import { expect, mockSession, test } from '../test-support/mock-candidate';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -11,6 +11,9 @@ let forwardedHeaders: { host?: string; origin?: string };
 let rejectUploads = false;
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/auth/session', route => {
+    return page.url().endsWith('/knowledgebase/upload') ? mockSession(route, 'ADMIN') : route.fallback();
+  });
   page.on('pageerror', error => console.error('代理测试页面异常:', error.message));
 });
 

@@ -1,6 +1,7 @@
 package com.scnu.interview_guide.common.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,7 +26,10 @@ class VectorStoreConfigTests {
         properties.setDimensions(512);
         var jdbc = mock(JdbcTemplate.class);
         var model = mock(EmbeddingModel.class);
-        assertThatThrownBy(() -> new VectorStoreConfig().vectorStore(jdbc, model, properties))
+        @SuppressWarnings("unchecked")
+        var environment = (ObjectProvider<EmbeddingConfigProperties>) mock(ObjectProvider.class);
+        when(environment.getIfAvailable()).thenReturn(properties);
+        assertThatThrownBy(() -> new VectorStoreConfig().vectorStore(jdbc, model, environment))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("1024");
         verifyNoInteractions(jdbc, model);
     }

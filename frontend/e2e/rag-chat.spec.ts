@@ -1,4 +1,4 @@
-import { test, expect } from '../test-support/real-candidate';
+import { adminTest as test, expect } from '../test-support/real-candidate';
 
 test('真实上传向量化、连续问答、刷新恢复、改名置顶、取消和删除', async ({ page }) => {
   const tag = `rag-chat-browser-${Date.now()}`;

@@ -12,8 +12,5 @@ public class LlmProviderEntity {
     private String apiKeyNonce;
     private String apiKeyCiphertext;
     private String model;
-    private String embeddingModel;
-    private Integer embeddingDimensions;
-    private Boolean supportsEmbedding;
     private Double temperature;
 }

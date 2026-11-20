@@ -12,7 +12,7 @@ import {ChevronLeft, ChevronRight, Edit, MessageSquare, Pin, Plus, Trash2,} from
 
 interface KnowledgeBaseQueryPageProps {
   onBack: () => void;
-  onUpload: () => void;
+  onUpload?: () => void;
 }
 
 interface Message {
@@ -403,22 +403,22 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   };
 
   return (
-    <div className="max-w-7xl mx-auto pt-8 pb-10 px-4">
+    <div className="mx-auto w-full min-w-0 max-w-7xl pb-6">
       {/* 头部 */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white mb-1">问答助手</h1>
           <p className="text-slate-500 dark:text-slate-400 text-sm">选择知识库，向 AI 提问</p>
         </div>
-        <div className="flex gap-3">
-          <motion.button
+        <div className="flex flex-wrap gap-2">
+          {onUpload && <motion.button
             onClick={onUpload}
             className="px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-all text-sm"
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
           >
             上传知识库
-          </motion.button>
+          </motion.button>}
           <motion.button
             onClick={onBack}
             className="px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-all text-sm"
@@ -430,9 +430,9 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         </div>
       </div>
 
-      <div className="flex gap-4 h-[calc(100vh-10rem)]">
+      <div className="flex min-h-[calc(100dvh-10rem)] min-w-0 flex-col gap-3 xl:h-[calc(100dvh-10rem)] xl:min-h-0 xl:flex-row xl:gap-4">
         {/* 左侧：对话历史 */}
-        <div className="w-64 flex-shrink-0">
+        <div className="h-56 w-full min-w-0 shrink-0 xl:h-full xl:w-64">
           <div
               className="bg-white dark:bg-slate-800 rounded-2xl p-4 shadow-sm h-full flex flex-col border border-slate-100 dark:border-slate-700">
             <div className="flex items-center justify-between mb-4">
@@ -527,14 +527,14 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         </div>
 
         {/* 中间：聊天区域 */}
-        <div className="flex-1 min-w-0">
+        <div className="flex min-h-[30rem] min-w-0 flex-1 xl:min-h-0">
           <div
-              className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm flex flex-col h-full border border-slate-100 dark:border-slate-700">
+              className="flex min-w-0 flex-1 flex-col rounded-2xl border border-slate-100 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
             {selectedKbIds.size > 0 || currentSessionId !== null ? (
               <>
                 {/* 会话信息 */}
                 <div className="p-4 border-b border-slate-200 dark:border-slate-600">
-                  <h2 className="text-base font-semibold text-slate-800 dark:text-white">
+                  <h2 className="text-base font-semibold text-slate-800 [overflow-wrap:anywhere] dark:text-white">
                     {currentSessionTitle || (selectedKbIds.size === 1
                       ? knowledgeBases.find(kb => kb.id === Array.from(selectedKbIds)[0])?.name || '新对话'
                       : `${selectedKbIds.size} 个知识库 - 新对话`)}
@@ -544,7 +544,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                       const kb = knowledgeBases.find(k => k.id === kbId);
                       return kb ? (
                           <span key={kbId}
-                                className="px-2 py-0.5 bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 text-xs rounded-full">
+                                className="max-w-full rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-600 [overflow-wrap:anywhere] dark:bg-primary-900/30 dark:text-primary-400">
                           {kb.name}
                         </span>
                       ) : null;
@@ -575,7 +575,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                             className={`flex ${msg.type === 'user' ? 'justify-end' : 'justify-start'}`}
                           >
                             <div
-                              className={`max-w-[85%] rounded-2xl p-4 shadow-sm ${msg.type === 'user'
+                              className={`min-w-0 max-w-[85%] rounded-2xl p-4 shadow-sm [overflow-wrap:anywhere] ${msg.type === 'user'
                                 ? 'bg-primary-600 text-white'
                                   : 'bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-600 text-slate-800 dark:text-slate-100'
                               }`}
@@ -629,27 +629,29 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
 
                 {/* 输入区域 */}
                 <div className="p-4 border-t border-slate-200 dark:border-slate-600">
-                  <div className="flex gap-3">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                     <input
                       type="text"
                       value={question}
                       onChange={(e) => setQuestion(e.target.value)}
-                      onKeyPress={(e) => e.key === 'Enter' && !e.shiftKey && handleSubmitQuestion()}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) void handleSubmitQuestion();
+                      }}
                       placeholder="输入您的问题..."
-                      className="flex-1 px-4 py-2.5 border border-slate-200 dark:border-slate-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-white placeholder-slate-400"
+                      className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
                       disabled={loading || pendingAnswer}
                     />
                     <motion.button
                       onClick={handleSubmitQuestion}
                       disabled={!question.trim() || selectedKbIds.size === 0 || loading || pendingAnswer}
-                      className="px-5 py-2.5 bg-primary-500 text-white rounded-xl font-medium hover:bg-primary-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+                      className="whitespace-nowrap rounded-xl bg-primary-500 px-3 py-2.5 text-sm font-medium text-white transition-all hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
                       whileHover={{ scale: loading ? 1 : 1.02 }}
                       whileTap={{ scale: loading ? 1 : 0.98 }}
                     >
                       发送
                     </motion.button>
                     {loading && <button onClick={handleStopGeneration}
-                      className="px-3 text-sm text-red-600">停止生成</button>}
+                      className="col-span-2 justify-self-end px-3 text-sm text-red-600">停止生成</button>}
                   </div>
                   {errorMessage && <p role="alert" className="mt-2 text-sm text-red-600">{errorMessage}</p>}
                 </div>
@@ -660,7 +662,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                   <svg className="w-12 h-12 mx-auto mb-3 opacity-50" viewBox="0 0 24 24" fill="none">
                     <path d="M21 15C21 15.5304 20.7893 16.0391 20.4142 16.4142C20.0391 16.7893 19.5304 17 19 17H7L3 21V5C3 4.46957 3.21071 3.96086 3.58579 3.58579C3.96086 3.21071 4.46957 3 5 3H19C19.5304 3 20.0391 3.21071 20.4142 3.58579C20.7893 3.96086 21 4.46957 21 5V15Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
-                  <p className="text-sm">请先在右侧选择知识库</p>
+                  <p className="text-sm">请先选择知识库</p>
                 </div>
               </div>
             )}
@@ -671,14 +673,14 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         <AnimatePresence>
           {rightPanelOpen && (
             <motion.div
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 280, opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="flex-shrink-0 overflow-hidden"
+              className="h-80 w-full min-w-0 shrink-0 overflow-hidden xl:h-full xl:w-[min(17.5rem,28vw)]"
             >
               <div
-                  className="bg-white dark:bg-slate-800 rounded-2xl p-4 shadow-sm h-full flex flex-col w-[280px] border border-slate-100 dark:border-slate-700">
+                  className="bg-white dark:bg-slate-800 rounded-2xl p-4 shadow-sm h-full min-w-0 flex flex-col w-full border border-slate-100 dark:border-slate-700">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-base font-semibold text-slate-800 dark:text-white">选择知识库</h2>
                   <button
@@ -697,11 +699,11 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                     onChange={(e) => setSearchKeyword(e.target.value)}
                     onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
                     placeholder="搜索..."
-                    className="flex-1 px-3 py-1.5 text-sm border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-900 dark:text-white placeholder-slate-400"
+                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
                   />
                   <button
                     onClick={handleSearch}
-                    className="px-3 py-1.5 text-sm bg-primary-500 text-white rounded-lg hover:bg-primary-600"
+                    className="shrink-0 rounded-lg bg-primary-500 px-3 py-1.5 text-sm text-white hover:bg-primary-600"
                   >
                     搜索
                   </button>
@@ -737,7 +739,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                   ) : knowledgeBases.length === 0 ? (
                       <div className="text-center py-6 text-slate-500 dark:text-slate-400">
                       <p className="mb-2 text-sm">{searchKeyword ? '未找到' : '暂无知识库'}</p>
-                      {!searchKeyword && (
+                      {!searchKeyword && onUpload && (
                         <button onClick={onUpload} className="text-primary-500 hover:text-primary-600 font-medium text-sm">
                           立即上传
                         </button>
@@ -813,10 +815,10 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         {!rightPanelOpen && (
           <button
             onClick={() => setRightPanelOpen(true)}
-            className="flex-shrink-0 w-10 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+            className="flex min-h-10 w-full shrink-0 items-center justify-center rounded-2xl border border-slate-100 bg-white shadow-sm transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 xl:h-full xl:w-10"
             title="展开知识库面板"
           >
-            <ChevronRight className="w-5 h-5 text-slate-400" />
+            <ChevronRight className="w-5 h-5 rotate-90 text-slate-400 xl:rotate-0" />
           </button>
         )}
       </div>

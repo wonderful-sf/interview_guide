@@ -1,4 +1,4 @@
-import { test, expect } from '../test-support/real-candidate';
+import { adminTest as test, expect } from '../test-support/real-candidate';
 import { readFile } from 'node:fs/promises';
 
 test('真实文档上传、重复上传、分类、搜索、下载和删除，未向量化时不轮询', async ({ page }) => {
@@ -30,21 +30,21 @@ test('真实文档上传、重复上传、分类、搜索、下载和删除，�
     await expect(page.getByText('已存在', { exact: true })).toBeVisible();
     await expect(page.getByText('已保存 · 未向量化', { exact: true })).toHaveCount(2);
     await page.getByRole('button', { name: '返回知识库', exact: true }).click();
-    const row = page.locator('tbody tr').filter({ has: page.getByText(tag, { exact: true }) });
+    const row = page.getByRole('article').filter({ has: page.getByText(tag, { exact: true }) });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('未向量化');
     await expect(page.getByRole('button', { name: '问答助手', exact: true })).toBeEnabled();
-    await expect(row.getByTitle('重新向量化')).toBeEnabled();
-    await row.getByTitle('编辑分类').click();
-    await row.locator('input').fill('Java学习');
-    await row.getByTitle('保存', { exact: true }).click();
+    await expect(row.getByRole('button', { name: '生成向量' })).toBeEnabled();
+    await row.getByRole('button', { name: '编辑分类' }).click();
+    await page.getByRole('dialog').getByLabel('分类').fill('Java学习');
+    await page.getByRole('button', { name: '保存分类' }).click();
     await expect(row).toContainText('Java学习');
-    await page.getByPlaceholder('搜索知识库名称...').fill(tag);
-    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await page.getByLabel('搜索知识库', { exact: true }).fill(tag);
+    await expect(page.getByRole('article')).toHaveCount(1);
     await page.getByLabel('向量化状态').selectOption('NOT_INDEXED');
     await expect(row).toBeVisible();
     const started = page.waitForEvent('download');
-    await row.getByTitle('下载', { exact: true }).click();
+    await row.getByRole('button', { name: '下载原件' }).click();
     const download = await started;
     expect(download.suggestedFilename()).toBe(`${tag}.md`);
     expect(await readFile((await download.path())!, 'utf8')).toBe(text);
@@ -52,10 +52,10 @@ test('真实文档上传、重复上传、分类、搜索、下载和删除，�
     await page.waitForTimeout(5500);
     expect(statusQueries).toBe(0);
     expect(embeddingRequests).toBe(0);
-    await row.getByTitle('重新向量化').click();
-    await expect(page.getByRole('alert')).toHaveText('请先开启 Embedding 和后台向量化配置');
-    await row.getByTitle('删除', { exact: true }).click();
-    await page.getByRole('button', { name: '确定删除', exact: true }).click();
+    await row.getByRole('button', { name: '生成向量' }).click();
+    await expect(page.getByRole('alert')).toHaveText('请先配置向量模型并启用后台向量化');
+    await row.getByRole('button', { name: '删除', exact: true }).click();
+    await page.getByRole('button', { name: '确认删除', exact: true }).click();
     await expect(row).toHaveCount(0);
   } finally {
     for (const id of ids) await page.request.delete(`/api/knowledgebase/${id}`);

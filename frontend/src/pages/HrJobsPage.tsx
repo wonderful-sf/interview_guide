@@ -180,7 +180,7 @@ export default function HrJobsPage() {
         </div>
         <button type="button" onClick={startCreate}
           className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700">
-          <Plus size={17} aria-hidden="true" />发布岗位
+          <Plus className="size-[1.0625rem]" aria-hidden="true" />发布岗位
         </button>
       </div>
 
@@ -215,17 +215,17 @@ export default function HrJobsPage() {
                 </StatusBadge>
                 <button type="button" disabled={busyId !== null || deleting} onClick={() => startEdit(job)}
                   className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
-                  <Pencil size={15} aria-hidden="true" />编辑
+                  <Pencil className="size-[0.9375rem]" aria-hidden="true" />编辑
                 </button>
                 <button type="button" disabled={busyId !== null || deleting} onClick={() => void toggleStatus(job)}
                   className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
-                  {job.status === 'PUBLISHED' ? <CircleX size={15} aria-hidden="true" /> : <RotateCcw size={15} aria-hidden="true" />}
+                  {job.status === 'PUBLISHED' ? <CircleX className="size-[0.9375rem]" aria-hidden="true" /> : <RotateCcw className="size-[0.9375rem]" aria-hidden="true" />}
                   {busyId === job.id ? '正在更新…' : job.status === 'PUBLISHED' ? '关闭岗位' : '重新发布'}
                 </button>
                 <button type="button" disabled={busyId !== null || deleting} onClick={() => setPendingDelete(job)}
                   aria-label={`删除岗位 ${job.title}`} title="删除岗位"
                   className="grid size-10 place-items-center rounded-lg border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950">
-                  <Trash2 size={16} aria-hidden="true" />
+                  <Trash2 className="size-[1rem]" aria-hidden="true" />
                 </button>
               </div>
             </article>
@@ -299,7 +299,7 @@ export default function HrJobsPage() {
               {form.skillTags.map(tag => <li key={tag} className="inline-flex max-w-full list-none items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1.5 text-sm text-primary-800 dark:bg-primary-950 dark:text-primary-200">
                 <span className="break-all">{tag}</span>
                 <button type="button" aria-label={`移除标签 ${tag}`} onClick={() => update('skillTags', form.skillTags.filter(item => item !== tag))}
-                  className="grid size-5 shrink-0 place-items-center rounded-full hover:bg-primary-100 dark:hover:bg-primary-900"><X size={14} aria-hidden="true" /></button>
+                  className="grid size-5 shrink-0 place-items-center rounded-full hover:bg-primary-100 dark:hover:bg-primary-900"><X className="size-[0.875rem]" aria-hidden="true" /></button>
               </li>)}
             </ul>
             <p className="text-xs text-slate-500 dark:text-slate-400">最多 20 个标签，每个标签最多 40 个字符</p>
@@ -314,7 +314,7 @@ export default function HrJobsPage() {
               className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">取消</button>
             <button disabled={saving} type="submit"
               className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-              {editingId === null ? <BriefcaseBusiness size={16} aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+              {editingId === null ? <BriefcaseBusiness className="size-[1rem]" aria-hidden="true" /> : <Save className="size-[1rem]" aria-hidden="true" />}
               {saving ? '正在保存…' : editingId === null ? '发布岗位' : '保存修改'}
             </button>
           </div>
@@ -324,7 +324,7 @@ export default function HrJobsPage() {
       <ConfirmDialog
         open={pendingDelete !== null}
         title="删除岗位"
-        message={`确定删除岗位“${pendingDelete?.title ?? ''}”吗？此操作无法恢复。`}
+        message={`确定删除岗位“${pendingDelete?.title ?? ''}”吗？岗位将从管理页和招聘广场移除，已有会话和已分享简历仍可查看。`}
         confirmText="确定删除"
         confirmVariant="danger"
         loading={deleting}

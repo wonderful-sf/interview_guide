@@ -54,7 +54,7 @@ public class KnowledgeBaseInterviewService {
         var selected=new ArrayList<>(candidates);
         Collections.shuffle(selected);
         var questions=buildQuestions(selected.subList(0,request.mainQuestionCount()),request.followUpCount());
-        return sessions.createSessionFromQuestions(questions,request.llmProvider(),"knowledge-base",difficulty,
+        return sessions.createSessionFromQuestions(questions,"knowledge-base",difficulty,
                 request.knowledgeBaseId(),category);
     }
 

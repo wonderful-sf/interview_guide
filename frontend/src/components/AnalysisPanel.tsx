@@ -253,7 +253,7 @@ export default function AnalysisPanel({
               {analysis.summary || '候选人具备扎实的技术基础，有大型项目架构经验。'}
             </p>
 
-            <div className="grid grid-cols-2 gap-4 mb-4">
+            <div className="grid grid-cols-1 gap-4 mb-4 sm:grid-cols-2">
               <div className="bg-white dark:bg-slate-800 rounded-xl p-5">
                 <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 block mb-2">总分</span>
                 <span className="text-4xl font-bold text-slate-900 dark:text-white">{analysis.overallScore || 0}</span>
@@ -298,10 +298,10 @@ export default function AnalysisPanel({
             <span className="font-semibold">多维度评分</span>
           </div>
 
-          <RadarChart data={radarData} height={320} />
+          <RadarChart data={radarData} />
 
           {/* 维度得分详情 */}
-          <div className="mt-4 grid grid-cols-2 gap-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <ScoreProgressBar
               label="项目经验"
               score={projectScore}

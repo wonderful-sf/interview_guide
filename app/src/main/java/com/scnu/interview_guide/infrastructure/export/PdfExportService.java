@@ -19,11 +19,13 @@ import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import com.scnu.interview_guide.modules.interview.dto.InterviewReportDTO;
+import com.scnu.interview_guide.modules.hireuresume.dto.OnlineResumeView;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
 /** 参考原项目使用 iText 生成报告，字体随应用打包，不依赖服务器安装中文字体。 */
@@ -62,6 +64,57 @@ public class PdfExportService {
         } catch (Exception e) {
             log.error("面试报告导出失败", ErrorLogSanitizer.forLogging(e));
             throw new BusinessException(ErrorCode.EXPORT_PDF_FAILED);
+        }
+        return output.toByteArray();
+    }
+
+    /** 将 HireU 在线简历导出为中文 PDF，不包含手机号和微信号。 */
+    public byte[] exportOnlineResume(OnlineResumeView resume) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (Document document = new Document(new PdfDocument(new PdfWriter(output)), PageSize.A4)) {
+            configureFonts(document);
+            document.setMargins(40, 42, 40, 42);
+            document.setFontSize(11);
+            document.add(new Paragraph(clean(resume.fullName() == null || resume.fullName().isBlank()
+                    ? resume.nickname() : resume.fullName())).setFontSize(24).setBold()
+                    .setTextAlignment(TextAlignment.CENTER).setFontColor(ACCENT).setMarginBottom(16));
+            String personal = genderLabel(resume.gender())
+                    + (resume.age() == null ? "" : "    " + resume.age() + "岁");
+            if (!personal.isBlank()) document.add(text(personal));
+
+            addListSection(document, "求职意向", resume.jobIntentions());
+            addListSection(document, "技能标签", resume.skillTags());
+
+            if (!resume.workExperiences().isEmpty()) {
+                document.add(section("工作经历"));
+                for (var work : resume.workExperiences()) {
+                    document.add(text(clean(work.position()) + " · " + clean(work.company())
+                            + "    " + dateRange(work.startDate(), work.endDate(), work.current())).setBold());
+                    document.add(text(work.description()));
+                }
+            }
+            if (!resume.projectExperiences().isEmpty()) {
+                document.add(section("项目经历"));
+                for (var project : resume.projectExperiences()) {
+                    document.add(text(clean(project.name())
+                            + (project.role() == null || project.role().isBlank() ? "" : " · " + clean(project.role()))
+                            + "    " + dateRange(project.startDate(), project.endDate(), false)).setBold());
+                    addListSection(document, "技术", project.technologies());
+                    document.add(text(project.description()));
+                }
+            }
+            if (!resume.educationExperiences().isEmpty()) {
+                document.add(section("教育经历"));
+                for (var education : resume.educationExperiences()) {
+                    document.add(text(clean(education.school())
+                            + (education.major() == null || education.major().isBlank() ? "" : " · " + clean(education.major()))
+                            + (education.degree() == null || education.degree().isBlank() ? "" : " · " + clean(education.degree()))
+                            + "    " + dateRange(education.startDate(), education.endDate(), false)));
+                }
+            }
+        } catch (IOException | RuntimeException error) {
+            log.error("生成 HireU 在线简历 PDF 失败", ErrorLogSanitizer.forLogging(error));
+            throw new BusinessException(ErrorCode.EXPORT_PDF_FAILED, "PDF 生成失败，请稍后重试");
         }
         return output.toByteArray();
     }
@@ -152,6 +205,29 @@ public class PdfExportService {
     /** 生成正文段落并清理不支持的符号。 */
     private Paragraph text(String value) {
         return new Paragraph(clean(value)).setMarginBottom(5);
+    }
+
+    private void addListSection(Document document, String title, java.util.List<String> values) {
+        if (values == null || values.isEmpty()) return;
+        document.add(section(title));
+        document.add(text(String.join(" · ", values)));
+    }
+
+    private String dateRange(LocalDate start, LocalDate end, boolean current) {
+        String left = start == null ? "" : start.toString();
+        String right = current ? "至今" : end == null ? "" : end.toString();
+        if (left.isBlank()) return right;
+        return right.isBlank() ? left : left + " - " + right;
+    }
+
+    private String genderLabel(com.scnu.interview_guide.modules.hireuresume.enums.ResumeGender gender) {
+        if (gender == null || gender == com.scnu.interview_guide.modules.hireuresume.enums.ResumeGender.UNDISCLOSED) return "";
+        return switch (gender) {
+            case MALE -> "男";
+            case FEMALE -> "女";
+            case OTHER -> "其他";
+            case UNDISCLOSED -> "";
+        };
     }
 
     /** 为评分表添加一行维度名称和分值。 */

@@ -32,7 +32,20 @@ public class LlmProviderController {
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 30)
     @GetMapping("/default-provider") public Result<DefaultProvider> defaults() {return Result.success(service.getDefaultProvider());}
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
-    @PutMapping("/default-provider") public Result<Void> defaultChat(@RequestBody DefaultProvider r) {service.updateDefaultProvider(r);return Result.success(null);}
+    @PutMapping("/default-provider") public Result<Void> defaultChat(@Valid @RequestBody DefaultProvider r) {service.updateDefaultProvider(r);return Result.success(null);}
+
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 30)
+    @GetMapping("/embedding/config")
+    public Result<EmbeddingDTO> embedding() { return Result.success(service.getEmbedding()); }
+
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
-    @PutMapping("/default-embedding-provider") public Result<Void> defaultEmbedding(@RequestBody DefaultProvider r) {service.updateDefaultEmbeddingProvider(r);return Result.success(null);}
+    @PutMapping("/embedding/config")
+    public Result<Void> saveEmbedding(@Valid @RequestBody EmbeddingRequest request) {
+        service.saveEmbedding(request);
+        return Result.success();
+    }
+
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
+    @PostMapping("/embedding/config/test")
+    public Result<TestResult> testEmbedding() { return Result.success(service.testEmbedding()); }
 }

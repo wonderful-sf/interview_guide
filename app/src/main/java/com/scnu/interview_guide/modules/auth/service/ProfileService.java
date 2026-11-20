@@ -10,6 +10,7 @@ import com.scnu.interview_guide.infrastructure.file.FileValidationService;
 import com.scnu.interview_guide.modules.auth.dto.AccountView;
 import com.scnu.interview_guide.modules.auth.dto.PasswordChangeRequest;
 import com.scnu.interview_guide.modules.auth.dto.ProfileUpdateRequest;
+import com.scnu.interview_guide.modules.auth.dto.ProfileView;
 import com.scnu.interview_guide.modules.auth.entity.AccountEntity;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
 import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
@@ -40,13 +41,13 @@ public class ProfileService {
     private final FileValidationService fileValidation;
 
     /** 获取当前账号的个人资料。 */
-    public AccountView getProfile(AccountPrincipal principal) {
-        return accounts.getAccountView(principal.id());
+    public ProfileView getProfile(AccountPrincipal principal) {
+        return toProfileView(requireAccount(principal.id()));
     }
 
-    /** 修改登录账号和昵称；账号 ID 保持不变。 */
+    /** 修改资料；省略可选字段时保留原值，传入空字符串时清空。 */
     @Transactional
-    public AccountView updateProfile(AccountPrincipal principal, ProfileUpdateRequest request) {
+    public ProfileView updateProfile(AccountPrincipal principal, ProfileUpdateRequest request) {
         AccountPolicy.validateUsername(request.username());
         String username = AccountPolicy.normalizeUsername(request.username());
         String nickname = request.nickname().trim();
@@ -61,13 +62,19 @@ public class ProfileService {
             if (duplicate != null && !duplicate.getId().equals(account.getId())) {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "该账号已被使用");
             }
-            account.setUsername(username);
-            account.setNickname(nickname);
-            account.setUpdatedAt(LocalDateTime.now());
-            if (mapper.updateById(account) != 1) {
+            var update = Wrappers.<AccountEntity>lambdaUpdate()
+                    .eq(AccountEntity::getId, account.getId())
+                    .set(AccountEntity::getUsername, username)
+                    .set(AccountEntity::getNickname, nickname)
+                    .set(request.phone() != null, AccountEntity::getPhone, optionalValue(request.phone()))
+                    .set(request.wechat() != null, AccountEntity::getWechat, optionalValue(request.wechat()))
+                    .set(request.greetingMessage() != null, AccountEntity::getGreetingMessage,
+                            optionalValue(request.greetingMessage()))
+                    .set(AccountEntity::getUpdatedAt, LocalDateTime.now());
+            if (mapper.update(null, update) != 1) {
                 throw new BusinessException(ErrorCode.INTERNAL_ERROR, "更新个人资料失败");
             }
-            return accounts.getAccountView(account.getId());
+            return toProfileView(requireAccount(principal.id()));
         } catch (DuplicateKeyException error) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "该账号已被使用");
         }
@@ -91,7 +98,7 @@ public class ProfileService {
     }
 
     /** 上传新头像并在资料更新成功后清理旧对象。 */
-    public AccountView updateAvatar(AccountPrincipal principal, MultipartFile file) {
+    public ProfileView updateAvatar(AccountPrincipal principal, MultipartFile file) {
         fileValidation.validateFile(file, MAX_AVATAR_SIZE, "头像");
         String contentType = detectAvatarType(file);
         fileValidation.validateContentTypeByList(contentType, AVATAR_TYPES,
@@ -118,14 +125,14 @@ public class ProfileService {
             throw saveError;
         }
         deletePreviousAvatar(previousKey);
-        return accounts.getAccountView(account.getId());
+        return toProfileView(account);
     }
 
     /** 清除当前账号头像。 */
-    public AccountView deleteAvatar(AccountPrincipal principal) {
+    public ProfileView deleteAvatar(AccountPrincipal principal) {
         AccountEntity account = requireAccount(principal.id());
         String previousKey = account.getAvatarKey();
-        if (previousKey == null) return accounts.getAccountView(account.getId());
+        if (previousKey == null) return toProfileView(account);
 
         account.setAvatarKey(null);
         account.setAvatarContentType(null);
@@ -135,12 +142,17 @@ public class ProfileService {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "清除头像失败");
         }
         deletePreviousAvatar(previousKey);
-        return accounts.getAccountView(account.getId());
+        return toProfileView(account);
     }
 
     /** 下载当前账号的私有头像。 */
     public AvatarContent downloadAvatar(AccountPrincipal principal) {
-        AccountEntity account = requireAccount(principal.id());
+        return downloadAvatarForAccount(principal.id());
+    }
+
+    /** 读取已授权会话参与者的头像。 */
+    public AvatarContent downloadAvatarForAccount(Long accountId) {
+        AccountEntity account = requireAccount(accountId);
         if (account.getAvatarKey() == null || account.getAvatarContentType() == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "头像不存在");
         }
@@ -153,6 +165,16 @@ public class ProfileService {
             throw new BusinessException(ErrorCode.UNAUTHORIZED, "账号不可用，请重新登录");
         }
         return account;
+    }
+
+    private ProfileView toProfileView(AccountEntity account) {
+        AccountView view = accounts.getAccountView(account.getId());
+        return new ProfileView(view.id(), view.username(), view.nickname(), view.role(), view.avatarUrl(),
+                account.getPhone(), account.getWechat(), account.getGreetingMessage());
+    }
+
+    private String optionalValue(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private String detectAvatarType(MultipartFile file) {

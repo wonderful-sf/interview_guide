@@ -1,8 +1,23 @@
 import request from './request';
 import type { Role } from './auth';
 
-export interface Profile { id: number; username: string; nickname: string; role: Role; avatarUrl: string | null }
-export interface ProfileUpdate { username: string; nickname: string }
+export interface Profile {
+  id: number;
+  username: string;
+  nickname: string;
+  role: Role;
+  avatarUrl: string | null;
+  phone: string | null;
+  wechat: string | null;
+  greetingMessage: string | null;
+}
+export interface ProfileUpdate {
+  username: string;
+  nickname: string;
+  phone: string;
+  wechat: string;
+  greetingMessage: string;
+}
 export interface PasswordChange { currentPassword: string; newPassword: string }
 
 export const profileApi = {

@@ -21,8 +21,8 @@ export default function JobCard({ job, selected = false, onClick }: {
       {job.skillTags.length > 5 && <li className="list-none px-1 py-1 text-xs text-slate-500">+{job.skillTags.length - 5}</li>}
     </ul>}
     <div className="mt-4 flex min-w-0 items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800">
-      <span className="flex min-w-0 items-center gap-1.5 truncate"><UserRound size={14} aria-hidden="true" />{job.hrNickname}</span>
-      <span className="flex shrink-0 items-center gap-1.5"><MapPin size={14} aria-hidden="true" />{job.city}</span>
+      <span className="flex min-w-0 items-center gap-1.5 truncate"><UserRound className="size-[0.875rem]" aria-hidden="true" />{job.hrNickname}</span>
+      <span className="flex shrink-0 items-center gap-1.5"><MapPin className="size-[0.875rem]" aria-hidden="true" />{job.city}</span>
     </div>
   </button>;
 }

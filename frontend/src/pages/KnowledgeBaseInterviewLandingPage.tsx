@@ -22,6 +22,8 @@ import GenerateKnowledgeBaseQuestionsModal, {
 } from '../components/knowledgebaseInterview/GenerateKnowledgeBaseQuestionsModal';
 import KnowledgeBaseCard from '../components/knowledgebaseInterview/KnowledgeBaseCard';
 import { isQuestionGenerationActive } from './questionGenerationStatus';
+import { useAuth } from '../auth/AuthContext';
+import { ROUTES } from '../constants/routes';
 
 type SortKey = 'time' | 'name' | 'question';
 
@@ -32,6 +34,7 @@ const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
 ];
 
 export default function KnowledgeBaseInterviewLandingPage() {
+  const canManage = useAuth().session?.account?.role === 'ADMIN';
   const navigate = useNavigate();
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -177,18 +180,18 @@ export default function KnowledgeBaseInterviewLandingPage() {
   };
 
   return (
-    <div className="max-w-[1400px] mx-auto">
+    <div className="max-w-[87.5rem] mx-auto">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
             <BookOpen className="w-7 h-7 text-primary-500" />
-            知识库面试
+            {canManage ? '题库管理' : '知识库面试'}
           </h1>
           <p className="text-slate-500 dark:text-slate-400 mt-1">
-            选择知识库进入面试，或维护题库
+            {canManage ? '选择知识库维护题目' : '选择知识库开始练习'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={loadKnowledgeBases}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
@@ -196,13 +199,13 @@ export default function KnowledgeBaseInterviewLandingPage() {
             <RefreshCw className="w-4 h-4" />
             刷新
           </button>
-          <button
-            onClick={() => navigate('/knowledgebase/upload')}
+          {canManage && <button
+            onClick={() => navigate(ROUTES.knowledgebaseUpload)}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-primary-500 text-white text-sm font-medium hover:bg-primary-600 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             上传知识库
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -235,10 +238,10 @@ export default function KnowledgeBaseInterviewLandingPage() {
           <Loader2 className="w-8 h-8 animate-spin text-primary-500" />
         </div>
       ) : filteredAndSorted.length === 0 ? (
-        <div className="flex flex-col items-center justify-center min-h-[320px] rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-slate-400 gap-3">
+        <div className="flex flex-col items-center justify-center min-h-[20rem] rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-slate-400 gap-3">
           <Database className="w-10 h-10" />
           <p className="text-sm">
-            {keyword.trim() ? '没有匹配的知识库' : '暂无已完成知识库，先上传并等待向量化完成'}
+            {keyword.trim() ? '没有匹配的知识库' : '暂无已完成向量化的知识库'}
           </p>
         </div>
       ) : (
@@ -247,8 +250,8 @@ export default function KnowledgeBaseInterviewLandingPage() {
             <KnowledgeBaseCard
               key={kb.id}
               kb={kb}
-              onStart={handleStart}
-              onGenerate={handleGenerate}
+              onStart={canManage ? undefined : handleStart}
+              onGenerate={canManage ? handleGenerate : undefined}
               onManage={handleManage}
             />
           ))}

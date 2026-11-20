@@ -123,9 +123,9 @@ export default function InterviewPanel({
                 <Tooltip
                     contentStyle={{
                       backgroundColor: '#fff',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '12px',
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
+                    border: '0.0625rem solid #e2e8f0',
+                    borderRadius: '0.75rem',
+                    boxShadow: '0 0.25rem 0.75rem rgba(0,0,0,0.1)'
                   }}
                   formatter={(value) => [`${value} 分`, '得分']}
                 />

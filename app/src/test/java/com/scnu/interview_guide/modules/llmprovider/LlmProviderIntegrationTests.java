@@ -2,7 +2,8 @@ package com.scnu.interview_guide.modules.llmprovider;
 
 import com.scnu.interview_guide.modules.auth.service.AccountService;
 import com.scnu.interview_guide.support.AuthenticatedHttp;
-import com.scnu.interview_guide.common.ai.*;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
+import com.scnu.interview_guide.modules.knowledgebase.listener.*;
 import com.scnu.interview_guide.modules.llmprovider.service.*;
 import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.*;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
@@ -28,18 +29,20 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
+import static com.scnu.interview_guide.common.constant.AsyncTaskStreamConstants.*;
 
 /** 真实HTTP/数据库/pgvector及SDK请求；本地HTTP替身捕获模型与认证，绝不访问付费服务。 */
 @EnabledIfSystemProperty(named="provider.integration",matches="true")
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
-        "app.auth.shared-workspace-enabled=true",
-        "app.rate-limit.enabled=false",
+        "app.auth.shared-workspace-enabled=false",
+        "app.rate-limit.enabled=false","app.ai.rag.rewrite.enabled=false",
         "app.resume.analysis.enabled=false","app.interview.evaluation.enabled=false",
         "app.knowledge-base.vectorization.enabled=false","app.knowledge-base.question-generation.enabled=false",
         "app.storage.access-key=test-storage","app.storage.secret-key=test-storage","app.ai.config-encryption-key=provider-test-only-key"})
 class LlmProviderIntegrationTests {
     static HttpServer server;
     static final ObjectMapper JSON=new ObjectMapper();
+    static final String DOCUMENT_TEXT = "事务笔记。数据库事务保证原子性、一致性、隔离性与持久性。提交时保存结果，发生异常则回滚。".repeat(4);
     static final List<JsonNode> requests=new CopyOnWriteArrayList<>();
     static volatile CountDownLatch embeddingStarted=new CountDownLatch(0),embeddingRelease=new CountDownLatch(0);
     static String base;
@@ -52,7 +55,7 @@ class LlmProviderIntegrationTests {
                 if(exchange.getRequestURI().getPath().endsWith("embeddings")) {
                     embeddingStarted.countDown();if(!embeddingRelease.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("test timeout");
                     var data=new ArrayList<Map<String,Object>>();
-                    for(int i=0;i<body.path("input").size();i++) {float[] v=new float[1024];v[0]=1;data.add(Map.of("object","embedding","index",i,"embedding",v));}
+                    for(int i=0;i<body.path("input").size();i++) {float[] v=new float[model.equals("bad-vector") ? 8 : 1024];v[0]=1;data.add(Map.of("object","embedding","index",i,"embedding",v));}
                     response=JSON.writeValueAsBytes(Map.of("model",model,"object","list","data",data,"usage",Map.of("prompt_tokens",1,"total_tokens",1)));
                 } else if(model.equals("bad-model")) {
                     response="private-upstream-key-should-not-leak".getBytes(StandardCharsets.UTF_8);
@@ -74,12 +77,14 @@ class LlmProviderIntegrationTests {
             } catch(InterruptedException error) {Thread.currentThread().interrupt();}
             finally {exchange.close();}
         });server.start();base="http://127.0.0.1:"+server.getAddress().getPort()+"/v1";
-        r.add("app.ai.providers-enabled",() -> true);r.add("app.ai.base-url",() -> base);r.add("app.ai.api-key",() -> "test-environment");r.add("app.ai.model",() -> "environment-model");
-        r.add("app.embedding.enabled",() -> true);r.add("app.embedding.base-url",() -> base);r.add("app.embedding.api-key",() -> "test-embedding");r.add("app.embedding.model",() -> "environment-vector");r.add("app.embedding.dimensions",() -> 1024);
+        r.add("app.ai.providers-enabled", () -> true);
+        r.add("app.ai.base-url", () -> base);
+        r.add("app.ai.api-key", () -> "");
+        r.add("app.ai.model", () -> "");
+        r.add("app.embedding.enabled", () -> false);
     }
     @LocalServerPort int port;
     @Autowired LlmProviderConfigService config;
-    @Autowired LlmProviderRegistry registry;
     @Autowired @Qualifier("chatClient") ChatClient chat;
     @Autowired EmbeddingModel embedding;
     @Autowired VectorStore vectors;
@@ -89,130 +94,253 @@ class LlmProviderIntegrationTests {
     @Autowired AnswerEvaluationService evaluation;
     @Autowired QuestionGenerationService generationSubmission;
     @Autowired QuestionGenerationProperties generationProperties;
-    @Autowired com.scnu.interview_guide.modules.knowledgebase.listener.QuestionGenStreamConsumer generationConsumer;
+    @Autowired QuestionGenStreamConsumer generationConsumer;
+    @Autowired VectorizeStreamConsumer vectorConsumer;
+    @Autowired KnowledgeBaseVectorizationProperties vectorProperties;
     @Autowired org.springframework.data.redis.core.StringRedisTemplate redis;
     @Autowired JdbcTemplate jdbc;
     @Autowired AccountService testAccounts;
-    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
-    private final List<Long> kbIds=new ArrayList<>();
+
+    private final AuthenticatedHttp admin = new AuthenticatedHttp(() -> port, () -> testAccounts, AccountRole.ADMIN);
+    private final AuthenticatedHttp hr = new AuthenticatedHttp(() -> port, () -> testAccounts, AccountRole.HR);
+    private final AuthenticatedHttp candidate = new AuthenticatedHttp(() -> port, () -> testAccounts, AccountRole.CANDIDATE);
+    private final List<Long> kbIds = new ArrayList<>();
+    private final List<Long> chatIds = new ArrayList<>();
+
     @BeforeEach void setup() {
         assertThat(System.getProperty("spring.datasource.url")).contains(":55439/");
         assertThat(System.getProperty("spring.data.redis.port")).isEqualTo("16389");
-        requests.clear();embeddingStarted=new CountDownLatch(0);embeddingRelease=new CountDownLatch(0);
-        // 测试重跑复用隔离库时，仅刷新测试自身的导入种子，避免访问上次已关闭的随机端口。
-        jdbc.update("UPDATE llm_providers SET base_url=? WHERE id IN ('environment-chat','environment-embedding')",base);
-        registry.reload();
+        requests.clear();
+        embeddingStarted = new CountDownLatch(0);
+        embeddingRelease = new CountDownLatch(0);
     }
+
     @AfterEach void cleanup() {
         embeddingRelease.countDown();
-        generationConsumer.stop();generationProperties.setEnabled(false);
-        redis.delete(com.scnu.interview_guide.common.constant.AsyncTaskStreamConstants.KB_QUESTION_GEN_STREAM_KEY);
-        jdbc.update("UPDATE llm_global_settings SET default_chat_provider_id='environment-chat',default_embedding_provider_id='environment-embedding' WHERE id=1");
-        for(Long id:kbIds) documents.deleteRecord(id);
-        jdbc.update("DELETE FROM llm_providers WHERE id LIKE 'test-%'");registry.reload();
+        generationConsumer.stop();
+        generationProperties.setEnabled(false);
+        vectorConsumer.stop();
+        vectorProperties.setEnabled(false);
+        redis.delete(List.of(KB_QUESTION_GEN_STREAM_KEY, KB_VECTORIZE_STREAM_KEY));
+        for (long id : chatIds) jdbc.update("DELETE FROM rag_chat_sessions WHERE id=?", id);
+        for (long id : kbIds) documents.deleteRecord(id);
+        jdbc.update("UPDATE llm_global_settings SET default_chat_provider_id=NULL WHERE default_chat_provider_id LIKE 'test-%'");
+        jdbc.update("DELETE FROM llm_providers WHERE id LIKE 'test-%'");
+        jdbc.update("DELETE FROM llm_embedding_settings WHERE id=1");
     }
-    @AfterAll static void stop() {if(server!=null) server.stop(0);}
+
+    @AfterAll static void stop() { if (server != null) server.stop(0); }
 
     @Test void httpCrudMasksAndEncryptsKeysAndPartialUpdatePreservesSecret() throws Exception {
-        var body=Map.of("id","test-crud","baseUrl",base,"apiKey","test-provider-key","model","model-A");
-        assertThat(api("POST","",body).path("code").asInt()).isEqualTo(200);
-        assertThat(api("POST","",body).path("code").asInt()).isEqualTo(11002);
-        String cipher=jdbc.queryForObject("SELECT api_key_ciphertext FROM llm_providers WHERE id='test-crud'",String.class);
+        var body = Map.of("id", "test-crud", "baseUrl", base, "apiKey", "test-provider-key", "model", "model-A");
+        assertCode(api("POST", "", body), 200);
+        assertCode(api("POST", "", body), 11002);
+        assertThat(api("GET", "/default-provider", null).path("data").path("defaultProvider").asText()).isEqualTo("test-crud");
+        String cipher = jdbc.queryForObject("SELECT api_key_ciphertext FROM llm_providers WHERE id='test-crud'", String.class);
+        String result = api("GET", "/test-crud", null).toString();
         assertThat(cipher).doesNotContain("test-provider-key");
-        String result=api("GET","/test-crud",null).toString();assertThat(result).contains("********").doesNotContain("test-provider-key",cipher,"apiKeyNonce");
-        assertThat(api("PUT","/test-crud",Map.of("model","model-B")).path("code").asInt()).isEqualTo(200);
+        assertThat(result).contains("********").doesNotContain("test-provider-key", cipher, "apiKeyNonce");
+        assertCode(api("PUT", "/test-crud", Map.of("model", "model-B")), 200);
         assertThat(config.testProvider("test-crud").success()).isTrue();
-        assertThat(api("PUT","/test-crud",Map.of("apiKey"," ")).path("code").asInt()).isEqualTo(400);
-        assertThat(api("DELETE","/test-crud",null).path("code").asInt()).isEqualTo(200);
-        assertThat(api("GET","/test-crud",null).path("code").asInt()).isEqualTo(11001);
+        assertCode(api("PUT", "/test-crud", Map.of("apiKey", " ")), 400);
+        create("test-alternative", "model-C");
+        config.updateDefaultProvider(new DefaultProvider("test-alternative"));
+        assertCode(api("DELETE", "/test-crud", null), 200);
+        assertCode(api("GET", "/test-crud", null), 11001);
     }
 
-    @Test void defaultsRouteSyncEntityAndStreamingAndExplicitSelection() throws Exception {
-        create("test-A","model-A",false);create("test-B","model-B",false);
-        assertThat(api("PUT","/default-provider",Map.of("defaultProvider","test-A")).path("code").asInt()).isEqualTo(200);
+    @Test void defaultsRouteSynchronousStructuredAndStreamingRequests() throws Exception {
+        create("test-A", "model-A");
+        create("test-B", "model-B");
         assertThat(chat.prompt().user("hello").call().content()).isEqualTo("model-A");
         record Answer(String answer) {}
         assertThat(chat.prompt().user("give answer").call().entity(Answer.class).answer()).isEqualTo("model-A");
-        assertThat(registry.select("test-B",chat).prompt().user("hello").call().content()).isEqualTo("model-B");
-        config.updateDefaultProvider(new DefaultProvider("test-B",null));
+        assertCode(api("PUT", "/default-provider", Map.of("defaultProvider", "test-B")), 200);
         assertThat(chat.prompt().user("hello").stream().content().collectList().block()).containsExactly("model-B");
-        assertThat(api("DELETE","/test-B",null).path("code").asInt()).isEqualTo(11007);
-        config.updateProvider("test-B",new UpdateRequest(null,null,"model-C",null,null,null,null));
+        assertCode(api("DELETE", "/test-B", null), 11007);
+        config.updateProvider("test-B", new UpdateRequest(null, null, "model-C", 0.7));
         assertThat(chat.prompt().user("hello").call().content()).isEqualTo("model-C");
-        registry.reload();assertThat(chat.prompt().user("hello").call().content()).isEqualTo("model-C");
-        assertThat(api("PUT","/default-provider",Map.of("defaultProvider","missing")).path("code").asInt()).isEqualTo(11001);
+        assertThat(requests.getLast().path("temperature").asDouble()).isEqualTo(0.7);
+        assertCode(api("PUT", "/default-provider", Map.of("defaultProvider", "missing")), 11001);
     }
 
-    @Test void validatesUrlsEmbeddingDimensionAndSanitizesConnectivityErrors() throws Exception {
-        for(String url:List.of("file:///tmp/test","http://secret@localhost/v1","http://localhost/v1?key=secret")) {
-            assertThat(api("POST","",Map.of("id","test-invalid","baseUrl",url,"apiKey","test-key","model","model")).path("code").asInt()).isEqualTo(400);
+    @Test void embeddingSeparatelyValidatesConnectionAndDoesNotExposeKeys() throws Exception {
+        for (String url : List.of("file:///tmp/test", "http://secret@localhost/v1", "http://localhost/v1?key=secret")) {
+            assertCode(api("POST", "", Map.of("id", "test-invalid", "baseUrl", url, "apiKey", "test-key", "model", "model")), 400);
         }
-        assertThat(api("POST","",Map.of("id","test-invalid","baseUrl",base,"apiKey","test-key","model","model","supportsEmbedding",true,"embeddingModel","embed","embeddingDimensions",2048)).path("code").asInt()).isEqualTo(400);
-        create("test-bad","bad-model",false);
-        var result=api("POST","/test-bad/test",null);assertThat(result.path("data").path("success").asBoolean()).isFalse();
-        assertThat(result.toString()).contains("HTTP 401").doesNotContain("private-upstream-key","test-provider-key");
-        assertThat(api("PUT","/default-embedding-provider",Map.of("defaultEmbeddingProvider","test-bad")).path("code").asInt()).isEqualTo(400);
+        create("test-bad", "bad-model");
+        var result = api("POST", "/test-bad/test", null);
+        assertThat(result.path("data").path("success").asBoolean()).isFalse();
+        assertThat(result.toString()).contains("HTTP 401").doesNotContain("private-upstream-key", "test-provider-key");
+        assertCode(api("PUT", "/embedding/config", Map.of("baseUrl", base, "model", "bad-vector", "apiKey", "vector-secret")), 200);
+        assertThat(api("POST", "/embedding/config/test", null).path("data").path("success").asBoolean()).isFalse();
+        assertCode(api("PUT", "/embedding/config", Map.of("baseUrl", base, "model", "vector-A")), 200);
+        assertThat(api("POST", "/embedding/config/test", null).path("data").path("success").asBoolean()).isTrue();
+        assertThat(api("GET", "/embedding/config", null).toString()).contains("********", "1024").doesNotContain("vector-secret");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM llm_embedding_settings", Integer.class)).isEqualTo(1);
+        assertThat(api("GET", "/default-provider", null).path("data").path("defaultProvider").asText()).isEqualTo("test-bad");
     }
 
-    @Test void explicitInterviewProviderSurvivesPersistenceAndDrivesEvaluation() {
-        create("test-evaluate","evaluation-model",false);
-        var question=com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO.fromQuestionBank(0,"事务问题","MYSQL","MySQL","事务",
-                "题库标准答案",List.of("原子性"),"按要点评分","来源");
-        var session=interviews.createFromQuestions(List.of(question),"knowledge-base","mid",9999L,"MySQL","test-evaluate");
+    @Test void existingInterviewUsesCurrentPlatformDefaultForEvaluation() {
+        create("test-evaluate", "evaluation-model");
+        var question = com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO.fromQuestionBank(
+                0, "事务问题", "MYSQL", "MySQL", "事务", "题库标准答案", List.of("原子性"), "按要点评分", "来源");
+        var session = interviews.createFromQuestions(List.of(question), "knowledge-base", "mid", 9999L, "MySQL");
         try {
-            assertThat(interviews.require(session.getSessionId()).getLlmProvider()).isEqualTo("test-evaluate");
-            var report=evaluation.evaluateInterview(session.getSessionId(),"",List.of(question),"knowledge-base",session.getLlmProvider());
+            jdbc.update("UPDATE interview_sessions SET llm_provider='old-selection' WHERE session_id=?", session.getSessionId());
+            var report = evaluation.evaluateInterview(session.getSessionId(), "", List.of(question), "knowledge-base");
             assertThat(requests.getLast().path("model").asText()).isEqualTo("evaluation-model");
             assertThat(report.referenceAnswers().getFirst().referenceAnswer()).isEqualTo("题库标准答案");
-        } finally {interviews.delete(session.getSessionId());}
+        } finally { interviews.delete(session.getSessionId()); }
     }
 
-    @Test void queuedQuestionGenerationKeepsExplicitModelSelection() throws Exception {
-        create("test-generate","generation-model",false);long id=document();
-        vectors.add(List.of(new Document("事务笔记",Map.of("kb_id",Long.toString(id)))));
-        jdbc.update("UPDATE knowledge_bases SET vector_status='COMPLETED' WHERE id=?",id);
-        generationProperties.setEnabled(true);generationConsumer.start();
-        var submitted=generationSubmission.submit(id,new com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.GenerateRequest("mid",1,0,1,"test-generate"));
-        assertThat(submitted.questionGenConfig().llmProvider()).isEqualTo("test-generate");
-        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);
-        while(!generationSubmission.getStatus(id).questionGenStatus().equals("COMPLETED") && System.nanoTime()<until) Thread.sleep(30);
+    @Test void queuedQuestionGenerationUsesThePlatformDefault() throws Exception {
+        create("test-generate", "generation-model");
+        setEmbedding("vector-A");
+        long id = indexedDocument();
+        generationProperties.setEnabled(true);
+        generationConsumer.start();
+        var request = new com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.GenerateRequest("mid", 1, 0, 1, "old-selection");
+        var submitted = generationSubmission.submit(id, request);
+        assertThat(submitted.questionGenConfig().llmProvider()).isNull();
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+        while (!generationSubmission.getStatus(id).questionGenStatus().equals("COMPLETED") && System.nanoTime() < until) Thread.sleep(50);
         assertThat(generationSubmission.getStatus(id).questionGenStatus()).isEqualTo("COMPLETED");
-        assertThat(requests.stream().filter(r -> r.path("messages").isArray()).map(r -> r.path("model").asText())).containsExactly("generation-model");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM knowledge_base_questions WHERE knowledge_base_id=?",Integer.class,id)).isEqualTo(1);
+        assertThat(requests.stream().filter(body -> body.path("messages").isArray()).map(body -> body.path("model").asText()))
+                .containsExactly("generation-model");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM knowledge_base_questions WHERE knowledge_base_id=?", Integer.class, id))
+                .isEqualTo(1);
     }
 
-    @Test void switchingEmbeddingInvalidatesFormalVectorsAndRejectsBusyTasks() throws Exception {
-        create("test-vector","model-vector",true);long id=document();
-        vectors.add(List.of(new Document("事务笔记",Map.of("kb_id",Long.toString(id)))));
-        jdbc.update("UPDATE knowledge_bases SET vector_status='COMPLETED',chunk_count=1 WHERE id=?",id);
-        assertThat(search.similaritySearch("事务",List.of(id),3,0.2)).hasSize(1);
-        config.updateDefaultEmbeddingProvider(new DefaultProvider(null,"test-vector"));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM vector_store",Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT vector_status FROM knowledge_bases WHERE id=?",String.class,id)).isEqualTo("NOT_INDEXED");
-        assertThat(embedding.embed("hello")).hasSize(1024);assertThat(requests.getLast().path("model").asText()).isEqualTo("vector-test-vector");
-        jdbc.update("UPDATE knowledge_bases SET vector_status='PENDING' WHERE id=?",id);
-        assertThat(api("PUT","/default-embedding-provider",Map.of("defaultEmbeddingProvider","environment-embedding")).path("code").asInt()).isEqualTo(400);
-        assertThat(config.getDefaultProvider().defaultEmbeddingProvider()).isEqualTo("test-vector");
+    @Test void switchingEmbeddingRebuildsExistingDocumentsAndPreservesVectorsOnKeyRotation() throws Exception {
+        setEmbedding("vector-A");
+        long id = indexedDocument();
+        assertThat(search.similaritySearch("事务", List.of(id), 3, 0.2)).hasSize(1);
+        config.saveEmbedding(new EmbeddingRequest(base, "new-test-key", "vector-A"));
+        assertThat(vectorStatus(id)).isEqualTo("COMPLETED");
+        vectorProperties.setEnabled(true);
+        assertCode(api("PUT", "/embedding/config", Map.of("baseUrl", base, "model", "vector-B")), 200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM vector_store", Integer.class)).isZero();
+        assertThat(vectorStatus(id)).isEqualTo("PENDING");
+        assertCode(api("PUT", "/embedding/config", Map.of("baseUrl", base, "model", "vector-C")), 400);
+        assertThat(config.getEmbedding().model()).isEqualTo("vector-B");
+        vectorConsumer.start();
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(16);
+        while (!"COMPLETED".equals(vectorStatus(id)) && System.nanoTime() < until) Thread.sleep(50);
+        assertThat(vectorStatus(id)).isEqualTo("COMPLETED");
+        assertThat(search.similaritySearch("事务", List.of(id), 3, 0.2)).hasSize(1);
+        assertThat(requests.getLast().path("model").asText()).isEqualTo("vector-B");
+        assertThat(embedding.embed("hello")).hasSize(1024);
     }
 
     @Test void switchWaitsForWholeQueryBeforeInvalidatingOldSpace() throws Exception {
-        create("test-vector","model-vector",true);long id=document();
-        vectors.add(List.of(new Document("事务笔记",Map.of("kb_id",Long.toString(id)))));
-        jdbc.update("UPDATE knowledge_bases SET vector_status='COMPLETED' WHERE id=?",id);
-        embeddingStarted=new CountDownLatch(1);embeddingRelease=new CountDownLatch(1);
-        try(var executor=Executors.newVirtualThreadPerTaskExecutor()) {
-            var query=executor.submit(() -> search.similaritySearch("事务",List.of(id),2,0.2));
-            assertThat(embeddingStarted.await(5,TimeUnit.SECONDS)).isTrue();
-            var switchStarted=new CountDownLatch(1);
-            var change=executor.submit(() -> {switchStarted.countDown();config.updateDefaultEmbeddingProvider(new DefaultProvider(null,"test-vector"));});
-            assertThat(switchStarted.await(2,TimeUnit.SECONDS)).isTrue();
-            assertThatThrownBy(() -> change.get(150,TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-            embeddingRelease.countDown();assertThat(query.get(5,TimeUnit.SECONDS)).hasSize(1);change.get(5,TimeUnit.SECONDS);
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM vector_store",Integer.class)).isZero();
+        setEmbedding("vector-A");
+        long id = indexedDocument();
+        embeddingStarted = new CountDownLatch(1);
+        embeddingRelease = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var query = executor.submit(() -> search.similaritySearch("事务", List.of(id), 2, 0.2));
+            assertThat(embeddingStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            var switchStarted = new CountDownLatch(1);
+            var change = executor.submit(() -> { switchStarted.countDown(); setEmbedding("vector-B"); });
+            assertThat(switchStarted.await(2, TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> change.get(150, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            embeddingRelease.countDown();
+            assertThat(query.get(5, TimeUnit.SECONDS)).hasSize(1);
+            change.get(5, TimeUnit.SECONDS);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM vector_store", Integer.class)).isZero();
+            assertThat(vectorStatus(id)).isEqualTo("NOT_INDEXED");
+        } finally { embeddingRelease.countDown(); }
+    }
+
+    @Test void globalDocumentsAreReadOnlyForHrAndCandidatesAndChatsBelongToTheirAccounts() throws Exception {
+        create("test-shared", "platform-chat");
+        setEmbedding("platform-vector");
+        long id = indexedDocument();
+        String document = "/api/knowledgebase/" + id;
+        String sessions = "/api/rag-chat/sessions";
+        assertCode(call(admin, "PUT", document + "/category", Map.of("category", "事务")), 200);
+        for (var user : List.of(hr, candidate)) {
+            assertCode(call(user, "GET", "/api/llm-provider/list", null), 403);
+            assertCode(call(user, "PUT", "/api/llm-provider/embedding/config", Map.of("baseUrl", base, "model", "x")), 403);
+            assertCode(call(user, "POST", "/api/knowledgebase/upload", null), 403);
+            assertCode(call(user, "PUT", document + "/category", Map.of("category", "x")), 403);
+            assertCode(call(user, "POST", document + "/revectorize", null), 403);
+            assertCode(call(user, "POST", document + "/questions/generate", Map.of()), 403);
+            assertCode(call(user, "DELETE", document, null), 403);
+            assertThat(call(user, "GET", "/api/knowledgebase/search?keyword=provider", null).path("data").get(0).path("id").asLong()).isEqualTo(id);
+            assertThat(call(user, "GET", document + "/text", null).path("data").asText()).isEqualTo(DOCUMENT_TEXT);
+        }
+
+        long hrSession = call(hr, "POST", sessions, Map.of("knowledgeBaseIds", List.of(id))).path("data").path("id").asLong();
+        assertThat(hrSession).isPositive();
+        chatIds.add(hrSession);
+        String hrPath = sessions + "/" + hrSession;
+        assertThat(call(candidate, "GET", sessions, null).path("data").size()).isZero();
+        assertCode(call(candidate, "GET", hrPath, null), 404);
+        assertCode(call(candidate, "PUT", hrPath + "/pin", null), 404);
+        assertCode(call(candidate, "POST", hrPath + "/messages/cancel", null), 404);
+        assertCode(call(candidate, "DELETE", hrPath, null), 404);
+
+        long candidateSession = call(candidate, "POST", sessions, Map.of("knowledgeBaseIds", List.of(id))).path("data").path("id").asLong();
+        assertThat(candidateSession).isPositive();
+        chatIds.add(candidateSession);
+        assertCode(call(hr, "GET", sessions + "/" + candidateSession, null), 404);
+        for (var account : Map.of(hr, hrSession, candidate, candidateSession).entrySet()) {
+            var response = account.getKey().send(request("POST", sessions + "/" + account.getValue() + "/messages/stream", Map.of("question", "事务是什么")),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.body()).contains("platform-chat");
         }
     }
 
-    private void create(String id,String model,boolean vector) {config.createProvider(new CreateRequest(id,base,"test-provider-key",model,vector ? "vector-"+id:null,1024,vector,0.2));}
-    private long document() {var e=new KnowledgeBaseEntity();e.setFileHash(UUID.randomUUID().toString());e.setName("provider test");e.setOriginalFilename("test.txt");e.setFileSize(1L);e.setContentType("text/plain");e.setStorageKey("test");e.setStorageUrl("http://test.invalid");e.setDocumentText("事务笔记");e.setTextLength(4);documents.save(e);kbIds.add(e.getId());return e.getId();}
-    private JsonNode api(String method,String suffix,Object body) throws Exception {var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/llm-provider"+suffix)).header("Content-Type","application/json");b.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));return JSON.readTree(http.send(b.build(),HttpResponse.BodyHandlers.ofString()).body());}
+    private String vectorStatus(long id) {
+        return jdbc.queryForObject("SELECT vector_status FROM knowledge_bases WHERE id=?", String.class, id);
+    }
+
+    private void create(String id, String model) {
+        config.createProvider(new CreateRequest(id, base, "test-provider-key", model, 0.2));
+    }
+
+    private void setEmbedding(String model) {
+        config.saveEmbedding(new EmbeddingRequest(base, "test-vector-key", model));
+    }
+
+    private long indexedDocument() {
+        var document = new KnowledgeBaseEntity();
+        document.setFileHash(UUID.randomUUID().toString());
+        document.setName("provider test");
+        document.setOriginalFilename("test.txt");
+        document.setFileSize(12L);
+        document.setContentType("text/plain");
+        document.setStorageKey("test");
+        document.setStorageUrl("http://test.invalid");
+        document.setDocumentText(DOCUMENT_TEXT);
+        document.setTextLength(DOCUMENT_TEXT.length());
+        documents.save(document);
+        long id = document.getId();
+        kbIds.add(id);
+        vectors.add(List.of(new Document("事务笔记", Map.of("kb_id", Long.toString(id)))));
+        jdbc.update("UPDATE knowledge_bases SET vector_status='COMPLETED',chunk_count=1 WHERE id=?", id);
+        return id;
+    }
+
+    private JsonNode api(String method, String suffix, Object body) throws Exception {
+        return call(admin, method, "/api/llm-provider" + suffix, body);
+    }
+
+    private JsonNode call(AuthenticatedHttp user, String method, String path, Object body) throws Exception {
+        return JSON.readTree(user.send(request(method, path, body), HttpResponse.BodyHandlers.ofString()).body());
+    }
+
+    private HttpRequest request(String method, String path, Object body) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/json")
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
+                .build();
+    }
+
+    private void assertCode(JsonNode response, int expected) {
+        assertThat(response.path("code").asInt()).as(response.toString()).isEqualTo(expected);
+    }
 }

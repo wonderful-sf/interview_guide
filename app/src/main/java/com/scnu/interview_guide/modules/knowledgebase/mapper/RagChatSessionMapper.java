@@ -10,6 +10,9 @@ public interface RagChatSessionMapper extends BaseMapper<RagChatSessionEntity> {
     @Select("SELECT * FROM rag_chat_sessions WHERE id=#{id} FOR UPDATE")
     RagChatSessionEntity findForUpdate(@Param("id") Long id);
 
+    @Select("SELECT * FROM rag_chat_sessions WHERE id=#{id} AND account_id=#{accountId} FOR UPDATE")
+    RagChatSessionEntity findOwnedForUpdate(@Param("id") Long id, @Param("accountId") Long accountId);
+
     @Select("SELECT knowledge_base_id FROM rag_session_knowledge_bases WHERE session_id=#{id} ORDER BY selection_order")
     List<Long> knowledgeBaseIds(@Param("id") Long id);
 

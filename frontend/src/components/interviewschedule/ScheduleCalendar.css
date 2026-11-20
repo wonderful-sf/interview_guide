@@ -2,12 +2,12 @@
 
 /* Increase time slot height in week and day views */
 .rbc-time-view .rbc-time-content .rbc-timeslot-group {
-  min-height: 60px !important;
+  min-height: 3.75rem !important;
 }
 
 /* Ensure events have minimum height */
 .rbc-event {
-  min-height: 50px !important;
+  min-height: 3.125rem !important;
 }
 
 /* Month view events don't need minimum height */
@@ -22,22 +22,22 @@
 
 /* Set time slot height */
 .rbc-time-view .rbc-time-slot {
-  height: 30px !important;
+  height: 1.875rem !important;
 }
 
 /* Style time slot borders for light mode */
 .rbc-day-slot .rbc-time-slot {
-  border-top: 1px solid #f1f5f9 !important;
+  border-top: 0.0625rem solid #f1f5f9 !important;
 }
 
 /* Style time slot borders for dark mode */
 .dark .rbc-day-slot .rbc-time-slot {
-  border-top: 1px solid rgba(71, 85, 105, 0.3) !important;
+  border-top: 0.0625rem solid rgba(71, 85, 105, 0.3) !important;
 }
 
 /* Improve event label readability */
 .rbc-event-label {
-  font-size: 11px !important;
+  font-size: 0.6875rem !important;
   font-weight: 500 !important;
 }
 
@@ -48,14 +48,14 @@
 
 /* Better spacing for month view */
 .rbc-month-row {
-  min-height: 100px !important;
+  min-height: 6.25rem !important;
 }
 
 /* Improve calendar header styling */
 .rbc-header {
-  padding: 12px 8px !important;
+  padding: 0.75rem 0.5rem !important;
   font-weight: 600 !important;
-  font-size: 13px !important;
+  font-size: 0.8125rem !important;
 }
 
 /* Dark mode calendar header */

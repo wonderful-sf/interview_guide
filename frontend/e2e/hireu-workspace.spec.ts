@@ -64,10 +64,6 @@ test('求职者可按技术标签筛选并在岗位卡片和详情中查看标�
   await expect(page.getByText('¥15,000-¥25,000/月')).toBeVisible();
   await expect(page.getByRole('heading', { name: '技术标签' })).toBeVisible();
   await expect(page.getByText('PostgreSQL', { exact: true })).toBeVisible();
-  const detailUrl = page.url();
-  await page.getByRole('button', { name: '立即沟通' }).click();
-  await expect(page).toHaveURL(detailUrl);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: '返回招聘广场' }).click();
   await expect(page).toHaveURL(/\/jobs\?/);
   await expect(page.getByLabel('搜索岗位')).toHaveValue('Java');
@@ -122,12 +118,27 @@ test('HR 可通过弹窗维护岗位，卡片展示状态且删除前确认', as
     }
     return route.fulfill({ status: 404, json: { code: 404, message: '岗位不存在', data: null } });
   });
+  await page.route('**/api/hr/resumes', route => route.fulfill(ok([])));
 
   await page.goto('/hr');
   const navigation = page.getByRole('navigation', { name: '主导航' });
-  await expect(navigation.getByRole('link')).toHaveCount(2);
-  await expect(navigation.getByRole('link', { name: '岗位管理' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: '全局知识库' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: '问答助手' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: '模型供应商' })).toHaveCount(0);
+  const jobsLink = navigation.getByRole('link', { name: '岗位管理' });
+  const resumesLink = navigation.getByRole('link', { name: '简历广场' });
+  await expect(jobsLink).toBeVisible();
+  await expect(jobsLink).toHaveClass(/bg-primary-50/);
+  await expect(resumesLink).not.toHaveClass(/\bbg-primary-50\b/);
   await expect(navigation.getByRole('link', { name: '个人中心' })).toBeVisible();
+  await resumesLink.click();
+  await expect(page).toHaveURL(/\/hr\/resumes$/);
+  await expect(resumesLink).toHaveClass(/bg-primary-50/);
+  await expect(jobsLink).not.toHaveClass(/\bbg-primary-50\b/);
+  await jobsLink.click();
+  await expect(page).toHaveURL(/\/hr$/);
+  await expect(jobsLink).toHaveClass(/bg-primary-50/);
+
   await page.getByRole('button', { name: '发布岗位' }).click();
   const publishModal = page.getByRole('dialog', { name: '发布岗位' });
   await expect(publishModal).toBeVisible();
@@ -211,7 +222,8 @@ test('管理员创建和删除账号前确认，状态位于账号卡片操作�
 
   await page.goto('/admin');
   const navigation = page.getByRole('navigation', { name: '主导航' });
-  await expect(navigation.getByRole('link')).toHaveCount(2);
+  await expect(navigation.getByRole('link', { name: '模型供应商' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: '知识库管理' })).toBeVisible();
   await expect(navigation.getByRole('link', { name: '账号管理' })).toBeVisible();
   await expect(navigation.getByRole('link', { name: '个人中心' })).toBeVisible();
   const self = page.locator('article').filter({ hasText: 'admin' }).first();
@@ -236,7 +248,7 @@ test('管理员创建和删除账号前确认，状态位于账号卡片操作�
   await expect(hr).toHaveCount(0);
 });
 
-test('个人中心可更新账号和昵称', async ({ page }) => {
+test('个人中心可更新账号和昵称', async ({ page }, testInfo) => {
   await mockSession(page, 'CANDIDATE', 'faj');
   let profile = { id: 3, username: 'faj', nickname: '用户faj', role: 'CANDIDATE', avatarUrl: null };
   await page.route('**/api/profile', async route => {
@@ -244,20 +256,41 @@ test('个人中心可更新账号和昵称', async ({ page }) => {
     profile = { ...profile, ...route.request().postDataJSON() };
     return route.fulfill(ok(profile));
   });
+  await page.route('**/api/candidate/resume', route => route.fulfill(ok({
+    id: null, candidateAccountId: 3, nickname: '用户faj', avatarUrl: null, fullName: null, gender: null,
+    age: null, jobIntentions: [], skillTags: [], workExperiences: [], projectExperiences: [],
+    educationExperiences: [], isPublic: true, updatedAt: null,
+  })));
   await page.route('**/api/jobs/tags', route => route.fulfill(ok([])));
   await page.route('**/api/jobs', route => route.fulfill(ok([])));
 
   await page.goto('/profile');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('aside').first()).toHaveCSS('width', '80px');
   await expect(page.getByRole('heading', { name: '个人中心' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '资料与头像' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '修改密码' })).toBeVisible();
-  await expect(page.locator('section.rounded-xl').first()).toHaveCSS('border-radius', '12px');
-  await expect(page.locator('form.rounded-xl').first()).toHaveCSS('border-radius', '12px');
-  await expect(page.getByText('密码至少需要 6 个字符')).toBeVisible();
-  await page.getByLabel('账号', { exact: true }).fill('faj2');
-  await page.getByLabel('昵称', { exact: true }).fill('小帆');
-  await page.getByRole('button', { name: '保存资料' }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const profileAction = page.getByRole('button', { name: /个人资料/ });
+  await expect(profileAction).toBeVisible();
+  await expect(profileAction).toHaveCSS('border-radius', '12px');
+  await expect(page.getByRole('button', { name: /在线简历/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /修改密码/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('profile-actions-mobile.png') });
+
+  await profileAction.click();
+  const profileDialog = page.getByRole('dialog', { name: '个人资料' });
+  await expect(profileDialog).toBeVisible();
+  await expect(profileDialog.locator('div.rounded-2xl')).toHaveCSS('opacity', '1');
+  await expect(profileDialog.getByRole('button', { name: '保存资料' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath('profile-details-modal-mobile.png') });
+  await profileDialog.getByLabel('账号', { exact: true }).fill('faj2');
+  await profileDialog.getByLabel('昵称', { exact: true }).fill('小帆');
+  await profileDialog.getByRole('button', { name: '保存资料' }).click();
   await expect(page.getByRole('status')).toHaveText('个人资料已保存');
+
+  await page.getByRole('button', { name: /修改密码/ }).click();
+  const passwordDialog = page.getByRole('dialog', { name: '修改密码' });
+  await expect(passwordDialog.getByText('密码至少需要 6 个字符')).toBeVisible();
 });
 
 test('登录页沿用产品卡片和控件圆角', async ({ page }) => {
@@ -269,4 +302,43 @@ test('登录页沿用产品卡片和控件圆角', async ({ page }) => {
   await expect(page.locator('.hireu-role-grid')).toHaveCSS('border-radius', '12px');
   await expect(page.locator('.hireu-field input').first()).toHaveCSS('border-radius', '12px');
   await expect(page.locator('.hireu-submit')).toHaveCSS('border-radius', '12px');
+});
+
+test('三种角色的主要页面适配常用视口宽度', async ({ page }) => {
+  let activeRole: 'HR' | 'CANDIDATE' | 'ADMIN' = 'CANDIDATE';
+  const profile = {
+    id: 3, username: 'faj', nickname: '用户faj', role: 'CANDIDATE', avatarUrl: null,
+    phone: null, wechat: null, greetingMessage: null,
+  };
+  await page.route('**/api/profile', route => route.fulfill(ok({ ...profile, role: activeRole })));
+  await page.route('**/api/jobs**', route => route.fulfill(ok([])));
+  await page.route('**/api/hireu/conversations**', route => route.fulfill(ok([])));
+  await page.route('**/api/hr/jobs**', route => route.fulfill(ok([])));
+  await page.route('**/api/hr/resumes**', route => route.fulfill(ok([])));
+  await page.route('**/api/admin/accounts**', route => route.fulfill(ok([])));
+
+  const pages = [
+    { role: 'CANDIDATE', path: '/jobs' },
+    { role: 'CANDIDATE', path: '/messages' },
+    { role: 'CANDIDATE', path: '/profile' },
+    { role: 'HR', path: '/hr' },
+    { role: 'HR', path: '/hr/resumes' },
+    { role: 'ADMIN', path: '/admin' },
+  ] as const;
+  const widths = [320, 390, 768, 1024, 1440];
+
+  test.setTimeout(60_000);
+  for (const item of pages) {
+    activeRole = item.role;
+    const username = item.role === 'HR' ? 'hrhr' : item.role === 'ADMIN' ? 'admin' : 'faj';
+    await mockSession(page, item.role, username);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(item.path);
+    await expect(page.locator('main').first()).toBeVisible();
+
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  }
 });

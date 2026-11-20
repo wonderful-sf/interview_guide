@@ -61,7 +61,7 @@ export default function InterviewMessageBubble({
       animate={{ opacity: 1, x: 0 }}
       className="flex items-start gap-3 justify-end"
     >
-      <div className="flex-1 max-w-[80%]">
+      <div className="min-w-0 max-w-[80%] flex-1">
         <div
           className={`rounded-2xl rounded-tr-none p-4 leading-relaxed bg-primary-500 text-white ${
             highlight ? 'border border-primary-400/70 bg-primary-500/90' : ''

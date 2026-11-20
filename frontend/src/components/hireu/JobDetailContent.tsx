@@ -7,11 +7,16 @@ import {
   type HireUJob,
 } from '../../api/hireuJobs';
 
-export default function JobDetailContent({ job, onBack }: { job: HireUJob; onBack?: () => void }) {
+export default function JobDetailContent({ job, onBack, onCommunicate, communicating = false }: {
+  job: HireUJob;
+  onBack?: () => void;
+  onCommunicate?: () => void;
+  communicating?: boolean;
+}) {
   return <article className="min-w-0">
     {onBack && <button type="button" onClick={onBack}
       className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
-      <ArrowLeft size={17} aria-hidden="true" />返回招聘广场
+      <ArrowLeft className="size-[1.0625rem]" aria-hidden="true" />返回招聘广场
     </button>}
     <header className="border-b border-slate-200 pb-5 dark:border-slate-700">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -19,18 +24,19 @@ export default function JobDetailContent({ job, onBack }: { job: HireUJob; onBac
           <h1 className="text-xl font-semibold leading-snug text-slate-900 dark:text-slate-50">{job.title}</h1>
           <p className="mt-2 text-lg font-semibold text-rose-600 dark:text-rose-400">{formatMonthlySalary(job)}</p>
         </div>
-        <button type="button" className="min-h-10 shrink-0 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700">
-          立即沟通
+        <button type="button" onClick={onCommunicate} disabled={!onCommunicate || communicating}
+          className="min-h-10 shrink-0 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60">
+          {communicating ? '正在发起' : '立即沟通'}
         </button>
       </div>
       <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
-        <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={16} />{employmentTypeLabels[job.employmentType]}</span>
-        <span className="inline-flex items-center gap-1.5"><MapPin size={16} />{job.city}</span>
-        <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness size={16} />{experienceLevelLabels[job.experienceLevel]}</span>
-        <span className="inline-flex items-center gap-1.5"><GraduationCap size={16} />{educationLevelLabels[job.educationLevel]}</span>
+        <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness className="size-[1rem]" />{employmentTypeLabels[job.employmentType]}</span>
+        <span className="inline-flex items-center gap-1.5"><MapPin className="size-[1rem]" />{job.city}</span>
+        <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness className="size-[1rem]" />{experienceLevelLabels[job.experienceLevel]}</span>
+        <span className="inline-flex items-center gap-1.5"><GraduationCap className="size-[1rem]" />{educationLevelLabels[job.educationLevel]}</span>
       </div>
       <div className="mt-4 inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
-        <UserRound size={17} aria-hidden="true" />HR：{job.hrNickname}
+        <UserRound className="size-[1.0625rem]" aria-hidden="true" />HR：{job.hrNickname}
       </div>
     </header>
     {job.skillTags.length > 0 && <section className="border-b border-slate-200 py-5 dark:border-slate-700">

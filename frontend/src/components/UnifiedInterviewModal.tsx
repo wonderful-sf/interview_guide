@@ -143,7 +143,7 @@ export default function UnifiedInterviewModal({
                     <label className="flex items-center gap-2 mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
                       面试模式
                     </label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {([
                         {
                           value: 'text' as InterviewMode,
@@ -178,12 +178,12 @@ export default function UnifiedInterviewModal({
                               <p className={`font-semibold text-sm flex items-center gap-2 ${selected ? 'text-primary-700 dark:text-primary-300' : 'text-slate-900 dark:text-white'}`}>
                                 <span>{opt.label}</span>
                                 {opt.recommended && (
-                                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                  <span className="px-1.5 py-0.5 rounded-full text-[0.625rem] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
                                     推荐
                                   </span>
                                 )}
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">{opt.desc}</p>
+                              <p className="text-[0.6875rem] text-slate-500 dark:text-slate-400">{opt.desc}</p>
                             </div>
                           </button>
                         );
@@ -203,7 +203,7 @@ export default function UnifiedInterviewModal({
                       <span className="text-sm">加载中...</span>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {config.skills.map(skill => {
                         const selected = config.skillId === skill.id;
                         const IconComponent = getSkillIcon(skill.id);
@@ -230,7 +230,7 @@ export default function UnifiedInterviewModal({
                               <span className={`text-xs font-medium block truncate ${selected ? 'text-primary-700 dark:text-primary-300' : 'text-slate-700 dark:text-slate-300'}`}>
                                 {skill.name}
                               </span>
-                              <span className="text-[10px] text-slate-400 truncate block">
+                              <span className="text-[0.625rem] text-slate-400 truncate block">
                                 {skill.description}
                               </span>
                             </div>
@@ -304,7 +304,7 @@ export default function UnifiedInterviewModal({
                                 className="px-3 py-1 text-xs font-medium rounded-full bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300"
                               >
                                 {cat.label}
-                                <span className="ml-1 text-[10px] text-primary-500">({cat.priority})</span>
+                                <span className="ml-1 text-[0.625rem] text-primary-500">({cat.priority})</span>
                               </span>
                             ))}
                           </div>
@@ -324,7 +324,7 @@ export default function UnifiedInterviewModal({
                   <label className="flex items-center gap-2 mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
                     难度
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     {DIFFICULTY_OPTIONS.map(opt => {
                       const selected = config.difficulty === opt.value;
                       return (
@@ -340,7 +340,7 @@ export default function UnifiedInterviewModal({
                           <p className={`text-sm font-semibold ${selected ? 'text-primary-700 dark:text-primary-300' : 'text-slate-700 dark:text-slate-300'}`}>
                             {opt.label}
                           </p>
-                          <p className="text-[11px] text-slate-400">{opt.desc}</p>
+                          <p className="text-[0.6875rem] text-slate-400">{opt.desc}</p>
                         </button>
                       );
                     })}

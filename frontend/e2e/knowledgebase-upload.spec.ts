@@ -1,4 +1,6 @@
 import { expect, test } from '../test-support/mock-candidate';
+
+test.use({ mockRole: 'ADMIN' });
 import { type Page, type Route } from '@playwright/test';
 
 const fixture = (name: string) => ({

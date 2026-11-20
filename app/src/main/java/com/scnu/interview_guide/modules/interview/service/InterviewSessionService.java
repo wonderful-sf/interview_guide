@@ -19,9 +19,6 @@ public class InterviewSessionService {
     private final ResumePersistenceService resumes;
     private final InterviewSessionCache cache;
     private final EvaluateStreamProducer producer;
-    private com.scnu.interview_guide.common.ai.LlmProviderRegistry registry;
-    @org.springframework.beans.factory.annotation.Autowired
-    void setRegistry(com.scnu.interview_guide.common.ai.LlmProviderRegistry registry) {this.registry=registry;}
 
     /** 根据幂等键或简历锁创建会话，刷新重试复用持久化结果。 */
     public InterviewSessionDTO createSession(CreateInterviewRequest request) {
@@ -36,7 +33,6 @@ public class InterviewSessionService {
 
     /** 先找可复用会话；有简历 ID 时使用数据库正文，避免前端传入不同版本。 */
     private InterviewSessionDTO createInternal(CreateInterviewRequest request) {
-        registry.validate(request.llmProvider());
         var prior = persistence.findByRequestId(request.requestId());
         if (prior.isPresent()) return dto(prior.get());
         String text = request.resumeText() == null ? "" : request.resumeText();
@@ -50,7 +46,7 @@ public class InterviewSessionService {
         }
         if (request.difficulty() != null && !Set.of("junior", "mid", "senior").contains(request.difficulty()))
             throw new BusinessException(ErrorCode.BAD_REQUEST, "面试难度不正确");
-        var generated = questions.generateQuestionsBySkill(request.llmProvider(), request.skillId(), request.difficulty(), text,
+        var generated = questions.generateQuestionsBySkill(request.skillId(), request.difficulty(), text,
                 request.questionCount(), persistence.historical(request.skillId(), request.resumeId()),
                 request.customCategories(), request.jdText());
         if (generated.isEmpty()) throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
@@ -58,11 +54,10 @@ public class InterviewSessionService {
     }
 
     /** 题库入口复用文字面试，保存已抽出的题面，不经过AI生成或简历幂等逻辑。 */
-    public InterviewSessionDTO createSessionFromQuestions(List<InterviewQuestionDTO> questions,String provider,
+    public InterviewSessionDTO createSessionFromQuestions(List<InterviewQuestionDTO> questions,
             String skillId,String difficulty,Long knowledgeBaseId,String category) {
-        registry.validate(provider);
         if(questions==null || questions.isEmpty()) throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_NOT_FOUND);
-        return dto(persistence.createFromQuestions(questions,skillId,difficulty,knowledgeBaseId,category,provider));
+        return dto(persistence.createFromQuestions(questions,skillId,difficulty,knowledgeBaseId,category));
     }
 
     /** 查询会话并合并已持久化的草稿与评分。 */

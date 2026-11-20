@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
 import com.scnu.interview_guide.support.AuthenticatedHttp;
 import com.scnu.interview_guide.common.exception.BusinessException;
@@ -71,7 +72,7 @@ class KnowledgeBaseAsyncIntegrationTests {
     @Autowired JdbcTemplate jdbc;
     @Autowired S3Client s3;
     @Autowired AccountService testAccounts;
-    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
+    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts, AccountRole.ADMIN);
     private final Set<Long> ids = new HashSet<>();
 
     @DynamicPropertySource

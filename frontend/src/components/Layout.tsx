@@ -28,10 +28,15 @@ export default function Layout() {
   const {session, logout} = useAuth();
   const account = session?.account;
   const candidate = account?.role === 'CANDIDATE';
+  const administrator = account?.role === 'ADMIN';
   const enabled = candidate && session?.sharedWorkspaceEnabled;
   const hireuRoute = currentPath === ROUTES.profile
     || currentPath === ROUTES.jobPlaza
-    || currentPath.startsWith(`${ROUTES.jobPlaza}/`);
+    || currentPath.startsWith(`${ROUTES.jobPlaza}/`)
+    || currentPath === ROUTES.messages
+    || currentPath.startsWith(`${ROUTES.messages}/`)
+    || currentPath === ROUTES.knowledgebase
+    || currentPath === ROUTES.knowledgebaseChat;
   const legacyWorkspaceBlocked = candidate && !enabled && !hireuRoute;
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
@@ -98,7 +103,6 @@ export default function Layout() {
             skillId: config.skillId,
             difficulty: config.difficulty,
             questionCount: config.questionCount,
-            llmProvider: config.llmProvider,
           },
         },
       });
@@ -137,40 +141,45 @@ export default function Layout() {
         { id: 'interview-schedule', path: '/interview-schedule', label: '面试日程', icon: Calendar, description: '管理面试安排' },
       ],
     },
-    {
-      id: 'knowledge',
-      title: '知识库',
-      items: [
-        { id: 'kb-manage', path: '/knowledgebase', label: '知识库管理', icon: Database, description: '管理知识文档' },
-        { id: 'kb-interview', path: '/knowledgebase-interview', label: '知识库面试', icon: BookOpen, description: '题库维护与面试' },
-        { id: 'chat', path: '/knowledgebase/chat', label: '问答助手', icon: MessageSquare, description: '基于知识库问答' },
-      ],
-    },
-    {
-      id: 'system',
-      title: '系统',
-      items: [
-        { id: 'settings', path: '/settings', label: '设置', icon: Settings, description: '管理模型和语音服务' },
-      ],
-    },
   ];
   const visibleNavGroups: NavGroup[] = [
     ...(candidate ? [...navGroups, {
         id: 'jobs',
         title: '求职',
-        items: [{ id: 'jobs', path: ROUTES.jobPlaza, label: '招聘广场', icon: BriefcaseBusiness }],
+        items: [
+          { id: 'jobs', path: ROUTES.jobPlaza, label: '招聘广场', icon: BriefcaseBusiness },
+          { id: 'messages', path: ROUTES.messages, label: '沟通消息', icon: MessageSquare },
+        ],
       }]
       : account?.role === 'HR' ? [{
           id: 'hr',
           title: '招聘管理',
-          items: [{ id: 'hr-jobs', path: ROLE_HOME.HR, label: '岗位管理', icon: BriefcaseBusiness, description: '发布和维护岗位' }],
+          items: [
+            { id: 'hr-jobs', path: ROLE_HOME.HR, label: '岗位管理', icon: BriefcaseBusiness, description: '发布和维护岗位' },
+            { id: 'hr-resumes', path: ROUTES.hrResumePlaza, label: '简历广场', icon: Users },
+            { id: 'messages', path: ROUTES.messages, label: '沟通消息', icon: MessageSquare },
+          ],
         }]
-        : account?.role === 'ADMIN' ? [{
+        : administrator ? [{
             id: 'admin',
             title: '平台管理',
-            items: [{ id: 'admin-accounts', path: ROLE_HOME.ADMIN, label: '账号管理', icon: ShieldCheck, description: '管理平台账号' }],
+            items: [
+              { id: 'admin-accounts', path: ROLE_HOME.ADMIN, label: '账号管理', icon: ShieldCheck, description: '管理平台账号' },
+              { id: 'admin-models', path: ROUTES.adminModels, label: '模型供应商', icon: Settings },
+            ],
           }]
           : []),
+    {
+      id: 'knowledge',
+      title: '知识库',
+      items: [
+        { id: 'kb-library', path: ROUTES.knowledgebase, label: administrator ? '知识库管理' : '全局知识库', icon: Database },
+        { id: 'chat', path: ROUTES.knowledgebaseChat, label: '问答助手', icon: MessageSquare },
+        ...(administrator || enabled ? [{
+          id: 'kb-interview', path: ROUTES.knowledgebaseInterview, label: administrator ? '题库管理' : '知识库面试', icon: BookOpen,
+        }] : []),
+      ],
+    },
     {
       id: 'account',
       title: '账号',
@@ -193,10 +202,11 @@ export default function Layout() {
         || currentPath.startsWith('/interview/')
         || currentPath.startsWith('/voice-interview');
     }
-    if (path === '/knowledgebase') {
-      return currentPath === '/knowledgebase' || currentPath === '/knowledgebase/upload';
+    if (path === ROUTES.knowledgebase) {
+      return currentPath === ROUTES.knowledgebase || currentPath === ROUTES.knowledgebaseUpload;
     }
-    return currentPath.startsWith(path);
+    if (path === ROLE_HOME.HR || path === ROLE_HOME.ADMIN) return currentPath === path;
+    return currentPath === path || currentPath.startsWith(`${path}/`);
   };
 
   return (
@@ -292,16 +302,16 @@ export default function Layout() {
             <div className="relative" ref={accountMenuRef}>
               <button type="button" aria-label="打开账号菜单" aria-expanded={accountMenuOpen}
                 onClick={() => setAccountMenuOpen(open => !open)}
-                className="flex min-h-10 max-w-[200px] items-center gap-2 rounded-lg border border-slate-200 px-2 text-left hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800 sm:px-3">
+                className="flex min-h-10 max-w-[12.5rem] items-center gap-2 rounded-lg border border-slate-200 px-2 text-left hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800 sm:px-3">
                 {account?.avatarUrl ? <img className="h-8 w-8 shrink-0 rounded-full object-cover" src={account.avatarUrl} alt="" />
-                  : <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-teal-600 text-xs font-semibold text-white">{account?.nickname.slice(0, 1) ?? <UserRound size={15} />}</span>}
+                  : <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-teal-600 text-xs font-semibold text-white">{account?.nickname.slice(0, 1) ?? <UserRound className="size-[0.9375rem]" />}</span>}
                 <span className="hidden min-w-0 sm:block">
                   <span className="block truncate text-sm font-medium leading-4 text-slate-800 dark:text-slate-100">{account?.username}</span>
                   <span className="block truncate text-xs leading-4 text-slate-500">{ROLE_NAMES[account?.role ?? 'CANDIDATE']}</span>
                 </span>
                 <ChevronDown className={`hidden h-4 w-4 shrink-0 text-slate-400 transition-transform sm:block ${accountMenuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
               </button>
-              {accountMenuOpen && <div className="absolute right-0 top-12 z-50 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
+              {accountMenuOpen && <div className="absolute right-0 top-12 z-50 w-[min(15rem,calc(100vw-7rem))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
                 <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
                   <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">{account?.nickname}</p>
                   <p className="truncate text-xs text-slate-500">{account?.username}</p>

@@ -37,8 +37,8 @@ function reduceStats(questions: KnowledgeBaseQuestion[]): KbStats {
 
 interface KnowledgeBaseCardProps {
   kb: KnowledgeBaseItem;
-  onStart: (kb: KnowledgeBaseItem) => void;
-  onGenerate: (kb: KnowledgeBaseItem) => void;
+  onStart?: (kb: KnowledgeBaseItem) => void;
+  onGenerate?: (kb: KnowledgeBaseItem) => void;
   onManage: (kb: KnowledgeBaseItem) => void;
 }
 
@@ -86,7 +86,7 @@ export default function KnowledgeBaseCard({
           fetchStats();
         }
       },
-      { rootMargin: '200px' }
+      { rootMargin: '12.5rem' }
     );
     observer.observe(node);
 
@@ -137,7 +137,7 @@ export default function KnowledgeBaseCard({
           <Loader2 className="w-3 h-3 animate-spin" /> 统计题目中…
         </div>
       ) : (
-        <div className="grid grid-cols-4 gap-2 mb-5 text-center">
+        <div className="grid grid-cols-2 gap-2 mb-5 text-center sm:grid-cols-4">
           <StatCell label="总数" value={statsCell.total} />
           <StatCell label="草稿" value={statsCell.draft} />
           <StatCell label="已启用" value={statsCell.active} highlight={!!stats && stats.active > 0} />
@@ -146,16 +146,16 @@ export default function KnowledgeBaseCard({
       )}
 
       <div className="mt-auto flex flex-col gap-2">
-        <button
+        {onStart && <button
           onClick={() => onStart(kb)}
           disabled={!stats || stats.active === 0}
           className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-primary-500 text-white text-sm font-semibold hover:bg-primary-600 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
         >
           <Layers className="w-4 h-4" />
           开始面试
-        </button>
-        <div className="grid grid-cols-2 gap-2">
-          <button
+        </button>}
+        <div className={onGenerate ? 'grid grid-cols-1 gap-2 md:grid-cols-2' : 'grid grid-cols-1'}>
+          {onGenerate && <button
             onClick={() => onGenerate(kb)}
             disabled={generating}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
@@ -164,13 +164,13 @@ export default function KnowledgeBaseCard({
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
               : <Sparkles className="w-3.5 h-3.5" />}
             {generating ? '生成中' : '生成题目'}
-          </button>
+          </button>}
           <button
             onClick={() => onManage(kb)}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
           >
             <Settings2 className="w-3.5 h-3.5" />
-            管理题库
+            {onGenerate ? '管理题库' : '查看题库'}
           </button>
         </div>
       </div>

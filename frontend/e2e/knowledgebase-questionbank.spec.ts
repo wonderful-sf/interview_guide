@@ -1,4 +1,4 @@
-import { test, expect } from '../test-support/real-candidate';
+import { adminTest as test, expect } from '../test-support/real-candidate';
 
 test('题库手动维护、清空答案、启用归档、AI后台生成与刷新恢复', async ({ page }) => {
   const tag = `questionbank-browser-${Date.now()}`;
@@ -12,7 +12,7 @@ test('题库手动维护、清空答案、启用归档、AI后台生成与刷新
     id = upload.data.knowledgeBase.id;
     await expect.poll(async () => (await (await page.request.get(`/api/knowledgebase/${id}`)).json()).data.vectorStatus).toBe('COMPLETED');
     await page.goto(`/knowledgebase-interview/${id}/questions`);
-    await expect(page.getByRole('heading', { name: `题库管理：${tag}` })).toBeVisible();
+    await expect(page.getByRole('heading', { name: `题库管理 · ${tag}` })).toBeVisible();
     await page.getByRole('button', { name: '手动新增', exact: true }).click();
     await page.getByLabel('面试方向（用于筛选和开始面试）').fill('JVM');
     await page.getByLabel('题干', { exact: true }).fill('手动题需要保留到生成成功');
@@ -33,7 +33,7 @@ test('题库手动维护、清空答案、启用归档、AI后台生成与刷新
     await page.getByRole('button', { name: '开始生成', exact: true }).click();
     await expect(page.getByRole('button', { name: '生成中', exact: true })).toBeDisabled();
     await page.reload();
-    await expect(page.getByRole('heading', { name: `题库管理：${tag}` })).toBeVisible();
+    await expect(page.getByRole('heading', { name: `题库管理 · ${tag}` })).toBeVisible();
     await expect(page.getByRole('heading', { name: /^知识库生成题目\d$/ })).toHaveCount(5, { timeout: 25_000 });
     await expect(page.getByRole('heading', { name: '手动题需要保留到生成成功', exact: true })).toHaveCount(0);
     const generated = (await (await page.request.get(`/api/knowledgebase/${id}/questions`)).json()).data;

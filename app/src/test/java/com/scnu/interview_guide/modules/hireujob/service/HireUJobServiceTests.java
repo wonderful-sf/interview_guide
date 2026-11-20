@@ -1,5 +1,7 @@
 package com.scnu.interview_guide.modules.hireujob.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
@@ -10,6 +12,8 @@ import com.scnu.interview_guide.modules.hireujob.enums.EducationLevel;
 import com.scnu.interview_guide.modules.hireujob.enums.EmploymentType;
 import com.scnu.interview_guide.modules.hireujob.enums.ExperienceLevel;
 import com.scnu.interview_guide.modules.hireujob.mapper.HireUJobMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,6 +27,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -33,6 +39,12 @@ class HireUJobServiceTests {
     @Mock AccountMapper accounts;
 
     private HireUJobService service;
+
+    @BeforeAll
+    static void initializeMapperMetadata() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "unit-test"),
+                HireUJobEntity.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -63,13 +75,15 @@ class HireUJobServiceTests {
     }
 
     @Test
-    void hrCanDeleteOwnedJob() {
+    void hrCanRemoveOwnedJobWithoutDeletingItsRow() {
         var hr = new AccountPrincipal(5L, AccountRole.HR, 0);
-        when(jobs.delete(any())).thenReturn(1);
+        when(jobs.update(isNull(), any())).thenReturn(1);
 
         service.delete(hr, 99L);
 
-        verify(jobs).delete(any());
+        verify(jobs).update(isNull(), argThat(update ->
+                update.getSqlSet().contains("deleted_at=") && update.getSqlSet().contains("status=")));
+        verify(jobs, never()).delete(any());
     }
 
     @Test
@@ -81,6 +95,7 @@ class HireUJobServiceTests {
                 .hasMessage("当前身份无权访问该岗位");
 
         verify(jobs, never()).delete(any());
+        verify(jobs, never()).update(isNull(), any());
     }
 
     @Test

@@ -30,6 +30,15 @@ paths:
 - 表单状态要包含 loading、success、error 和 disabled 处理。
 - 不要把业务说明性长文塞进页面；优先让界面直接可操作。
 
+## Fluid Layout and Responsive Sizing
+
+- 所有页面和共享组件采用流式布局与响应式设计，尺寸随父容器和视口调整。
+- 布局优先使用 Flexbox、CSS Grid、`minmax()`、`fr`、`%`、`clamp()`、`aspect-ratio`；内容区使用 `w-full` 配合合理的 `max-width` 约束。
+- 组件宽高、最小/最大宽高、间距和字号使用 Tailwind 相对尺寸或 `rem`。视口相关的空间约束可使用 `vw`、`vh`、`dvh` 和 `clamp()`，字体保持相对单位，不跟随视口宽度缩放。
+- 业务 UI 源码不得用 `px` 硬编码盒模型宽高、最小/最大宽高、间距或字号。避免固定 `min-width`；Flex/Grid 子项使用 `min-w-0`、`minmax(0, 1fr)`、换行或响应式断点防止溢出。
+- 固定比例媒体优先使用 `aspect-ratio`。图表、对话框、侧栏、工具栏等组件应设定弹性约束和窄屏布局，不能依赖桌面固定尺寸。
+- 新增或重构页面至少检查 320、390、768、1024、1440 CSS 像素视口，确认无横向滚动、遮挡、内容裁切和交互目标重叠。
+
 ## Verification
 
 - 前端改动后运行 `cd frontend && pnpm run build`。

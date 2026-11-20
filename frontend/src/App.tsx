@@ -25,6 +25,8 @@ const KnowledgeBaseInterviewSessionPage = lazy(() => import('./pages/KnowledgeBa
 const InterviewSchedulePage = lazy(() => import('./pages/InterviewSchedulePage'));
 const InterviewHubPage = lazy(() => import('./pages/InterviewHubPage'));
 const JobPlazaPage = lazy(() => import('./pages/JobPlazaPage'));
+const HrResumePlazaPage = lazy(() => import('./pages/HrResumePlazaPage'));
+const MessagesPage = lazy(() => import('./pages/MessagesPage'));
 const JobDetailPage = lazy(() => import('./pages/JobDetailPage'));
 const HrJobsPage = lazy(() => import('./pages/HrJobsPage'));
 const AdminAccountsPage = lazy(() => import('./pages/AdminAccountsPage'));
@@ -92,7 +94,6 @@ interface InterviewEntryState {
     skillId?: string;
     difficulty?: Difficulty;
     questionCount?: number;
-    llmProvider?: string;
     customCategories?: CategoryDTO[];
     jdText?: string;
   };
@@ -202,6 +203,22 @@ function RequireSignedIn() {
   return <Outlet />;
 }
 
+function RequireKnowledgeBaseInterviewRole() {
+  const role = useAuth().session?.account?.role;
+  return role === 'HR' ? <Navigate to={ROUTES.knowledgebase} replace /> : <Outlet />;
+}
+
+function RequireCommunicationRole() {
+  const { session, loading } = useAuth();
+  if (loading) return <Loading />;
+  const account = session?.account;
+  if (!account) return <Navigate to="/" replace />;
+  if (account.role !== 'HR' && account.role !== 'CANDIDATE') {
+    return <Navigate to={ROLE_HOME[account.role]} replace />;
+  }
+  return <Outlet />;
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -212,17 +229,33 @@ function App() {
             <Route path="/register" element={<AuthPage key="register" registering />} />
             <Route element={<RequireSignedIn />}>
               <Route element={<Layout />}>
-                <Route path="profile" element={<ProfilePage />} />
+                <Route path={ROUTES.profile} element={<ProfilePage />} />
+                <Route path={ROUTES.knowledgebase} element={<KnowledgeBaseManagePageWrapper />} />
+                <Route path={ROUTES.knowledgebaseChat} element={<KnowledgeBaseQueryPageWrapper />} />
+                <Route element={<RequireKnowledgeBaseInterviewRole />}>
+                  <Route path={ROUTES.knowledgebaseInterview} element={<KnowledgeBaseInterviewPage />} />
+                  <Route path="knowledgebase-interview/:knowledgeBaseId/questions" element={<KnowledgeBaseInterviewQuestionsPage />} />
+                </Route>
+              </Route>
+            </Route>
+            <Route element={<RequireCommunicationRole />}>
+              <Route element={<Layout />}>
+                <Route path={ROUTES.messages} element={<MessagesPage />} />
+                <Route path={ROUTE_PATTERNS.messageConversation} element={<MessagesPage />} />
               </Route>
             </Route>
             <Route element={<RequireRole role="HR" />}>
               <Route element={<Layout />}>
-                <Route path="hr" element={<HrJobsPage />} />
+                <Route path={ROUTES.hrJobs} element={<HrJobsPage />} />
+                <Route path={ROUTES.hrResumePlaza} element={<HrResumePlazaPage />} />
               </Route>
             </Route>
             <Route element={<RequireRole role="ADMIN" />}>
               <Route element={<Layout />}>
                 <Route path="admin" element={<AdminAccountsPage />} />
+                <Route path={ROUTES.adminModels} element={<SettingsPage />} />
+                <Route path="settings" element={<Navigate to={ROUTES.adminModels} replace />} />
+                <Route path={ROUTES.knowledgebaseUpload} element={<KnowledgeBaseUploadPageWrapper />} />
               </Route>
             </Route>
             <Route element={<RequireRole role="CANDIDATE" />}>
@@ -241,8 +274,8 @@ function App() {
                 <Route path="interview-hub" element={<InterviewHubPage />} />
 
                 {/* 招聘广场 */}
-                <Route path="jobs" element={<JobPlazaPage />} />
-                <Route path="jobs/:jobId" element={<JobDetailPage />} />
+                <Route path={ROUTES.jobPlaza} element={<JobPlazaPage />} />
+                <Route path={ROUTE_PATTERNS.jobDetail} element={<JobDetailPage />} />
 
                 {/* 面试记录列表 */}
                 <Route path="interviews" element={<InterviewHistoryWrapper />} />
@@ -268,27 +301,13 @@ function App() {
                 {/* 语音面试评估报告 */}
                 <Route path="voice-interview/:sessionId/evaluation" element={<VoiceUnavailablePage />} />
 
-                {/* 知识库管理 */}
-                <Route path="knowledgebase" element={<KnowledgeBaseManagePageWrapper />} />
-
                 {/* 知识库面试 */}
-                <Route path="knowledgebase-interview" element={<KnowledgeBaseInterviewPage />} />
-                <Route path="knowledgebase-interview/:knowledgeBaseId/questions" element={<KnowledgeBaseInterviewQuestionsPage />} />
                 <Route path="knowledgebase-interview/:knowledgeBaseId/interviews" element={<KnowledgeBaseInterviewHistoryWrapper />} />
                 <Route path="knowledgebase-interview/:knowledgeBaseId/interviews/:sessionId" element={<InterviewDetailPageWrapper />} />
                 <Route path="knowledgebase-interview/:sessionId" element={<KnowledgeBaseInterviewSessionPage />} />
 
-                {/* 知识库上传 */}
-                <Route path="knowledgebase/upload" element={<KnowledgeBaseUploadPageWrapper />} />
-
                 {/* 面试日程管理 */}
                 <Route path="interview-schedule" element={<InterviewSchedulePage />} />
-
-                {/* 设置 */}
-                <Route path="settings" element={<SettingsPage />} />
-
-                {/* 问答助手（知识库聊天） */}
-                <Route path="knowledgebase/chat" element={<KnowledgeBaseQueryPageWrapper />} />
               </Route>
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -443,37 +462,25 @@ function InterviewDetailPageWrapper() {
 }
 function KnowledgeBaseManagePageWrapper() {
   const navigate = useNavigate();
-
-  const handleUpload = () => {
-    navigate(ROUTES.knowledgebaseUpload);
-  };
-
-  const handleChat = () => {
-    navigate('/knowledgebase/chat');
-  };
-
-  return <KnowledgeBaseManagePage onUpload={handleUpload} onChat={handleChat} />;
+  const canManage = useAuth().session?.account?.role === 'ADMIN';
+  return (
+    <KnowledgeBaseManagePage
+      onUpload={canManage ? () => navigate(ROUTES.knowledgebaseUpload) : undefined}
+      onChat={() => navigate(ROUTES.knowledgebaseChat)}
+    />
+  );
 }
 
 // 知识库问答页面包装器
 function KnowledgeBaseQueryPageWrapper() {
   const navigate = useNavigate();
-  const location = useLocation();
-  const isChatMode = location.pathname === '/knowledgebase/chat';
-
-  const handleBack = () => {
-    if (isChatMode) {
-      navigate('/knowledgebase');
-    } else {
-      navigate('/history');
-    }
-  };
-
-  const handleUpload = () => {
-    navigate(ROUTES.knowledgebaseUpload);
-  };
-
-  return <KnowledgeBaseQueryPage onBack={handleBack} onUpload={handleUpload} />;
+  const canManage = useAuth().session?.account?.role === 'ADMIN';
+  return (
+    <KnowledgeBaseQueryPage
+      onBack={() => navigate(ROUTES.knowledgebase)}
+      onUpload={canManage ? () => navigate(ROUTES.knowledgebaseUpload) : undefined}
+    />
+  );
 }
 
 // 知识库上传页面包装器

@@ -1,645 +1,312 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
-import {AnimatePresence, motion} from 'framer-motion';
-import {
-  AlertCircle,
-  Check,
-  CheckCircle,
-  ChevronDown,
-  Clock,
-  Database,
-  Download,
-  Edit3,
-  Eye,
-  FileText,
-  HardDrive,
-  Loader2,
-  MessageSquare,
-  RefreshCw,
-  Search,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
-import {knowledgeBaseApi, KnowledgeBaseItem, KnowledgeBaseStats, SortOption, VectorStatus,} from '../api/knowledgebase';
-import DeleteConfirmDialog from '../components/DeleteConfirmDialog';
-import {getErrorMessage} from '../api/request';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle, Clock, Download, FileText, Loader2, MessageSquare, Pencil, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { knowledgeBaseApi, type KnowledgeBaseItem, type KnowledgeBaseStats, type SortOption, type VectorStatus } from '../api/knowledgebase';
+import { getErrorMessage } from '../api/request';
+import Modal from '../components/Modal';
 
 interface KnowledgeBaseManagePageProps {
-  onUpload: () => void;
+  onUpload?: () => void;
   onChat: () => void;
 }
 
-// 格式化文件大小
+const statuses = {
+  NOT_INDEXED: { label: '未向量化', icon: Clock, color: 'text-slate-500 dark:text-slate-400' },
+  PENDING: { label: '等待向量化', icon: Clock, color: 'text-amber-600 dark:text-amber-400' },
+  PROCESSING: { label: '向量化中', icon: Loader2, color: 'animate-spin text-primary-500' },
+  COMPLETED: { label: '已完成', icon: CheckCircle, color: 'text-green-600 dark:text-green-400' },
+  FAILED: { label: '向量化失败', icon: AlertCircle, color: 'text-red-600 dark:text-red-400' },
+} satisfies Record<VectorStatus, { label: string; icon: typeof Clock; color: string }>;
+
+const card = 'min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-700 dark:bg-slate-800';
+const field = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-primary-500 focus:outline-none dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
+const secondary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700';
+const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary-500 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:opacity-50';
+
 function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-}
-
-// 格式化日期
-function formatDate(dateStr: string): string {
-  const date = new Date(dateStr);
-  return date.toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-// 状态图标组件
-function StatusIcon({ status }: { status: VectorStatus }) {
-  switch (status) {
-    case 'NOT_INDEXED':
-      return <FileText className="w-4 h-4 text-slate-500" />;
-    case 'COMPLETED':
-      return <CheckCircle className="w-4 h-4 text-green-500" />;
-    case 'PROCESSING':
-      return <Loader2 className="w-4 h-4 text-blue-500 animate-spin" />;
-    case 'PENDING':
-      return <Clock className="w-4 h-4 text-yellow-500" />;
-    case 'FAILED':
-      return <AlertCircle className="w-4 h-4 text-red-500" />;
-    default:
-      return <CheckCircle className="w-4 h-4 text-green-500" />;
-  }
-}
-
-// 状态文本
-function getStatusText(status: VectorStatus): string {
-  switch (status) {
-    case 'NOT_INDEXED':
-      return '未向量化';
-    case 'COMPLETED':
-      return '已完成';
-    case 'PROCESSING':
-      return '处理中';
-    case 'PENDING':
-      return '待处理';
-    case 'FAILED':
-      return '失败';
-    default:
-      return '未知';
-  }
-}
-
-// 统计卡片组件
-function StatCard({
-  icon: Icon,
-  label,
-  value,
-  color,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  value: number;
-  color: string;
-}) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="bg-white dark:bg-slate-800 rounded-xl p-6 shadow-sm border border-slate-100 dark:border-slate-700"
-    >
-      <div className="flex items-center gap-4">
-        <div className={`p-3 rounded-lg ${color}`}>
-          <Icon className="w-6 h-6 text-white" />
-        </div>
-        <div>
-            <p className="text-sm text-slate-500 dark:text-slate-400">{label}</p>
-            <p className="text-2xl font-bold text-slate-800 dark:text-white">{value.toLocaleString()}</p>
-        </div>
-      </div>
-    </motion.div>
-  );
+  const index = Math.min(3, Math.floor(Math.log(bytes) / Math.log(1024)));
+  return Number((bytes / (1024 ** index)).toFixed(1)) + ' ' + ['B', 'KB', 'MB', 'GB'][index];
 }
 
 export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeBaseManagePageProps) {
+  const canManage = Boolean(onUpload);
+  const [documents, setDocuments] = useState<KnowledgeBaseItem[]>([]);
   const [stats, setStats] = useState<KnowledgeBaseStats | null>(null);
-  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchKeyword, setSearchKeyword] = useState('');
-  const [sortBy, setSortBy] = useState<SortOption>('time');
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [selectedVectorStatus, setSelectedVectorStatus] = useState<VectorStatus | ''>('');
   const [categories, setCategories] = useState<string[]>([]);
-  const [deleteItem, setDeleteItem] = useState<KnowledgeBaseItem | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  const [category, setCategory] = useState('');
+  const [status, setStatus] = useState<VectorStatus | ''>('');
+  const [sort, setSort] = useState<SortOption>('time');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState<KnowledgeBaseItem | null>(null);
+  const [deleting, setDeleting] = useState<KnowledgeBaseItem | null>(null);
+  const [editing, setEditing] = useState<KnowledgeBaseItem | null>(null);
+  const [categoryDraft, setCategoryDraft] = useState('');
+  const [dialogError, setDialogError] = useState('');
+  const requestId = useRef(0);
 
-  // 分类编辑状态
-  const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
-  const [editingCategoryValue, setEditingCategoryValue] = useState('');
-  const [savingCategory, setSavingCategory] = useState(false);
-  const categoryInputRef = useRef<HTMLInputElement>(null);
-
-  // 重新向量化状态
-  const [revectorizing, setRevectorizing] = useState<number | null>(null);
-  const [vectorizeError, setVectorizeError] = useState<string | null>(null);
-
-  // 加载数据（不显示loading状态，用于轮询）
-  const loadDataSilent = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
+    const id = ++requestId.current;
+    if (!quiet) setLoading(true);
     try {
-      const [statsData, kbList, categoryList] = await Promise.all([
-        knowledgeBaseApi.getStatistics(),
-        searchKeyword
-          ? knowledgeBaseApi.search(searchKeyword)
-          : selectedCategory
-          ? knowledgeBaseApi.getByCategory(selectedCategory)
-          : knowledgeBaseApi.getAllKnowledgeBases(sortBy, selectedVectorStatus || undefined),
-        knowledgeBaseApi.getAllCategories(),
+      const list = keyword.trim() ? knowledgeBaseApi.search(keyword.trim())
+        : category ? knowledgeBaseApi.getByCategory(category)
+        : knowledgeBaseApi.getAllKnowledgeBases(sort, status || undefined);
+      const [items, availableCategories, counts] = await Promise.all([
+        list, knowledgeBaseApi.getAllCategories(), canManage ? knowledgeBaseApi.getStatistics() : null,
       ]);
-      setStats(statsData);
-      setKnowledgeBases(kbList);
-      setCategories(categoryList);
+      if (id !== requestId.current) return;
+      setDocuments(items);
+      setCategories(availableCategories);
+      setStats(counts);
+      setLoadError('');
     } catch (error) {
-      console.error('加载数据失败:', error);
-    }
-  }, [searchKeyword, sortBy, selectedCategory, selectedVectorStatus]);
-
-  // 加载数据
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [statsData, kbList, categoryList] = await Promise.all([
-        knowledgeBaseApi.getStatistics(),
-        searchKeyword
-          ? knowledgeBaseApi.search(searchKeyword)
-          : selectedCategory
-          ? knowledgeBaseApi.getByCategory(selectedCategory)
-          : knowledgeBaseApi.getAllKnowledgeBases(sortBy, selectedVectorStatus || undefined),
-        knowledgeBaseApi.getAllCategories(),
-      ]);
-      setStats(statsData);
-      setKnowledgeBases(kbList);
-      setCategories(categoryList);
-    } catch (error) {
-      console.error('加载数据失败:', error);
+      if (id === requestId.current) setLoadError(getErrorMessage(error));
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  }, [searchKeyword, sortBy, selectedCategory, selectedVectorStatus]);
+  }, [canManage, category, keyword, sort, status]);
 
+  const refresh = useRef(load);
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    refresh.current = load;
+    void load();
+    return () => { requestId.current++; };
+  }, [load]);
 
-  // 轮询：当有 PENDING 或 PROCESSING 状态时，每5秒刷新一次
+  const indexing = documents.some(doc => doc.vectorStatus === 'PENDING' || doc.vectorStatus === 'PROCESSING');
   useEffect(() => {
-    const hasPendingItems = knowledgeBases.some(
-      kb => kb.vectorStatus === 'PENDING' || kb.vectorStatus === 'PROCESSING'
-    );
+    if (!indexing || loading) return;
+    const timer = setInterval(() => void load(true), 5_000);
+    return () => clearInterval(timer);
+  }, [indexing, load, loading]);
 
-    if (hasPendingItems && !loading) {
-      const timer = setInterval(() => {
-        loadDataSilent();
-      }, 5000);
-
-      return () => clearInterval(timer);
-    }
-  }, [knowledgeBases, loading, loadDataSilent]);
-
-  // 重新向量化
-  const handleRevectorize = async (id: number) => {
-    setVectorizeError(null);
+  async function revectorize(id: number) {
+    setActionError('');
+    setBusy(true);
     try {
-      setRevectorizing(id);
       await knowledgeBaseApi.revectorize(id);
-      await loadDataSilent();
+      await refresh.current(true);
     } catch (error) {
-      setVectorizeError(getErrorMessage(error));
+      setActionError(getErrorMessage(error));
     } finally {
-      setRevectorizing(null);
+      setBusy(false);
     }
-  };
+  }
 
-  // 删除知识库
-  const handleDelete = async () => {
-    if (!deleteItem) return;
+  async function download(doc: KnowledgeBaseItem) {
+    setActionError('');
     try {
-      setDeleting(true);
-      await knowledgeBaseApi.deleteKnowledgeBase(deleteItem.id);
-      setDeleteItem(null);
-      await loadData();
+      const data = await knowledgeBaseApi.downloadKnowledgeBase(doc.id);
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = doc.originalFilename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1_000);
     } catch (error) {
-      console.error('删除失败:', error);
-    } finally {
-      setDeleting(false);
+      setActionError(getErrorMessage(error));
     }
-  };
+  }
 
-  // 下载知识库
-    const handleDownload = async (kb: KnowledgeBaseItem) => {
-        try {
-            const blob = await knowledgeBaseApi.downloadKnowledgeBase(kb.id);
-            const url = window.URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = kb.originalFilename;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            window.URL.revokeObjectURL(url);
-        } catch (error) {
-            console.error('下载失败:', error);
-        }
-  };
+  function closeEdit() {
+    setDeleting(null);
+    setEditing(null);
+    setDialogError('');
+  }
 
-  // 开始编辑分类
-  const handleStartEditCategory = (kb: KnowledgeBaseItem) => {
-    setEditingCategoryId(kb.id);
-    setEditingCategoryValue(kb.category || '');
-    setTimeout(() => {
-      categoryInputRef.current?.focus();
-    }, 50);
-  };
-
-  // 取消编辑分类
-  const handleCancelEditCategory = () => {
-    setEditingCategoryId(null);
-    setEditingCategoryValue('');
-  };
-
-  // 保存分类
-  const handleSaveCategory = async (id: number) => {
+  async function saveEdit() {
+    setBusy(true);
+    setDialogError('');
     try {
-      setSavingCategory(true);
-      const categoryToSave = editingCategoryValue.trim() || null;
-      await knowledgeBaseApi.updateCategory(id, categoryToSave);
-      setEditingCategoryId(null);
-      setEditingCategoryValue('');
-      await loadData();
+      if (deleting) await knowledgeBaseApi.deleteKnowledgeBase(deleting.id);
+      else if (editing) await knowledgeBaseApi.updateCategory(editing.id, categoryDraft.trim() || null);
+      closeEdit();
+      await refresh.current(true);
     } catch (error) {
-      console.error('更新分类失败:', error);
+      setDialogError(getErrorMessage(error));
     } finally {
-      setSavingCategory(false);
+      setBusy(false);
     }
-  };
-
-  // 处理分类输入框按键
-  const handleCategoryKeyDown = (e: React.KeyboardEvent, id: number) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleSaveCategory(id);
-    } else if (e.key === 'Escape') {
-      handleCancelEditCategory();
-    }
-  };
-
-  // 搜索处理
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    loadData();
-  };
+  }
 
   return (
-    <div className="max-w-7xl mx-auto">
-      {/* 页面标题 */}
-      <div className="flex items-center justify-between mb-8">
-        <div>
-            <h1 className="text-2xl font-bold text-slate-800 dark:text-white flex items-center gap-3">
-            <Database className="w-7 h-7 text-primary-500" />
-            知识库管理
-          </h1>
-            <p className="text-slate-500 dark:text-slate-400 mt-1">管理您的知识库文件，查看使用统计</p>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={onUpload}
-            className="flex items-center gap-2 px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600 transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            上传知识库
-          </button>
-          <button
-            onClick={onChat}
-            title="基于已完成向量化的知识库提问"
-            className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <MessageSquare className="w-4 h-4" />
-            问答助手
-          </button>
+    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{canManage ? '知识库管理' : '全局知识库'}</h1>
+        <div className="flex flex-wrap gap-2">
+          {onUpload && <button type="button" className={primary} onClick={onUpload}><Upload className="size-4" aria-hidden />上传知识库</button>}
+          <button type="button" className={secondary} onClick={onChat}><MessageSquare className="size-4" aria-hidden />问答助手</button>
         </div>
       </div>
-      {/* 统计卡片 */}
-      <p className="mb-6 rounded-lg bg-slate-100 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-        上传后自动在后台向量化；未向量化或失败的文档可手动重做。问答助手支持保存会话与多轮提问；题库支持后台生成草稿与手动维护，审核启用后可用于面试。
-      </p>
-      {vectorizeError && <p role="alert" className="mb-6 rounded-lg bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300">
-        {vectorizeError}
-      </p>}
+
       {stats && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <StatCard
-            icon={Database}
-            label="知识库总数"
-            value={stats.totalCount}
-            color="bg-primary-500"
-          />
-          <StatCard
-            icon={MessageSquare}
-            label="总提问次数"
-            value={stats.totalQuestionCount}
-            color="bg-indigo-500"
-          />
-          <StatCard
-            icon={Eye}
-            label="总访问次数"
-            value={stats.totalAccessCount}
-            color="bg-emerald-500"
-          />
-        </div>
+        <dl className="grid gap-3 sm:grid-cols-3">
+          {([
+            ['知识库总数', stats.totalCount],
+            ['总提问次数', stats.totalQuestionCount],
+            ['总访问次数', stats.totalAccessCount],
+          ] as const).map(([label, count]) => (
+            <div className={card} key={label}>
+              <dt className="text-sm text-slate-500 dark:text-slate-400">{label}</dt>
+              <dd className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{count.toLocaleString()}</dd>
+            </div>
+          ))}
+        </dl>
       )}
 
-      {/* 搜索和筛选栏 */}
-        <div
-            className="bg-white dark:bg-slate-800 rounded-xl p-4 shadow-sm border border-slate-100 dark:border-slate-700 mb-6">
-        <div className="flex flex-wrap items-center gap-4">
-          {/* 搜索框 */}
-          <form onSubmit={handleSearch} className="flex-1 min-w-[200px]">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                value={searchKeyword}
-                onChange={(e) => {
-                  setSearchKeyword(e.target.value);
-                  setSelectedCategory(null);
-                  setSelectedVectorStatus('');
-                }}
-                placeholder="搜索知识库名称..."
-                className="w-full pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
-              />
-            </div>
-          </form>
-
-          {/* 排序选择 */}
-          <div className="relative">
-            <select
-              value={sortBy}
-              onChange={(e) => {
-                setSortBy(e.target.value as SortOption);
-                setSearchKeyword('');
-                setSelectedCategory(null);
-              }}
-              className="appearance-none pl-4 pr-10 py-2 border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-900 dark:text-white cursor-pointer"
-            >
-              <option value="time">按时间排序</option>
-              <option value="size">按大小排序</option>
-              <option value="access">按访问排序</option>
-              <option value="question">按提问排序</option>
-            </select>
-            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-          </div>
-
-          {/* 分类筛选 */}
-          <div className="relative">
-            <select
-              value={selectedCategory || ''}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value || null);
-                setSearchKeyword('');
-                setSelectedVectorStatus('');
-              }}
-              className="appearance-none pl-4 pr-10 py-2 border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-900 dark:text-white cursor-pointer"
-            >
-              <option value="">全部分类</option>
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-          </div>
-
-          {/* 向量化状态筛选 */}
-          <div className="relative">
-            <select
-              aria-label="向量化状态"
-              value={selectedVectorStatus}
-              onChange={(e) => {
-                setSelectedVectorStatus(e.target.value as VectorStatus | '');
-                setSearchKeyword('');
-                setSelectedCategory(null);
-              }}
-              className="appearance-none pl-4 pr-10 py-2 border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-900 dark:text-white cursor-pointer"
-            >
-              <option value="">全部状态</option>
-              <option value="NOT_INDEXED">未向量化</option>
-              <option value="PENDING">待处理</option>
-              <option value="PROCESSING">处理中</option>
-              <option value="COMPLETED">已完成</option>
-              <option value="FAILED">失败</option>
-            </select>
-            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-          </div>
-        </div>
-      </div>
-
-      {/* 知识库列表 */}
-        <div
-            className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 text-primary-500 animate-spin" />
-          </div>
-        ) : knowledgeBases.length === 0 ? (
-          <div className="text-center py-20">
-            <HardDrive className="w-16 h-16 text-slate-300 mx-auto mb-4" />
-              <p className="text-slate-500 dark:text-slate-400">暂无知识库</p>
-            <button
-              onClick={onUpload}
-              className="mt-4 text-primary-500 hover:text-primary-600"
-            >
-              上传第一个知识库
-            </button>
-          </div>
-        ) : (
-          <table className="w-full">
-              <thead className="bg-slate-50 dark:bg-slate-700 border-b border-slate-100 dark:border-slate-600">
-              <tr>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-slate-600 dark:text-slate-300">
-                  名称
-                </th>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-slate-600 dark:text-slate-300">
-                  分类
-                </th>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-slate-600 dark:text-slate-300">
-                  大小
-                </th>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-slate-600 dark:text-slate-300">
-                  状态
-                </th>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-slate-600 dark:text-slate-300">
-                  提问
-                </th>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-slate-600 dark:text-slate-300">
-                  上传时间
-                </th>
-                  <th className="text-right px-6 py-4 text-sm font-medium text-slate-600 dark:text-slate-300">
-                  操作
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {knowledgeBases.map((kb, index) => (
-                <motion.tr
-                  key={kb.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.05 }}
-                  className="border-b border-slate-50 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors"
-                >
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      <FileText className="w-5 h-5 text-slate-400" />
-                      <div>
-                          <p className="font-medium text-slate-800 dark:text-white">{kb.name}</p>
-                          <p className="text-xs text-slate-400 dark:text-slate-500">{kb.originalFilename}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <AnimatePresence mode="wait">
-                      {editingCategoryId === kb.id ? (
-                        <motion.div
-                          key="editing"
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          exit={{ opacity: 0 }}
-                          className="flex items-center gap-2"
-                        >
-                          <input
-                            ref={categoryInputRef}
-                            type="text"
-                            value={editingCategoryValue}
-                            onChange={(e) => setEditingCategoryValue(e.target.value)}
-                            onKeyDown={(e) => handleCategoryKeyDown(e, kb.id)}
-                            placeholder="输入分类名称"
-                            list="category-suggestions"
-                            className="w-24 px-2 py-1 text-sm border border-primary-300 dark:border-primary-600 rounded focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
-                            disabled={savingCategory}
-                          />
-                          <datalist id="category-suggestions">
-                            {categories.map((cat) => (
-                              <option key={cat} value={cat} />
-                            ))}
-                          </datalist>
-                          <button
-                            onClick={() => handleSaveCategory(kb.id)}
-                            disabled={savingCategory}
-                            className="p-1 text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/20 rounded transition-colors disabled:opacity-50"
-                            title="保存"
-                          >
-                            {savingCategory ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Check className="w-4 h-4" />
-                            )}
-                          </button>
-                          <button
-                            onClick={handleCancelEditCategory}
-                            disabled={savingCategory}
-                            className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-600 rounded transition-colors disabled:opacity-50"
-                            title="取消"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </motion.div>
-                      ) : (
-                        <motion.div
-                          key="display"
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          exit={{ opacity: 0 }}
-                          className="flex items-center gap-2 group/category"
-                        >
-                          {kb.category ? (
-                              <span
-                                  className="px-2 py-1 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded text-sm">
-                              {kb.category}
-                            </span>
-                          ) : (
-                              <span className="text-slate-400 dark:text-slate-500 text-sm">未分类</span>
-                          )}
-                          <button
-                            onClick={() => handleStartEditCategory(kb)}
-                            className="p-1 text-slate-400 hover:text-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded opacity-0 group-hover/category:opacity-100 transition-all"
-                            title="编辑分类"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </td>
-                    <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-300">
-                    {formatFileSize(kb.fileSize)}
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2">
-                      <StatusIcon status={kb.vectorStatus} />
-                        <span className="text-sm text-slate-600 dark:text-slate-300">
-                        {getStatusText(kb.vectorStatus)}
-                      </span>
-                    </div>
-                  </td>
-                    <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-300">
-                    {kb.questionCount}
-                  </td>
-                    <td className="px-6 py-4 text-sm text-slate-500 dark:text-slate-400">
-                    {formatDate(kb.uploadedAt)}
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      {/* 下载按钮 */}
-                      <button
-                        onClick={() => handleDownload(kb)}
-                        className="p-2 text-slate-400 hover:text-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-lg transition-colors"
-                        title="下载"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
-                      {/* 未向量化、已完成或失败的文档允许手动向量化 */}
-                      {(kb.vectorStatus === 'NOT_INDEXED' || kb.vectorStatus === 'FAILED' || kb.vectorStatus === 'COMPLETED') && (
-                        <button
-                          onClick={() => handleRevectorize(kb.id)}
-                          disabled={revectorizing === kb.id}
-                          className="p-2 text-slate-400 hover:text-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-lg transition-colors disabled:opacity-50"
-                          title="重新向量化"
-                        >
-                          <RefreshCw className={`w-4 h-4 ${revectorizing === kb.id ? 'animate-spin' : ''}`} />
-                        </button>
-                      )}
-                      {/* 删除按钮 */}
-                      <button
-                        onClick={() => setDeleteItem(kb)}
-                        className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors"
-                        title="删除"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </td>
-                </motion.tr>
-              ))}
-            </tbody>
-          </table>
+      <div className={card + ' grid gap-3 sm:grid-cols-2 xl:grid-cols-4'}>
+        <label className="relative block min-w-0">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
+          <input aria-label="搜索知识库" className={field + ' pl-9'} placeholder="搜索知识库名称" value={keyword}
+            onChange={event => { setKeyword(event.target.value); setCategory(''); setStatus(''); }} />
+        </label>
+        <select aria-label="知识库分类" className={field} value={category}
+          onChange={event => { setCategory(event.target.value); setKeyword(''); setStatus(''); }}>
+          <option value="">全部分类</option>
+          {categories.map(value => <option value={value} key={value}>{value}</option>)}
+        </select>
+        <select aria-label="知识库排序" className={field} value={sort}
+          onChange={event => { setSort(event.target.value as SortOption); setCategory(''); setKeyword(''); }}>
+          <option value="time">按时间排序</option>
+          <option value="size">按大小排序</option>
+          <option value="access">按访问排序</option>
+          <option value="question">按提问排序</option>
+        </select>
+        {canManage && (
+          <select aria-label="向量化状态" className={field} value={status}
+            onChange={event => { setStatus(event.target.value as VectorStatus | ''); setKeyword(''); setCategory(''); }}>
+            <option value="">全部状态</option>
+            {Object.entries(statuses).map(([value, info]) => <option key={value} value={value}>{info.label}</option>)}
+          </select>
         )}
       </div>
 
-      {/* 删除确认对话框 */}
-      <DeleteConfirmDialog
-        open={deleteItem !== null}
-        item={deleteItem}
-        itemType="知识库"
-        loading={deleting}
-        onConfirm={handleDelete}
-        onCancel={() => setDeleteItem(null)}
-      />
+      {actionError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{actionError}</p>}
+      {loadError ? (
+        <div className={card}>
+          <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-300">{loadError}</p>
+          <button type="button" className={secondary} onClick={() => void load()}>重新加载</button>
+        </div>
+      ) : loading ? (
+        <p className="flex items-center gap-2 text-sm text-slate-500" role="status">
+          <Loader2 className="size-4 animate-spin" aria-hidden />加载知识库…
+        </p>
+      ) : documents.length === 0 ? (
+        <div className={card + ' text-sm text-slate-500 dark:text-slate-400'}>
+          <p>{keyword || category || status ? '没有符合条件的文档' : '暂无知识库文档'}</p>
+        </div>
+      ) : (
+        <div className="grid gap-3 xl:grid-cols-2">
+          {documents.map(doc => {
+            const info = statuses[doc.vectorStatus];
+            const Status = info.icon;
+            const active = doc.vectorStatus === 'PENDING' || doc.vectorStatus === 'PROCESSING';
+            return (
+              <article className={card} key={doc.id}>
+                <div className="flex min-w-0 items-start gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
+                    <FileText className="size-5" aria-hidden />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-semibold text-slate-900 [overflow-wrap:anywhere] dark:text-white">{doc.name}</h2>
+                    <p className="mt-1 text-xs text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400">
+                      {doc.originalFilename} · {formatFileSize(doc.fileSize)}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span className="max-w-full rounded-full bg-slate-100 px-2.5 py-1 [overflow-wrap:anywhere] dark:bg-slate-700">{doc.category ?? '未分类'}</span>
+                  <span className="inline-flex items-center gap-1" title={canManage ? doc.vectorError ?? undefined : undefined}>
+                    <Status className={'size-4 ' + info.color} aria-hidden />{info.label}
+                  </span>
+                  {canManage && <span>{doc.questionCount} 次提问</span>}
+                  <time dateTime={doc.uploadedAt}>{new Date(doc.uploadedAt).toLocaleDateString('zh-CN')}</time>
+                </div>
+                {canManage && doc.vectorError && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{doc.vectorError}</p>}
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" className={secondary} onClick={() => setReading(doc)}>阅读</button>
+                  <button type="button" className={secondary} onClick={() => void download(doc)}>
+                    <Download className="size-4" aria-hidden />下载原件
+                  </button>
+                  {canManage && (
+                    <>
+                      <button type="button" className={secondary} disabled={busy} onClick={() => { setEditing(doc); setCategoryDraft(doc.category ?? ''); }}>
+                        <Pencil className="size-4" aria-hidden />编辑分类
+                      </button>
+                      {!active && (
+                        <button type="button" className={secondary} disabled={busy} onClick={() => void revectorize(doc.id)}>
+                          <RefreshCw className="size-4" aria-hidden />{doc.vectorStatus === 'NOT_INDEXED' ? '生成向量' : '重新向量化'}
+                        </button>
+                      )}
+                      <button type="button" className={secondary} disabled={busy} onClick={() => setDeleting(doc)}>
+                        <Trash2 className="size-4 text-red-500" aria-hidden />删除
+                      </button>
+                    </>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {reading && <DocumentReader doc={reading} onClose={() => setReading(null)} />}
+      {(editing || deleting) && (
+        <Modal open title={editing ? '编辑分类' : '删除知识库文档'} onClose={closeEdit} busy={busy}>
+          <form className="space-y-4" onSubmit={event => { event.preventDefault(); void saveEdit(); }}>
+            {editing ? (
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">分类
+                <input className={field + ' mt-2'} list="knowledgebase-categories" maxLength={100}
+                  value={categoryDraft} onChange={event => setCategoryDraft(event.target.value)} disabled={busy} />
+                <datalist id="knowledgebase-categories">{categories.map(value => <option key={value} value={value} />)}</datalist>
+              </label>
+            ) : (
+              <p className="text-sm text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300">确定删除「{deleting?.name}」？</p>
+            )}
+            {dialogError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{dialogError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={secondary} disabled={busy} onClick={closeEdit}>取消</button>
+              <button type="submit" className={primary} disabled={busy}>{busy ? '处理中…' : editing ? '保存分类' : '确认删除'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
+  );
+}
+
+function DocumentReader({ doc, onClose }: { doc: KnowledgeBaseItem; onClose: () => void }) {
+  const [content, setContent] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void knowledgeBaseApi.getDocumentText(doc.id).then(
+      value => { if (active) setContent(value ?? ''); },
+      failure => { if (active) setError(getErrorMessage(failure)); },
+    );
+    return () => { active = false; };
+  }, [doc.id]);
+
+  return (
+    <Modal open title={doc.name} widthClass="max-w-4xl [overflow-wrap:anywhere]" onClose={onClose}>
+      {error ? (
+        <p className="text-sm text-red-600 dark:text-red-300" role="alert">{error}</p>
+      ) : content === null ? (
+        <p className="text-sm text-slate-500" role="status">正在读取正文…</p>
+      ) : (
+        <div tabIndex={0} className="max-h-[60dvh] overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-4 text-sm leading-relaxed text-slate-800 dark:bg-slate-900 dark:text-slate-200">
+          {content || '暂无可阅读的正文。'}
+        </div>
+      )}
+      <div className="mt-4 flex justify-end">
+        <button type="button" className={secondary} onClick={onClose}>关闭</button>
+      </div>
+    </Modal>
   );
 }

@@ -148,7 +148,7 @@ export const InterviewFormModal: React.FC<InterviewFormModalProps> = ({
         <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
       </div>
 
-      <div className="grid grid-cols-2 gap-4 mb-6">
+      <div className="grid grid-cols-1 gap-4 mb-6 sm:grid-cols-2">
         <motion.button
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.98 }}
@@ -378,7 +378,7 @@ export const InterviewFormModal: React.FC<InterviewFormModalProps> = ({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">第几轮面试</label>
           <input

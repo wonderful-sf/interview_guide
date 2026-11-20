@@ -102,10 +102,10 @@ export default function AdminAccountsPage() {
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">创建管理员账号并管理平台账号状态。</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-2 text-sm text-slate-500"><ShieldCheck size={17} aria-hidden="true" />平台管理员</span>
+          <span className="inline-flex items-center gap-2 text-sm text-slate-500"><ShieldCheck className="size-[1.0625rem]" aria-hidden="true" />平台管理员</span>
           <button type="button" onClick={() => { setFormError(''); setCreateOpen(true); }}
             className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700">
-            <Plus size={17} aria-hidden="true" />创建管理员
+            <Plus className="size-[1.0625rem]" aria-hidden="true" />创建管理员
           </button>
         </div>
       </div>
@@ -150,7 +150,7 @@ export default function AdminAccountsPage() {
                     onClick={() => setPendingDelete(account)}
                     aria-label={`删除用户 ${account.username}`}
                     className="grid size-10 place-items-center rounded-lg border border-red-200 text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950">
-                    <Trash2 size={16} aria-hidden="true" />
+                    <Trash2 className="size-[1rem]" aria-hidden="true" />
                   </button>
                 </div>
               </article>
@@ -174,7 +174,7 @@ export default function AdminAccountsPage() {
               className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">取消</button>
             <button type="submit" disabled={creating}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-              <Plus size={16} aria-hidden="true" />{creating ? '正在创建…' : '创建管理员'}
+              <Plus className="size-[1rem]" aria-hidden="true" />{creating ? '正在创建…' : '创建管理员'}
             </button>
           </div>
         </form>

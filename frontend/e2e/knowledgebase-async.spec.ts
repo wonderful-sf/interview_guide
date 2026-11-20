@@ -1,4 +1,4 @@
-import { test, expect } from '../test-support/real-candidate';
+import { adminTest as test, expect } from '../test-support/real-candidate';
 
 test('真实上传后台向量化、重复文件状态、管理页重做与问答入口', async ({ page }) => {
   const tag = `kb-browser-async-${Date.now()}`;
@@ -28,14 +28,14 @@ test('真实上传后台向量化、重复文件状态、管理页重做与问�
     await expect(page.getByText('已完成', { exact: true })).toHaveCount(2);
     await expect(page.getByText('向量化失败', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '返回知识库', exact: true }).click();
-    const row = page.locator('tbody tr').filter({ has: page.getByText(tag, { exact: true }) });
+    const row = page.getByRole('article').filter({ has: page.getByText(tag, { exact: true }) });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('已完成');
     await expect(page.getByRole('button', { name: '问答助手', exact: true })).toBeEnabled();
     const requeued = page.waitForResponse(res => /\/revectorize$/.test(res.url()));
-    await row.getByTitle('重新向量化').click();
+    await row.getByRole('button', { name: '重新向量化' }).click();
     expect((await (await requeued).json()).code).toBe(200);
-    await expect(row).toContainText(/待处理|处理中/);
+    await expect(row).toContainText(/等待向量化|向量化中/);
     await expect(row).toContainText('已完成', { timeout: 15_000 });
   } finally {
     for (const id of ids) await page.request.delete(`/api/knowledgebase/${id}`);

@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { authApi, type AuthSession, type Credentials, type Role } from '../api/auth';
 import { SESSION_EXPIRED, setCsrfToken } from '../api/sessionCredentials';
+import { ROUTES } from '../constants/routes';
 
 export const ROLE_NAMES: Record<Role, string> = { HR: 'HR', CANDIDATE: '求职者', ADMIN: '平台管理员' };
-export const ROLE_HOME: Record<Role, string> = { HR: '/hr', CANDIDATE: '/history', ADMIN: '/admin' };
+export const ROLE_HOME: Record<Role, string> = { HR: ROUTES.hrJobs, CANDIDATE: ROUTES.resumeHistory, ADMIN: '/admin' };
 
 const AuthContext = createContext<{
   session: AuthSession | null;

@@ -21,9 +21,9 @@ interface QuestionCardProps {
   selected?: boolean;
   targetFollowUpCount?: number | null;
   onSelect?: (id: number) => void;
-  onEdit: (question: KnowledgeBaseQuestion) => void;
-  onUpdateStatus: (questionId: number, status: KnowledgeBaseQuestionStatus) => void;
-  onDelete: (question: KnowledgeBaseQuestion) => void;
+  onEdit?: (question: KnowledgeBaseQuestion) => void;
+  onUpdateStatus?: (questionId: number, status: KnowledgeBaseQuestionStatus) => void;
+  onDelete?: (question: KnowledgeBaseQuestion) => void;
 }
 
 export default function QuestionCard({
@@ -155,11 +155,11 @@ export default function QuestionCard({
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <IconButton title="编辑" onClick={() => onEdit(question)}>
+        {(onEdit || onUpdateStatus || onDelete) && <div className="flex flex-wrap items-center gap-1">
+          {onEdit && <IconButton title="编辑" onClick={() => onEdit(question)}>
             <Pencil className="w-4 h-4" />
-          </IconButton>
-          {question.status !== 'ACTIVE' && (
+          </IconButton>}
+          {onUpdateStatus && question.status !== 'ACTIVE' && (
             <IconButton
               title="启用"
               onClick={() => onUpdateStatus(question.id, 'ACTIVE')}
@@ -167,7 +167,7 @@ export default function QuestionCard({
               <Check className="w-4 h-4" />
             </IconButton>
           )}
-          {question.status !== 'ARCHIVED' && (
+          {onUpdateStatus && question.status !== 'ARCHIVED' && (
             <IconButton
               title="归档"
               onClick={() => onUpdateStatus(question.id, 'ARCHIVED')}
@@ -175,10 +175,10 @@ export default function QuestionCard({
               <Archive className="w-4 h-4" />
             </IconButton>
           )}
-          <IconButton title="删除" onClick={() => onDelete(question)}>
+          {onDelete && <IconButton title="删除" onClick={() => onDelete(question)}>
             <Trash2 className="w-4 h-4" />
-          </IconButton>
-        </div>
+          </IconButton>}
+        </div>}
       </div>
     </div>
   );

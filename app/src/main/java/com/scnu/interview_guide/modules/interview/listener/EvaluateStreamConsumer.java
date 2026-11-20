@@ -48,7 +48,7 @@ public class EvaluateStreamConsumer extends AbstractStreamConsumer<EvaluateStrea
     @Override protected void processBusiness(Payload p) {
         var e = persistence.find(p.id).orElse(null);
         if (e != null) p.report = evaluation.evaluateInterview(p.id, e.getResumeText(),
-                persistence.questionsWithAnswers(e), e.getSkillId(),e.getLlmProvider());
+                persistence.questionsWithAnswers(e), e.getSkillId());
     }
     @Override protected void markCompleted(Payload p) {
         if (p.report != null) persistence.saveReport(p.id, p.attempt, p.report);

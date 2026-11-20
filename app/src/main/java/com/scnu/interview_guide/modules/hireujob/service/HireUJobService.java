@@ -47,6 +47,7 @@ public class HireUJobService {
         String selectedTag = StringUtils.hasText(skillTag) ? skillTag.trim() : null;
         LambdaQueryWrapper<HireUJobEntity> filter = Wrappers.<HireUJobEntity>lambdaQuery()
                 .eq(HireUJobEntity::getStatus, JobStatus.PUBLISHED)
+                .isNull(HireUJobEntity::getDeletedAt)
                 .apply(selectedTag != null, "skill_tags @> jsonb_build_array({0})", selectedTag)
                 .and(text != null, nested -> nested.like(HireUJobEntity::getTitle, text)
                         .or().like(HireUJobEntity::getDescription, text)
@@ -67,7 +68,7 @@ public class HireUJobService {
     public JobView getPublished(AccountPrincipal candidate, Long id) {
         requireRole(candidate, AccountRole.CANDIDATE);
         HireUJobEntity job = jobs.selectById(id);
-        if (job == null || job.getStatus() != JobStatus.PUBLISHED) {
+        if (job == null || job.getDeletedAt() != null || job.getStatus() != JobStatus.PUBLISHED) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在或已关闭");
         }
         AccountEntity hr = activeHr(job.getHrAccountId());
@@ -80,6 +81,7 @@ public class HireUJobService {
         requireRole(hr, AccountRole.HR);
         List<HireUJobEntity> mine = jobs.selectList(Wrappers.<HireUJobEntity>lambdaQuery()
                 .eq(HireUJobEntity::getHrAccountId, hr.id())
+                .isNull(HireUJobEntity::getDeletedAt)
                 .orderByDesc(HireUJobEntity::getCreatedAt));
         return toViews(mine);
     }
@@ -129,11 +131,18 @@ public class HireUJobService {
         return toView(job, requireHrAccount(hr.id()));
     }
 
-    /** 删除当前 HR 自己发布的岗位。 */
+    /** 撤下当前 HR 的岗位，保留已有会话所需的岗位记录。 */
     @Transactional
     public void delete(AccountPrincipal hr, Long id) {
         requireRole(hr, AccountRole.HR);
-        if (jobs.delete(ownedJobFilter(hr.id(), id)) != 1) {
+        LocalDateTime now = LocalDateTime.now();
+        if (jobs.update(null, Wrappers.<HireUJobEntity>lambdaUpdate()
+                .eq(HireUJobEntity::getId, id)
+                .eq(HireUJobEntity::getHrAccountId, hr.id())
+                .isNull(HireUJobEntity::getDeletedAt)
+                .set(HireUJobEntity::getStatus, JobStatus.CLOSED)
+                .set(HireUJobEntity::getDeletedAt, now)
+                .set(HireUJobEntity::getUpdatedAt, now)) != 1) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在");
         }
     }
@@ -147,7 +156,8 @@ public class HireUJobService {
     private LambdaQueryWrapper<HireUJobEntity> ownedJobFilter(Long hrId, Long jobId) {
         return Wrappers.<HireUJobEntity>lambdaQuery()
                 .eq(HireUJobEntity::getId, jobId)
-                .eq(HireUJobEntity::getHrAccountId, hrId);
+                .eq(HireUJobEntity::getHrAccountId, hrId)
+                .isNull(HireUJobEntity::getDeletedAt);
     }
 
     private AccountEntity activeHr(Long id) {

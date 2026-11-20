@@ -74,7 +74,7 @@ class InterviewAiServiceTests {
         });
         var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), new DefaultResourceLoader(), client, new PromptSanitizer());
         try {
-            var result = service.generateQuestionsBySkill(null, "java-backend", "mid", "候选人简历", 3, List.of(), null, null);
+            var result = service.generateQuestionsBySkill("java-backend", "mid", "候选人简历", 3, List.of(), null, null);
             assertThat(calls).hasValue(2);
             assertThat(result).extracting(InterviewQuestionDTO::questionIndex).containsExactly(0, 1, 2, 3);
             assertThat(result.get(1).parentQuestionIndex()).isZero();

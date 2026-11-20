@@ -200,7 +200,7 @@ export default function ResumeDetailPage({ resumeId, onBack, onStartInterview }:
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-96">
+      <div className="flex min-h-[50dvh] items-center justify-center">
           <motion.div
               className="w-12 h-12 border-4 border-slate-200 dark:border-slate-600 border-t-primary-500 rounded-full"
           animate={{ rotate: 360 }}

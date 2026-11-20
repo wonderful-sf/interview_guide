@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
 import com.scnu.interview_guide.support.AuthenticatedHttp;
 import org.junit.jupiter.api.*;
@@ -41,7 +42,8 @@ class KnowledgeBaseFlowIntegrationTests {
     @Autowired JdbcTemplate jdbc;
     @Autowired S3Client s3;
     @Autowired AccountService testAccounts;
-    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts);
+    private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts, AccountRole.ADMIN);
+    private final AuthenticatedHttp candidateHttp = new AuthenticatedHttp(() -> port, () -> testAccounts);
     private final Set<Long> ids = ConcurrentHashMap.newKeySet();
 
     @BeforeEach void prepare() {
@@ -193,7 +195,8 @@ class KnowledgeBaseFlowIntegrationTests {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(out.toByteArray())).build();
-        return mapper.readTree(http.send(request, HttpResponse.BodyHandlers.ofString()).body());
+        var client = path.startsWith("/api/resumes/") ? candidateHttp : http;
+        return mapper.readTree(client.send(request, HttpResponse.BodyHandlers.ofString()).body());
     }
 
     private byte[] part(String boundary, String name, String value) {

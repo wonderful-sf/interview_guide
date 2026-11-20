@@ -34,4 +34,5 @@ public class HireUJobEntity {
     private JobStatus status;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private LocalDateTime deletedAt;
 }

@@ -1,12 +1,12 @@
 import { test, expect } from '../test-support/real-candidate';
 
-test('严格容量、抽题、刷新恢复、全部答题、评估回跳、知识库历史和PDF', async ({ page }) => {
+test('严格容量、抽题、刷新恢复、全部答题、评估回跳、知识库历史和PDF', async ({ page, adminApi }) => {
   const tag = `kb-interview-browser-${Date.now()}`;
   let kbId: number | undefined;
   let sessionId: string | undefined;
   await page.route('**/api/voice-interview/**', route => route.fulfill({ json: { code: 200, data: [], message: '成功' } }));
   try {
-    const upload = await (await page.request.post('/api/knowledgebase/upload', {
+    const upload = await (await adminApi.post('/api/knowledgebase/upload', {
       multipart: { file: { name: `${tag}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`题库面试笔记。${tag}`) }, name: tag },
     })).json();
     expect(upload.code).toBe(200);
@@ -14,7 +14,7 @@ test('严格容量、抽题、刷新恢复、全部答题、评估回跳、知�
     await expect.poll(async () => (await (await page.request.get(`/api/knowledgebase/${kbId}`)).json()).data.vectorStatus,
       { timeout: 20_000 }).toBe('COMPLETED');
     for (let i = 0; i < 5; i++) {
-      const question = await (await page.request.post(`/api/knowledgebase/${kbId}/questions`, {
+      const question = await (await adminApi.post(`/api/knowledgebase/${kbId}/questions`, {
         data: { category: i < 4 ? 'Redis' : 'JVM', difficulty: 'mid', question: `面试主问题${i}`,
           referenceAnswer: `题库标准答案${i}`, keyPoints: ['题库评分点'], scoringRubric: '命中要点得分', status: 'ACTIVE',
           followUps: i < 4 ? [{ question: `面试追问题${i}`, referenceAnswer: `追问标准答案${i}`, keyPoints: ['追问评分点'], scoringRubric: '追问规则' }] : [] },
@@ -70,6 +70,6 @@ test('严格容量、抽题、刷新恢复、全部答题、评估回跳、知�
     await expect(row).toHaveCount(0);
   } finally {
     if (sessionId) await page.request.delete(`/api/interview/sessions/${sessionId}`);
-    if (kbId) await page.request.delete(`/api/knowledgebase/${kbId}`);
+    if (kbId) await adminApi.delete(`/api/knowledgebase/${kbId}`);
   }
 });

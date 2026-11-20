@@ -47,6 +47,14 @@ public class KnowledgeBaseListService {
         return KnowledgeBaseListItemDTO.from(entity);
     }
 
+    /** 按需读取解析后的正文，列表仍只返回文件元数据。 */
+    public String getDocumentText(Long id) {
+        var entity = mapper.selectOne(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
+                .select(KnowledgeBaseEntity::getDocumentText).eq(KnowledgeBaseEntity::getId, id));
+        if (entity == null) throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);
+        return entity.getDocumentText();
+    }
+
     /** 下载使用存储键和原始文件名，不通过公开 URL 再请求。 */
     public KnowledgeBaseEntity getEntityForDownload(Long id) {
         var entity = mapper.selectOne(metadataQuery().eq(KnowledgeBaseEntity::getId, id));
