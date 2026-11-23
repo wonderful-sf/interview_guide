@@ -109,7 +109,7 @@ public class AnalyzeStreamConsumer extends AbstractStreamConsumer<AnalyzeStreamC
     protected void processBusiness(AnalyzePayload payload) {
         ResumeEntity resume = persistenceService.findById(payload.resumeId).orElse(null);
         if (resume == null) return;
-        payload.analysis = gradingService.analyzeResume(resume.getResumeText());
+        payload.analysis = gradingService.analyzeResume(resume.getResumeText(), payload.attemptId);
     }
 
     /** 核对执行权后，在同一个事务内保存报告并完成任务。 */

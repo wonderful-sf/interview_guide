@@ -7,6 +7,9 @@ import com.scnu.interview_guide.common.config.AiConfigProperties;
 import com.scnu.interview_guide.common.config.EmbeddingConfigProperties;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
+import com.scnu.interview_guide.infrastructure.ai.ChatModelConnection;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiProperties;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorEnqueueService;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorTaskService.Task;
 import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO;
@@ -58,6 +61,8 @@ public class LlmProviderConfigService {
     private final AiConfigProperties environment;
     private final ObjectProvider<EmbeddingConfigProperties> environmentEmbedding;
     private final boolean enabled;
+    private final PythonAiClient pythonAi;
+    private final PythonAiProperties pythonProperties;
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
 
@@ -67,7 +72,8 @@ public class LlmProviderConfigService {
                                     KnowledgeBaseVectorEnqueueService vectorQueue, PlatformTransactionManager manager,
                                     JdbcTemplate jdbc, ObjectMapper json, AiConfigProperties environment,
                                     ObjectProvider<EmbeddingConfigProperties> environmentEmbedding,
-                                    @Value("${app.ai.providers-enabled:true}") boolean enabled) {
+                                    @Value("${app.ai.providers-enabled:true}") boolean enabled,
+                                    PythonAiClient pythonAi, PythonAiProperties pythonProperties) {
         this.providers = providers;
         this.settings = settings;
         this.embeddings = embeddings;
@@ -81,6 +87,8 @@ public class LlmProviderConfigService {
         this.environment = environment;
         this.environmentEmbedding = environmentEmbedding;
         this.enabled = enabled;
+        this.pythonAi = pythonAi;
+        this.pythonProperties = pythonProperties;
     }
 
     /** 独立导入已有环境配置，已保存的页面配置优先。 */
@@ -205,12 +213,37 @@ public class LlmProviderConfigService {
     /** 使用独立的文字连接发送最小测试请求。 */
     public TestResult testProvider(String id) {
         var provider = require(id);
+        if (pythonProperties.isModelTestEnabled()) {
+            try {
+                var result = pythonAi.testChatModel(chatConnection(provider));
+                return new TestResult(result.success(), result.message(), result.model());
+            } catch (BusinessException error) {
+                return new TestResult(false, error.getMessage(), provider.getModel());
+            } catch (IllegalStateException error) {
+                return new TestResult(false, "AI 服务连接失败，请检查 Python 服务配置", provider.getModel());
+            }
+        }
         var payload = Map.of("model", provider.getModel(), "messages", List.of(Map.of("role", "user", "content", "Reply OK")),
                 "stream", false, "max_tokens", 16);
         return test(provider.getBaseUrl(), "/chat/completions", provider.getModel(), provider.getApiKeyNonce(),
                 provider.getApiKeyCiphertext(), payload,
                 response -> !response.path("choices").path(0).path("message").path("content").asText().isBlank(),
                 "文字模型连接成功", "接口响应缺少文字内容");
+    }
+
+    /** 按现有文字模型路由选择默认配置，保留环境变量的兜底行为。 */
+    public ChatModelConnection defaultChatConnection() {
+        var provider = enabled ? providers.findDefaultChat() : null;
+        if (provider != null) return chatConnection(provider);
+        if (environment.hasConnection()) {
+            return new ChatModelConnection(environment.getBaseUrl(), environment.getModel(), environment.getApiKey(), 0.2);
+        }
+        throw new BusinessException(ErrorCode.PROVIDER_NOT_FOUND, "请由管理员配置平台默认文字模型");
+    }
+
+    private ChatModelConnection chatConnection(LlmProviderEntity provider) {
+        return new ChatModelConnection(provider.getBaseUrl(), provider.getModel(),
+                encryption.decrypt(provider.getApiKeyNonce(), provider.getApiKeyCiphertext()), provider.getTemperature());
     }
 
     /** 只测试保存的向量连接及其返回维度。 */

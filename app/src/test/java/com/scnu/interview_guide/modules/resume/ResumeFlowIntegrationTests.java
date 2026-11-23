@@ -63,7 +63,7 @@ class ResumeFlowIntegrationTests {
         reset(grading, storage);
         when(storage.uploadResume(any())).thenAnswer(call -> "test/" + UUID.randomUUID());
         when(storage.getFileUrl(anyString())).thenReturn("https://example.com/test-resume");
-        when(grading.analyzeResume(anyString())).thenReturn(analysis());
+        when(grading.analyzeResume(anyString(), anyString())).thenReturn(analysis());
         properties.setEnabled(true);
         consumer.start();
     }
@@ -92,7 +92,7 @@ class ResumeFlowIntegrationTests {
         assertThat(duplicate.path("duplicate").asBoolean()).isTrue();
         assertThat(duplicate.path("resume").path("analyzeStatus").asText()).isEqualTo("COMPLETED");
         verify(storage, times(1)).uploadResume(any());
-        verify(grading, times(1)).analyzeResume(anyString());
+        verify(grading, times(1)).analyzeResume(anyString(), anyString());
         var exported = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
                         + "/api/resumes/" + id + "/export")).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         assertThat(exported.statusCode()).isEqualTo(200);
@@ -102,21 +102,21 @@ class ResumeFlowIntegrationTests {
         try (PdfDocument pdf = new PdfDocument(new PdfReader(new ByteArrayInputStream(exported.body())))) {
             assertThat(PdfTextExtractor.getTextFromPage(pdf.getPage(1))).contains("简历分析报告", "60 / 100");
         }
-        verify(grading, times(1)).analyzeResume(anyString()); // 导出不触发新分析。
+        verify(grading, times(1)).analyzeResume(anyString(), anyString()); // 导出不触发新分析。
         awaitAcknowledged();
     }
 
     @Test
     void failedAnalysisCanBeRetriedFromExistingFrontendEndpoint() throws Exception {
-        when(grading.analyzeResume(anyString())).thenThrow(new IllegalStateException("synthetic failure"));
+        when(grading.analyzeResume(anyString(), anyString())).thenThrow(new IllegalStateException("synthetic failure"));
         JsonNode data = upload("Synthetic retry resume " + UUID.randomUUID()).path("data");
         long id = data.path("resume").path("id").asLong();
         createdIds.add(id);
         JsonNode failed = awaitStatus(id, "FAILED");
         assertThat(failed.path("analyses").size()).isZero();
         assertThat(failed.path("analyzeError").asText()).doesNotContain("synthetic failure");
-        verify(grading, times(4)).analyzeResume(anyString());
-        doReturn(analysis()).when(grading).analyzeResume(anyString());
+        verify(grading, times(4)).analyzeResume(anyString(), anyString());
+        doReturn(analysis()).when(grading).analyzeResume(anyString(), anyString());
         assertThat(request("POST", "/api/resumes/" + id + "/reanalyze").path("code").asInt()).isEqualTo(200);
         assertThat(awaitStatus(id, "COMPLETED").path("analyses").size()).isEqualTo(1);
         awaitAcknowledged();
@@ -126,7 +126,7 @@ class ResumeFlowIntegrationTests {
     void uploadReturnsWhileAnalysisIsBlockedAndExportWithoutReportIsRejected() throws Exception {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        when(grading.analyzeResume(anyString())).thenAnswer(call -> {
+        when(grading.analyzeResume(anyString(), anyString())).thenAnswer(call -> {
             started.countDown();
             if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("test wait expired");
             return analysis();

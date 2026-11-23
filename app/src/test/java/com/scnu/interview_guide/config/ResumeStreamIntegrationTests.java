@@ -83,7 +83,7 @@ class ResumeStreamIntegrationTests {
         assertThat(producer.sendAnalyzeTask(7L)).isTrue();
         startSubscription();
         await(() -> redis.opsForStream().size(AsyncTaskStreamConstants.RESUME_ANALYZE_STREAM_KEY) == 0);
-        verify(grading).analyzeResume("合成正文");
+        verify(grading).analyzeResume(eq("合成正文"), anyString());
         assertThat(redis.opsForStream().pending(AsyncTaskStreamConstants.RESUME_ANALYZE_STREAM_KEY,
                 AsyncTaskStreamConstants.RESUME_ANALYZE_GROUP_NAME).getTotalPendingMessages()).isZero();
         consumer.start(); // 已启动时不创建第二条消费线程。
@@ -103,7 +103,7 @@ class ResumeStreamIntegrationTests {
     void retriesTransientFailureAndStopsAtConfiguredLimit() throws Exception {
         prepareResume();
         when(persistence.claimAnalysis(eq(7L), anyString())).thenReturn(true);
-        when(grading.analyzeResume(anyString())).thenThrow(new IllegalStateException("synthetic"));
+        when(grading.analyzeResume(anyString(), anyString())).thenThrow(new IllegalStateException("synthetic"));
         when(persistence.failAnalysis(eq(7L), anyString(), anyBoolean())).thenReturn(true);
         producer.sendAnalyzeTask(7L);
         startSubscription();
@@ -121,7 +121,7 @@ class ResumeStreamIntegrationTests {
         when(persistence.renewAnalysis(eq(7L), anyString())).thenReturn(true);
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        when(grading.analyzeResume(anyString())).thenAnswer(call -> {
+        when(grading.analyzeResume(anyString(), anyString())).thenAnswer(call -> {
             started.countDown();
             if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("test wait expired");
             return new ResumeAnalysisResponse(0, new ResumeAnalysisResponse.ScoreDetail(0, 0, 0, 0, 0),
@@ -158,7 +158,7 @@ class ResumeStreamIntegrationTests {
         redisService.streamConsumeMessages(AsyncTaskStreamConstants.RESUME_ANALYZE_STREAM_KEY,
                 AsyncTaskStreamConstants.RESUME_ANALYZE_GROUP_NAME, "replacement-consumer",
                 properties.getProcessingTimeout(), consumer::onMessage);
-        verify(grading).analyzeResume("合成正文");
+        verify(grading).analyzeResume(eq("合成正文"), anyString());
         assertThat(redis.opsForStream().pending(AsyncTaskStreamConstants.RESUME_ANALYZE_STREAM_KEY,
                 AsyncTaskStreamConstants.RESUME_ANALYZE_GROUP_NAME).getTotalPendingMessages()).isZero();
     }
@@ -169,7 +169,7 @@ class ResumeStreamIntegrationTests {
         resume.setAnalyzeStatusEnum(AsyncTaskStatus.PENDING);
         resume.setResumeText("合成正文");
         when(persistence.findById(7L)).thenReturn(Optional.of(resume));
-        when(grading.analyzeResume(anyString())).thenReturn(new ResumeAnalysisResponse(0,
+        when(grading.analyzeResume(anyString(), anyString())).thenReturn(new ResumeAnalysisResponse(0,
                 new ResumeAnalysisResponse.ScoreDetail(0, 0, 0, 0, 0), "合成结果", List.of(), List.of(), "正文"));
     }
 

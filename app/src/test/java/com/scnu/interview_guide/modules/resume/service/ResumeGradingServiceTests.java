@@ -2,6 +2,7 @@ package com.scnu.interview_guide.modules.resume.service;
 
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -26,7 +27,7 @@ class ResumeGradingServiceTests {
     @Test
     void parsesJsonAndMarkdownIncludingValidZeroScore() {
         for (String output : List.of(JSON, "```json\n" + JSON + "\n```")) {
-            var result = service(output).analyzeResume("合成简历正文");
+            var result = service(output).analyzeResume("合成简历正文", "test-attempt");
             assertThat(result.overallScore()).isZero();
             assertThat(result.originalText()).isEqualTo("合成简历正文");
         }
@@ -36,7 +37,7 @@ class ResumeGradingServiceTests {
     void invalidJsonAndOutOfRangeScoresFailWithoutPersistableFakeAnalysis() {
         for (String output : List.of("not-json", JSON.replace("\"overallScore\":0", "\"overallScore\":101"),
                 JSON.replace("\"scoreDetail\":{", "\"other\":{"))) {
-            assertThatThrownBy(() -> service(output).analyzeResume("合成简历正文"))
+            assertThatThrownBy(() -> service(output).analyzeResume("合成简历正文", "test-attempt"))
                     .isInstanceOfSatisfying(BusinessException.class,
                             error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESUME_ANALYSIS_FAILED));
         }
@@ -44,7 +45,7 @@ class ResumeGradingServiceTests {
 
     @Test
     void blankInputIsRejectedBeforeCallingModel() {
-        assertThatThrownBy(() -> service(JSON).analyzeResume(" "))
+        assertThatThrownBy(() -> service(JSON).analyzeResume(" ", "test-attempt"))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.RESUME_PARSE_FAILED));
     }
@@ -56,8 +57,7 @@ class ResumeGradingServiceTests {
             captured.set(prompt);
             return new ChatResponse(List.of(new Generation(new AssistantMessage(JSON))));
         };
-        new ResumeGradingService(ChatClient.create(model), new DefaultResourceLoader())
-                .analyzeResume("合成简历正文");
+        service(model).analyzeResume("合成简历正文", "test-attempt");
         String contents = captured.get().getContents();
         assertThat(contents).contains("\"properties\"", "\"overallScore\"", "\"scoreDetail\"");
         assertThat(captured.get().getSystemMessage().getText()).doesNotContain("\"$schema\"", "# Output Format");
@@ -65,6 +65,11 @@ class ResumeGradingServiceTests {
 
     private ResumeGradingService service(String output) {
         ChatModel model = prompt -> new ChatResponse(List.of(new Generation(new AssistantMessage(output))));
-        return new ResumeGradingService(ChatClient.create(model), new DefaultResourceLoader());
+        return service(model);
+    }
+
+    private ResumeGradingService service(ChatModel model) {
+        return new ResumeGradingService(ChatClient.create(model), new DefaultResourceLoader(),
+                new PythonAiProperties(), null, null);
     }
 }

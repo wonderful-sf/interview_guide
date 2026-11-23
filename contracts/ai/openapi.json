@@ -1,0 +1,415 @@
+{
+  "components": {
+    "schemas": {
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "ModelCallRequest": {
+        "properties": {
+          "modelConfig": {
+            "$ref": "#/components/schemas/ModelConnection"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "modelConfig",
+          "timeoutMs"
+        ],
+        "title": "ModelCallRequest",
+        "type": "object"
+      },
+      "ModelConnection": {
+        "properties": {
+          "apiKey": {
+            "format": "password",
+            "minLength": 1,
+            "title": "Apikey",
+            "type": "string",
+            "writeOnly": true
+          },
+          "baseUrl": {
+            "format": "uri",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Baseurl",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "temperature": {
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "type": "number"
+          }
+        },
+        "required": [
+          "baseUrl",
+          "model",
+          "apiKey",
+          "temperature"
+        ],
+        "title": "ModelConnection",
+        "type": "object"
+      },
+      "ProviderTestResult": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "model"
+        ],
+        "title": "ProviderTestResult",
+        "type": "object"
+      },
+      "ResumeAnalysisRequest": {
+        "properties": {
+          "attemptId": {
+            "minLength": 1,
+            "title": "Attemptid",
+            "type": "string"
+          },
+          "modelConfig": {
+            "$ref": "#/components/schemas/ModelConnection"
+          },
+          "resumeText": {
+            "minLength": 1,
+            "title": "Resumetext",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "modelConfig",
+          "timeoutMs",
+          "resumeText",
+          "attemptId"
+        ],
+        "title": "ResumeAnalysisRequest",
+        "type": "object"
+      },
+      "ResumeAnalysisResult": {
+        "properties": {
+          "overallScore": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Overallscore",
+            "type": "integer"
+          },
+          "scoreDetail": {
+            "$ref": "#/components/schemas/ScoreDetail"
+          },
+          "strengths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Strengths",
+            "type": "array"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/Suggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
+          "summary": {
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "overallScore",
+          "scoreDetail",
+          "summary",
+          "strengths",
+          "suggestions"
+        ],
+        "title": "ResumeAnalysisResult",
+        "type": "object"
+      },
+      "ScoreDetail": {
+        "properties": {
+          "contentScore": {
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Contentscore",
+            "type": "integer"
+          },
+          "expressionScore": {
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Expressionscore",
+            "type": "integer"
+          },
+          "projectScore": {
+            "maximum": 40.0,
+            "minimum": 0.0,
+            "title": "Projectscore",
+            "type": "integer"
+          },
+          "skillMatchScore": {
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Skillmatchscore",
+            "type": "integer"
+          },
+          "structureScore": {
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Structurescore",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contentScore",
+          "structureScore",
+          "skillMatchScore",
+          "expressionScore",
+          "projectScore"
+        ],
+        "title": "ScoreDetail",
+        "type": "object"
+      },
+      "Suggestion": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "recommendation": {
+            "title": "Recommendation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "priority",
+          "issue",
+          "recommendation"
+        ],
+        "title": "Suggestion",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "HireU AI Service",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/internal/v1/ai/resume-analysis": {
+      "post": {
+        "operationId": "analyze_internal_v1_ai_resume_analysis_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeAnalysisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeAnalysisResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Analyze"
+      }
+    },
+    "/internal/v1/providers/chat/test": {
+      "post": {
+        "operationId": "probe_chat_internal_v1_providers_chat_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Probe Chat"
+      }
+    }
+  }
+}

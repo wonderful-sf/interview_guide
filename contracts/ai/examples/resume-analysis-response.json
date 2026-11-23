@@ -1,0 +1,20 @@
+{
+  "overallScore": 72,
+  "scoreDetail": {
+    "contentScore": 12,
+    "structureScore": 12,
+    "skillMatchScore": 16,
+    "expressionScore": 8,
+    "projectScore": 24
+  },
+  "summary": "简历能说明技术栈，可补充项目验证结果。",
+  "strengths": ["技术栈清楚"],
+  "suggestions": [
+    {
+      "category": "项目",
+      "priority": "高",
+      "issue": "缺少验证结果",
+      "recommendation": "补充已测量的性能数据"
+    }
+  ]
+}

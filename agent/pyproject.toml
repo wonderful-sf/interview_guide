@@ -1,0 +1,26 @@
+[project]
+name = "agent"
+version = "0.1.0"
+description = "HireU agent service"
+authors = [
+    { name = "raze", email = "195194491@qq.com" }
+]
+requires-python = ">=3.13,<3.15"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
+    "langchain-core>=1,<2",
+    "langchain-openai>=1,<2",
+    "langsmith>=0.3,<1",
+    "openai>=2,<3",
+    "pydantic>=2.11,<3",
+    "uvicorn>=0.34,<1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+module-root = ""
