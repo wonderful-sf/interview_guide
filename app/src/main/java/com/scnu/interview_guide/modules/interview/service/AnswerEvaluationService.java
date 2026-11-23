@@ -3,26 +3,24 @@ package com.scnu.interview_guide.modules.interview.service;
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.*;
 import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.*;
 import com.scnu.interview_guide.modules.interview.dto.InterviewReportDTO.*;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.prompt.PromptTemplate;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/** 参考原项目按主问题/追问分组评估，再汇总；结果结构通过 entity 转换。 */
+/** 按主问题与追问分组调用 Python，校验逐题结果后汇总报告。 */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class AnswerEvaluationService {
-    private final ChatClient chatClient;
-    private final ResourceLoader resources;
+    private final PythonAiClient pythonAi;
+    private final LlmProviderConfigService providers;
     private final PromptSanitizer sanitizer;
     private final InterviewSkillService skills;
     private final InterviewEvaluationProperties properties;
@@ -47,10 +45,9 @@ public class AnswerEvaluationService {
                         + (q.isFollowUp() ? "（追问，针对 questionIndex=" + q.parentQuestionIndex() + "）" : "")
                         + "\n类别: " + q.category() + "\n问题: " + q.question() + "\n回答: "
                         + (q.userAnswer() == null ? "（未作答）" : q.userAnswer())).collect(Collectors.joining("\n\n"));
-                String user = template("interview-evaluation-user.st").render(Map.of(
-                        "resumeText", resume, "qaRecords", data("qa", records), "referenceContext", reference));
-                BatchReportDTO result = chatClient.prompt().system(template("interview-evaluation-system.st").render())
-                        .user(user).call().entity(BatchReportDTO.class);
+                BatchReportDTO result = pythonAi.generate("interview-evaluation",
+                        Map.of("resumeText", resume, "qaRecords", data("qa", records), "referenceContext", reference),
+                        providers.defaultChatConnection(), BatchReportDTO.class);
                 validateBatch(result, batch);
                 reports.add(result);
                 result.questionEvaluations().forEach(q -> evaluations.put(q.questionIndex(), q));
@@ -133,9 +130,9 @@ public class AnswerEvaluationService {
     /** 多批次额外汇总；汇总失败保留已经校验成功的逐题评价。 */
     private SummaryDTO summarize(SummaryDTO fallback, List<QuestionEvaluation> details, List<CategoryScore> categories) {
         try {
-            SummaryDTO result = chatClient.prompt().system("基于逐题评价总结面试表现，不编造经历，给出整体反馈、优势和改进方向。")
-                    .user(data("evaluation", "分类分数：" + categories + "\n逐题评价：" + details + "\n初始结论：" + fallback))
-                    .call().entity(SummaryDTO.class);
+            String data = data("evaluation", "分类分数：" + categories + "\n逐题评价：" + details + "\n初始结论：" + fallback);
+            SummaryDTO result = pythonAi.generate("interview-summary", Map.of("evaluation", data),
+                    providers.defaultChatConnection(), SummaryDTO.class);
             if (result != null && result.overallFeedback() != null && !result.overallFeedback().isBlank()
                     && validTextList(result.strengths()) && validTextList(result.improvements())) return result;
         } catch (RuntimeException e) { log.warn("汇总失败，保留批次结论: {}", ErrorLogSanitizer.summarize(e)); }
@@ -145,11 +142,6 @@ public class AnswerEvaluationService {
     /** 列表允许为空，但不能包含空项，避免成功结果在展示或导出时失败。 */
     private boolean validTextList(List<String> values) {
         return values != null && values.stream().allMatch(v -> v != null && !v.isBlank());
-    }
-
-    /** 读取应用提示词模板。 */
-    private PromptTemplate template(String name) throws java.io.IOException {
-        return new PromptTemplate(resources.getResource("classpath:prompts/" + name).getContentAsString(StandardCharsets.UTF_8));
     }
 
     /** 将用户输入包为数据，避免其中的角色指令被直接执行。 */

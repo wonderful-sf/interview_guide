@@ -4,10 +4,10 @@ import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -46,14 +46,13 @@ public class InterviewSkillService {
     private static final Pattern FRONT_MATTER_PATTERN = Pattern.compile("(?s)^---\\s*\\n(.*?)\\n---\\s*\\n?(.*)$");
     private static final Pattern SKILL_ID_PATTERN = Pattern.compile(".*/skills/([^/]+)/SKILL\\.md$");
     private static final String SKILL_META_FILE = "skill.meta.yml";
-    private static final String JD_PARSE_SYSTEM_PROMPT_PATH = "classpath:prompts/jd-parse-system.st";
 
     private static final int MAX_REFERENCE_SECTION_CHARS = 12000;
     private static final int MAX_EVALUATION_REFERENCE_SECTION_CHARS = 6000;
     private static final int MAX_SINGLE_REFERENCE_CHARS = 3000;
 
-    private final ChatClient chatClient;
-    private final PromptTemplate jdSystemPromptTemplate;
+    private final PythonAiClient pythonAi;
+    private final LlmProviderConfigService providers;
     private final ResourceLoader resourceLoader;
     private final PromptSanitizer promptSanitizer;
 
@@ -71,13 +70,14 @@ public class InterviewSkillService {
 
     record RefMapping(String ref, boolean shared, String sourceSkillId) {}
 
-    public InterviewSkillService(ChatClient chatClient,
+    public InterviewSkillService(PythonAiClient pythonAi,
+                                 LlmProviderConfigService providers,
                                  ResourceLoader resourceLoader,
-                                 PromptSanitizer promptSanitizer) throws IOException {
-        this.chatClient = chatClient;
+                                 PromptSanitizer promptSanitizer) {
+        this.pythonAi = pythonAi;
+        this.providers = providers;
         this.resourceLoader = resourceLoader;
         this.promptSanitizer = promptSanitizer;
-        this.jdSystemPromptTemplate = new PromptTemplate(loadClasspathPrompt(JD_PARSE_SYSTEM_PROMPT_PATH));
     }
 
     /** 启动时加载全部预设方向并建立参考文件索引。 */
@@ -175,7 +175,7 @@ public class InterviewSkillService {
             false, jdText, null, null);
     }
 
-    /** 通过 entity 将职位描述转换成规范化面试分类。 */
+    /** 通过 Python 提取职位描述的考察方向，再匹配本地参考文件。 */
     public List<CategoryDTO> parseJd(String jdText) {
         if (jdText == null || jdText.length() < MIN_JD_LENGTH) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "JD 内容太少（至少 " + MIN_JD_LENGTH + " 字），请补充后重试");
@@ -183,16 +183,14 @@ public class InterviewSkillService {
 
         log.info("开始解析 JD，长度: {}", jdText.length());
 
-        String systemPrompt = jdSystemPromptTemplate.render(Map.of(
-            "referenceFileList", cachedReferenceFileList
-        ));
         String userPrompt = PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n" +
             "职位描述：\n" +
             promptSanitizer.wrapWithDelimiters("jd", promptSanitizer.sanitize(jdText));
 
         try {
-            CategoryListDTO result = chatClient.prompt().system(systemPrompt).user(userPrompt)
-                    .call().entity(CategoryListDTO.class);
+            CategoryListDTO result = pythonAi.generate("interview-jd",
+                    Map.of("jobDescription", userPrompt, "references", cachedReferenceFileList),
+                    providers.defaultChatConnection(), CategoryListDTO.class);
 
             if (result == null || result.categories() == null || result.categories().isEmpty()) {
                 throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, "JD 解析结果为空，请重试");
@@ -420,12 +418,6 @@ public class InterviewSkillService {
         }
 
         return sb.isEmpty() ? "未配置 references。" : sb.toString();
-    }
-
-    /** 读取应用内的提示词文本。 */
-    private String loadClasspathPrompt(String path) throws IOException {
-        Resource resource = resourceLoader.getResource(path);
-        return resource.getContentAsString(StandardCharsets.UTF_8);
     }
 
     /** 合并角色 Markdown 和分类元数据。 */

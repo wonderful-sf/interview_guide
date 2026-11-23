@@ -1,19 +1,25 @@
 package com.scnu.interview_guide.modules.interviewschedule.service;
 
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
-import com.scnu.interview_guide.common.config.AiConfig;
 import com.scnu.interview_guide.common.config.AiConfigProperties;
+import com.scnu.interview_guide.infrastructure.ai.ChatModelConnection;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiProperties;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class InterviewParseIntegrationTests {
 
@@ -40,8 +46,15 @@ class InterviewParseIntegrationTests {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties(AiConfigProperties.class)
-    @Import({AiConfig.class, PromptSanitizer.class, InterviewParseService.class})
+    @EnableConfigurationProperties({AiConfigProperties.class, PythonAiProperties.class})
+    @Import({PythonAiClient.class, PromptSanitizer.class, InterviewParseService.class})
     static class TestConfig {
+        @Bean
+        LlmProviderConfigService providers(AiConfigProperties config) {
+            var providers = mock(LlmProviderConfigService.class);
+            when(providers.defaultChatConnection()).thenReturn(new ChatModelConnection(
+                    config.getBaseUrl(), config.getModel(), config.getApiKey(), 0.2));
+            return providers;
+        }
     }
 }

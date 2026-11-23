@@ -2,12 +2,11 @@ package com.scnu.interview_guide.modules.interview.skill;
 
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.BusinessException;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO;
 import com.scnu.interview_guide.modules.interview.service.*;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.*;
 import org.springframework.core.io.DefaultResourceLoader;
 import java.util.*;
 import java.util.concurrent.*;
@@ -15,20 +14,23 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.*;
+import static com.scnu.interview_guide.testsupport.PythonAiStub.responses;
+import static org.mockito.Mockito.mock;
 
 class InterviewAiServiceTests {
-    private ChatClient client(Function<String, String> response) {
-        ChatModel model = prompt -> new ChatResponse(List.of(new Generation(new AssistantMessage(response.apply(prompt.getContents())))));
-        return ChatClient.create(model);
+    private final LlmProviderConfigService providers = mock(LlmProviderConfigService.class);
+
+    private PythonAiClient client(Function<String, String> response) {
+        return responses((operation, input) -> response.apply(operation + " " + input));
     }
-    private InterviewSkillService skills(ChatClient client) throws Exception {
-        var service = new InterviewSkillService(client, new DefaultResourceLoader(), new PromptSanitizer());
+    private InterviewSkillService skills(PythonAiClient client) throws Exception {
+        var service = new InterviewSkillService(client, providers, new DefaultResourceLoader(), new PromptSanitizer());
         service.loadPresetSkills();
         return service;
     }
-    private AnswerEvaluationService evaluator(ChatClient client, int batchSize) throws Exception {
+    private AnswerEvaluationService evaluator(PythonAiClient client, int batchSize) throws Exception {
         var properties = new InterviewEvaluationProperties(); properties.setBatchSize(batchSize);
-        return new AnswerEvaluationService(client, new DefaultResourceLoader(), new PromptSanitizer(), skills(client), properties);
+        return new AnswerEvaluationService(client, providers, new PromptSanitizer(), skills(client), properties);
     }
     private String batch(String indexes) {
         return "{\"overallFeedback\":\"批次反馈\",\"strengths\":[],\"improvements\":[],\"questionEvaluations\":[" + indexes + "]}";
@@ -46,9 +48,9 @@ class InterviewAiServiceTests {
     }
     @Test void followUpsStayWithParentsAndSummaryFailurePreservesValidatedBatches() throws Exception {
         var prompts = new ArrayList<String>();
-        ChatClient client = client(prompt -> {
+        PythonAiClient client = client(prompt -> {
             prompts.add(prompt);
-            if (!prompt.contains("\"questionEvaluations\"")) throw new IllegalStateException("summary failed");
+            if (!prompt.startsWith("interview-evaluation ")) throw new IllegalStateException("summary failed");
             var indexes = new LinkedHashSet<Integer>(); var matcher = Pattern.compile("questionIndex=(\\d+)").matcher(prompt);
             while (matcher.find()) indexes.add(Integer.parseInt(matcher.group(1)));
             return batch(indexes.stream().map(i -> evaluation(i, 80)).collect(java.util.stream.Collectors.joining(",")));
@@ -66,13 +68,13 @@ class InterviewAiServiceTests {
     }
     @Test void resumeAndDirectionRequestsRunConcurrentlyAndMergeFollowUpIndexes() throws Exception {
         var entered = new CountDownLatch(2); var calls = new AtomicInteger();
-        ChatClient client = client(prompt -> {
+        PythonAiClient client = client(prompt -> {
             calls.incrementAndGet(); entered.countDown();
             try { if (!entered.await(3, TimeUnit.SECONDS)) throw new AssertionError("出题没有并发执行"); }
             catch (InterruptedException e) { throw new IllegalStateException(e); }
             return "{\"questions\":[{\"question\":\"事务问题\",\"type\":\"MYSQL\",\"category\":\"MySQL\",\"topicSummary\":\"事务\",\"followUps\":[\"追问1\",\"追问2\"]}]}";
         });
-        var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), new DefaultResourceLoader(), client, new PromptSanitizer());
+        var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), client, providers, new PromptSanitizer());
         try {
             var result = service.generateQuestionsBySkill("java-backend", "mid", "候选人简历", 3, List.of(), null, null);
             assertThat(calls).hasValue(2);

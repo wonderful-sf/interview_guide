@@ -19,4 +19,5 @@ public class PythonAiProperties {
     private Duration connectTimeout = Duration.ofSeconds(3);
     private Duration modelTestTimeout = Duration.ofSeconds(10);
     private Duration resumeAnalysisTimeout = Duration.ofSeconds(180);
+    private Duration textGenerationTimeout = Duration.ofSeconds(180);
 }

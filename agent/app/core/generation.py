@@ -1,0 +1,43 @@
+from asyncio import timeout
+from typing import Generic, TypeVar
+
+from fastapi import HTTPException, Request
+from langchain_core.exceptions import OutputParserException
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.output_parsers import PydanticOutputParser
+from langsmith import tracing_context
+from openai import APITimeoutError, OpenAIError
+from pydantic import BaseModel
+
+from app.core.model_client import ModelCallRequest, chat_model
+
+Input = TypeVar("Input", bound=BaseModel)
+Result = TypeVar("Result", bound=BaseModel)
+
+
+class GenerationRequest(ModelCallRequest, Generic[Input]):
+    input: Input
+
+
+async def structured_result(
+    request: Request,
+    options: ModelCallRequest,
+    system: str,
+    user: str,
+    response_model: type[Result],
+) -> Result:
+    parser = PydanticOutputParser(pydantic_object=response_model)
+    messages = [
+        SystemMessage(content=system),
+        HumanMessage(content=user + "\n\n" + parser.get_format_instructions()),
+    ]
+    try:
+        with tracing_context(enabled=False):
+            async with timeout(options.timeout_seconds):
+                return await (chat_model(request, options) | parser).ainvoke(messages)
+    except (TimeoutError, APITimeoutError):
+        raise HTTPException(status_code=504, detail="模型调用超时") from None
+    except OutputParserException:
+        raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from None
+    except OpenAIError:
+        raise HTTPException(status_code=502, detail="模型调用失败") from None

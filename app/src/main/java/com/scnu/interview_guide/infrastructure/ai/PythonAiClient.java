@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClientException;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 
 /** 管理 Java 到 Python 的内部 JSON 调用。 */
@@ -22,6 +23,7 @@ public class PythonAiClient {
     private final PythonAiProperties properties;
     private final RestClient modelTests;
     private final RestClient scoring;
+    private final RestClient generation;
 
     public PythonAiClient(PythonAiProperties properties) {
         this.properties = properties;
@@ -36,6 +38,7 @@ public class PythonAiClient {
                 .build();
         this.modelTests = client(http, properties.getModelTestTimeout());
         this.scoring = client(http, properties.getResumeAnalysisTimeout());
+        this.generation = client(http, properties.getTextGenerationTimeout());
     }
 
     /** 测试调用方选定的文字模型。 */
@@ -53,6 +56,12 @@ public class PythonAiClient {
         var request = new ResumeAnalysisRequest(connection, properties.getResumeAnalysisTimeout().toMillis(),
                 resumeText, attemptId);
         return post(scoring, "/internal/v1/ai/resume-analysis", request, ResumeAnalysisResult.class);
+    }
+
+    /** 向指定的文字 AI 功能提交上下文，并读取其业务 DTO。 */
+    public <T> T generate(String operation, Map<String, ?> input, ChatModelConnection connection, Class<T> type) {
+        var request = new GenerationRequest(connection, properties.getTextGenerationTimeout().toMillis(), input);
+        return post(generation, "/internal/v1/ai/" + operation, request, type);
     }
 
     private RestClient client(HttpClient http, Duration modelTimeout) {
@@ -91,6 +100,8 @@ public class PythonAiClient {
 
     private record ResumeAnalysisRequest(ChatModelConnection modelConfig, long timeoutMs,
                                          String resumeText, String attemptId) {}
+
+    private record GenerationRequest(ChatModelConnection modelConfig, long timeoutMs, Map<String, ?> input) {}
 
     public record ChatTestResult(Boolean success, String message, String model) {}
 }

@@ -3,19 +3,15 @@ package com.scnu.interview_guide.modules.interviewschedule;
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.GlobalExceptionHandler;
 import com.scnu.interview_guide.modules.interviewschedule.service.InterviewParseService;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import java.util.List;
-
+import static com.scnu.interview_guide.testsupport.PythonAiStub.responses;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,8 +24,8 @@ class InterviewParseControllerTests {
     @BeforeEach
     void setUp() {
         modelReply = "{}";
-        ChatModel model = prompt -> new ChatResponse(List.of(new Generation(new AssistantMessage(modelReply))));
-        InterviewParseService parser = new InterviewParseService(ChatClient.builder(model).build(),
+        InterviewParseService parser = new InterviewParseService(responses((operation, input) -> modelReply),
+                mock(LlmProviderConfigService.class),
                 new PromptSanitizer());
         // 不提供日程持久化服务，确保解析路径可以独立工作，不触发创建。
         mvc = MockMvcBuilders.standaloneSetup(new InterviewScheduleController(null, parser))

@@ -5,23 +5,20 @@ import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.HistoricalQuestion;
 import com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CategoryDTO;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillDTO;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillCategoryDTO;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.prompt.PromptTemplate;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.PreDestroy;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,13 +43,6 @@ public class InterviewQuestionService {
     private static final int MAX_FOLLOW_UP_COUNT = 2;
     private static final double RESUME_QUESTION_RATIO = 0.6;
 
-    private static final String GENERIC_MODE_SYSTEM_APPEND = """
-        \n\n# 通用面试模式
-        本次面试无候选人简历，请出该方向的标准面试题。
-        - 禁止出现"你在简历中提到..."、"你在项目中..."等暗示存在简历的表述
-        - 问题表述应与简历无关，直接考察该方向的技术能力
-        """;
-
     private static final Map<String, String> DIFFICULTY_DESCRIPTIONS = Map.of(
         "junior", "校招/0-1年经验。考察基础概念和简单应用。",
         "mid", "1-3年经验。考察原理理解和实战经验。",
@@ -68,12 +58,9 @@ public class InterviewQuestionService {
         {"你在团队协作中遇到过最大的分歧是什么？如何解决的？", "GENERAL", "综合能力"},
     };
 
-    private final PromptTemplate skillSystemPromptTemplate;
-    private final PromptTemplate skillUserPromptTemplate;
-    private final PromptTemplate resumeSystemPromptTemplate;
-    private final PromptTemplate resumeUserPromptTemplate;
     private final InterviewSkillService skillService;
-    private final ChatClient chatClient;
+    private final PythonAiClient pythonAi;
+    private final LlmProviderConfigService providers;
     private final PromptSanitizer promptSanitizer;
     private final ExecutorService questionExecutor;
     private final int followUpCount;
@@ -86,23 +73,15 @@ public class InterviewQuestionService {
     public InterviewQuestionService(
             InterviewSkillService skillService,
             InterviewQuestionProperties properties,
-            ResourceLoader resourceLoader,
-            ChatClient chatClient,
-            PromptSanitizer promptSanitizer) throws IOException {
+            PythonAiClient pythonAi,
+            LlmProviderConfigService providers,
+            PromptSanitizer promptSanitizer) {
         this.skillService = skillService;
-        this.chatClient = chatClient;
+        this.pythonAi = pythonAi;
+        this.providers = providers;
         this.promptSanitizer = promptSanitizer;
         this.questionExecutor = Executors.newVirtualThreadPerTaskExecutor();
-        this.skillSystemPromptTemplate = loadTemplate(resourceLoader, properties.getQuestionSystemPromptPath());
-        this.skillUserPromptTemplate = loadTemplate(resourceLoader, properties.getQuestionUserPromptPath());
-        this.resumeSystemPromptTemplate = loadTemplate(resourceLoader, properties.getResumeQuestionSystemPromptPath());
-        this.resumeUserPromptTemplate = loadTemplate(resourceLoader, properties.getResumeQuestionUserPromptPath());
         this.followUpCount = Math.max(0, Math.min(properties.getFollowUpCount(), MAX_FOLLOW_UP_COUNT));
-    }
-
-    /** 读取并初始化出题提示词模板。 */
-    private static PromptTemplate loadTemplate(ResourceLoader loader, String location) throws IOException {
-        return new PromptTemplate(loader.getResource(location).getContentAsString(StandardCharsets.UTF_8));
     }
 
     /** 应用关闭时取消未完成的出题线程。 */
@@ -128,7 +107,7 @@ public class InterviewQuestionService {
         String historicalSection = buildHistoricalSection(historicalQuestions);
         if (!hasResume) {
     /** 按分类配额和参考资料生成方向题，失败时使用默认题。 */
-            return generateDirectionOnly(chatClient, skill, difficultyDesc, questionCount,
+            return generateDirectionOnly(skill, difficultyDesc, questionCount,
                 historicalSection);
         }
 
@@ -139,12 +118,12 @@ public class InterviewQuestionService {
             skillId, questionCount, resumeCount, directionCount);
 
         CompletableFuture<List<InterviewQuestionDTO>> resumeFuture = CompletableFuture.supplyAsync(
-            () -> generateResumeQuestions(chatClient, resumeText, resumeCount, skill,
+            () -> generateResumeQuestions(resumeText, resumeCount, skill,
                 difficultyDesc, historicalSection),
             questionExecutor);
 
         CompletableFuture<List<InterviewQuestionDTO>> directionFuture = CompletableFuture.supplyAsync(
-            () -> generateDirectionOnly(chatClient, skill, difficultyDesc, directionCount,
+            () -> generateDirectionOnly(skill, difficultyDesc, directionCount,
                 historicalSection),
             questionExecutor);
 
@@ -157,7 +136,7 @@ public class InterviewQuestionService {
                 ErrorLogSanitizer.forLogging(e.getCause()));
             directionFuture.cancel(true);
     /** 按分类配额和参考资料生成方向题，失败时使用默认题。 */
-            return generateDirectionOnly(chatClient, skill, difficultyDesc, questionCount,
+            return generateDirectionOnly(skill, difficultyDesc, questionCount,
                 historicalSection);
         }
 
@@ -187,7 +166,7 @@ public class InterviewQuestionService {
 
     /** 根据简历生成项目题并转换为主问题和追问。 */
     private List<InterviewQuestionDTO> generateResumeQuestions(
-            ChatClient questionClient, String resumeText, int questionCount,
+            String resumeText, int questionCount,
             SkillDTO skill, String difficultyDesc, String historicalSection) {
         try {
             Map<String, Object> variables = new HashMap<>();
@@ -199,13 +178,10 @@ public class InterviewQuestionService {
             variables.put("resumeText", PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n"
                     + promptSanitizer.wrapWithDelimiters("resume", promptSanitizer.sanitize(resumeText)));
             variables.put("historicalSection", historicalSection);
-
-            String systemPrompt = resumeSystemPromptTemplate.render()
-                + buildSkillPersonaSection(skill);
-            String userPrompt = resumeUserPromptTemplate.render(variables);
-
-            QuestionListDTO dto = questionClient.prompt().system(systemPrompt).user(userPrompt)
-                    .call().entity(QuestionListDTO.class);
+            variables.put("source", "resume");
+            variables.put("persona", buildSkillPersonaSection(skill));
+            QuestionListDTO dto = pythonAi.generate("interview-questions", variables,
+                    providers.defaultChatConnection(), QuestionListDTO.class);
 
             List<InterviewQuestionDTO> questions = convertToQuestions(dto);
             questions = capToMainCount(questions, questionCount);
@@ -223,8 +199,9 @@ public class InterviewQuestionService {
 
     /** 按分类配额和参考资料生成方向题，失败时使用默认题。 */
     private List<InterviewQuestionDTO> generateDirectionOnly(
-            ChatClient questionClient, SkillDTO skill, String difficultyDesc,
+            SkillDTO skill, String difficultyDesc,
             int questionCount, String historicalSection) {
+        if (questionCount == 0) return List.of();
         Map<String, Integer> allocation = skillService.calculateAllocation(skill.categories(), questionCount);
         String allocationTable = skillService.buildAllocationDescription(allocation, skill.categories());
 
@@ -242,14 +219,10 @@ public class InterviewQuestionService {
             variables.put("historicalSection", historicalSection);
             variables.put("referenceSection", skillService.buildReferenceSection(skill, allocation));
             variables.put("jdSection", buildJdSection(skill.sourceJd()));
-
-            String systemPrompt = skillSystemPromptTemplate.render()
-                + buildSkillPersonaSection(skill)
-                + GENERIC_MODE_SYSTEM_APPEND;
-            String userPrompt = skillUserPromptTemplate.render(variables);
-
-            QuestionListDTO dto = questionClient.prompt().system(systemPrompt).user(userPrompt)
-                    .call().entity(QuestionListDTO.class);
+            variables.put("source", "skill");
+            variables.put("persona", buildSkillPersonaSection(skill));
+            QuestionListDTO dto = pythonAi.generate("interview-questions", variables,
+                    providers.defaultChatConnection(), QuestionListDTO.class);
 
             List<InterviewQuestionDTO> questions = convertToQuestions(dto);
             if (questions.stream().filter(q -> !q.isFollowUp()).count() == 0) {

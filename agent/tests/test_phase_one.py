@@ -14,6 +14,24 @@ FIXTURE = Path(__file__).resolve().parents[2] / "contracts/ai/examples/resume-an
 SCORE = json.loads(FIXTURE.read_text(encoding="utf-8"))
 TOKEN = "test-service-token"
 PROVIDER_KEY = "test-provider-key"
+INVITATION = {
+    "companyName": "测试公司", "position": "后端工程师", "interviewTime": "2026-12-01T14:00:00",
+    "interviewType": "VIDEO", "roundNumber": 2,
+}
+JD = {"categories": [{"key": "MYSQL", "label": "MySQL", "priority": "CORE"}]}
+QUESTIONS = {"questions": [{"question": "事务如何回滚？", "type": "MYSQL", "followUps": ["有何限制？"]}]}
+SUMMARY = {"overallFeedback": "建议补充事务边界", "strengths": [], "improvements": ["补充实例"]}
+EVAL = {
+    **SUMMARY,
+    "questionEvaluations": [{
+        "questionIndex": 0, "score": 80, "feedback": "原理清晰", "referenceAnswer": "事务保持原子性",
+        "keyPoints": ["原子性"],
+    }],
+}
+INTERVIEW_RESULTS = {
+    "invite": INVITATION, "jd": JD, "questions": QUESTIONS, "evaluation": EVAL, "summary": SUMMARY,
+    "evaluation-invalid": {**EVAL, "questionEvaluations": [{**EVAL["questionEvaluations"][0], "score": 101}]},
+}
 
 
 class ModelHandler(BaseHTTPRequestHandler):
@@ -29,9 +47,12 @@ class ModelHandler(BaseHTTPRequestHandler):
         invalid = {**SCORE, "overallScore": 101}
         if model == "missing-score":
             invalid = {key: value for key, value in SCORE.items() if key != "overallScore"}
-        content = "OK" if len(body["messages"]) == 1 else json.dumps(
-            invalid if model in ("invalid-score", "missing-score") else SCORE, ensure_ascii=False,
-        )
+        if model in INTERVIEW_RESULTS:
+            content = "\x60\x60\x60json\n" + json.dumps(INTERVIEW_RESULTS[model], ensure_ascii=False) + "\n\x60\x60\x60"
+        else:
+            content = "OK" if len(body["messages"]) == 1 else json.dumps(
+                invalid if model in ("invalid-score", "missing-score") else SCORE, ensure_ascii=False,
+            )
         self.send_json(200, {
             "id": "test-completion", "created": 1, "model": model, "object": "chat.completion",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
@@ -133,3 +154,26 @@ class PhaseOneTests(unittest.TestCase):
         result = self.score("slow", timeoutMs=350)
         self.assertEqual(result.status_code, 504)
         self.assertEqual(len(self.provider.requests), 1)
+
+    def test_structured_interview_calls(self):
+        question_input = {
+            "questionCount": 1, "followUpCount": 1, "skillName": "后端", "skillDescription": "",
+            "difficultyDescription": "中级", "historicalSection": "", "persona": "考察技术能力",
+        }
+        cases = [
+            ("invite", {"referenceDate": "2026-11-30", "inviteText": "明天下午面试 {Java}"}, "2026-11-30"),
+            ("jd", {"jobDescription": "测试 JD {Java}", "references": "mysql.md"}, "测试 JD {Java}"),
+            ("questions", {**question_input, "source": "resume", "resumeText": "合成简历 {Java}"}, "合成简历 {Java}"),
+            ("questions", {**question_input, "source": "skill", "allocationTable": "MySQL: 1"}, "MySQL: 1"),
+            ("evaluation", {"resumeText": "", "qaRecords": "questionIndex=0", "referenceContext": ""}, "questionIndex=0"),
+            ("summary", {"evaluation": "逐题结果 {测试}"}, "逐题结果 {测试}"),
+        ]
+        for operation, values, expected_prompt in cases:
+            with self.subTest(operation=operation, values=values):
+                result = self.post(f"/internal/v1/ai/interview-{operation}", operation, input=values)
+                self.assertEqual(result.status_code, 200)
+                for key in INTERVIEW_RESULTS[operation]:
+                    self.assertIn(key, result.json())
+                self.assertIn(expected_prompt, self.provider.requests[-1][2]["messages"][1]["content"])
+        self.assertEqual(self.post("/internal/v1/ai/interview-evaluation", "evaluation-invalid",
+            input=cases[-2][1]).status_code, 502)

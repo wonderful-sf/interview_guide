@@ -3,12 +3,13 @@ package com.scnu.interview_guide.modules.interviewschedule.service;
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interviewschedule.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interviewschedule.dto.InterviewParseDTO;
 import com.scnu.interview_guide.modules.interviewschedule.dto.ParseResponse;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -27,7 +28,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class InterviewParseService {
 
-    private final ChatClient chatClient;
+    private final PythonAiClient pythonAi;
+    private final LlmProviderConfigService providers;
     private final PromptSanitizer promptSanitizer;
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter
@@ -36,31 +38,6 @@ public class InterviewParseService {
             "一", 1, "二", 2, "三", 3, "四", 4, "五", 5,
             "六", 6, "七", 7, "八", 8, "九", 9, "十", 10);
     private static final Set<String> INTERVIEW_TYPES = Set.of("ONSITE", "VIDEO", "PHONE");
-
-    private static final String PARSE_PROMPT = """
-        你是一个专业的面试邀约信息提取助手。请仔细分析以下文本，提取面试相关信息。
-
-        **提取规则**：
-        1. companyName（公司名称）：提取面试公司的全称或简称，**必需字段**
-        2. position（岗位名称）：提取面试岗位的名称，**必需字段**
-        3. interviewTime（面试时间）：提取面试开始时间并转换为 ISO 8601 格式，**必需字段**
-           - 格式：YYYY-MM-DDTHH:MM:SS（例如：2026-04-10T14:00:00）
-           - 若只有相对时间（如"明天下午2点"），根据当前日期 %s 推算
-        4. interviewType（面试形式）：ONSITE（现场）/ VIDEO（视频）/ PHONE（电话）
-        5. meetingLink（会议链接）：提取完整的会议链接或会议号+密码
-        6. roundNumber（第几轮面试）：提取数字（1-10），如"二面"提取为2
-        7. interviewer（面试官）：提取面试官姓名，未提及时返回 null。
-        8. notes（其他备注）：包含面试官姓名（如果不重要可忽略）、时长（**默认30分钟**）等。
-
-        **重要提示**：
-        - 面试官为辅助信息，提取到 interviewer，也可在 notes 中提及。
-        - 优先保证 companyName、position、interviewTime 的准确性。
-        - 如果文本中没说时长，默认设置为 30 分钟。
-        - 缺失且无法判断的字段返回 null，不要虚构公司、岗位和面试时间。
-
-        **待解析文本**：
-        %s
-        """;
 
     /**
      * 使用 AI 提取并校验面试邀约信息，返回待确认字段，不保存日程
@@ -78,19 +55,16 @@ public class InterviewParseService {
     }
 
     /**
-     * 使用 entity 接收模型结果，再转换为待确认的日程字段
+     * 接收 Python 的结构化解析结果，再转换为待确认的日程字段
      */
     private CreateInterviewRequest parseWithAI(String rawText) {
         try {
             String safeText = promptSanitizer.sanitize(rawText);
-            String prompt = String.format(PARSE_PROMPT, LocalDate.now(),
-                    PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n"
-                            + promptSanitizer.wrapWithDelimiters("parse-input", safeText));
-            InterviewParseDTO dto = chatClient.prompt()
-                    .system(PromptSecurityConstants.ANTI_INJECTION_INSTRUCTION)
-                    .user(prompt)
-                    .call()
-                    .entity(InterviewParseDTO.class);
+            String boundedText = PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n"
+                    + promptSanitizer.wrapWithDelimiters("parse-input", safeText);
+            InterviewParseDTO dto = pythonAi.generate("interview-invite",
+                    Map.of("referenceDate", LocalDate.now().toString(), "inviteText", boundedText),
+                    providers.defaultChatConnection(), InterviewParseDTO.class);
             if (dto == null) {
                 log.warn("AI 解析返回内容为空");
                 return null;

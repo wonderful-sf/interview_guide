@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 from app.common.dependencies import trace_request
 from app.common.schemas import ErrorResponse
 from app.core.internal_auth import require_service_token
+from app.modules.interview.router import router as interview_router
+from app.modules.interview_schedule.router import router as invite_router
 from app.modules.providers.router import router as providers_router
 from app.modules.resume_analysis.router import router as resume_router
 
@@ -30,6 +32,13 @@ internal_errors = {
 }
 app.include_router(providers_router, dependencies=[Depends(require_service_token)], responses=internal_errors)
 app.include_router(resume_router, dependencies=[Depends(require_service_token)], responses=internal_errors)
+generation_errors = {
+    **internal_errors,
+    502: {"model": ErrorResponse, "description": "模型调用或结果校验失败"},
+    504: {"model": ErrorResponse, "description": "模型调用超时"},
+}
+app.include_router(invite_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
+app.include_router(interview_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
 
 
 @app.exception_handler(RequestValidationError)

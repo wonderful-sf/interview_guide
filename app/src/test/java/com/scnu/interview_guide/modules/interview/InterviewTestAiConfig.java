@@ -1,16 +1,15 @@
 package com.scnu.interview_guide.modules.interview;
 
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.*;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import java.util.regex.Pattern;
+import static com.scnu.interview_guide.testsupport.PythonAiStub.responses;
 
-/** 实际运行 Spring AI entity 转换，模型仅在本地生成合成结果，绝不访问供应商。 */
+/** 按 Python 接口合同生成合成结果，验证 Java 的面试流程与持久化。 */
 @TestConfiguration(proxyBeanMethods = false)
 public class InterviewTestAiConfig {
     public static class State {
@@ -25,11 +24,11 @@ public class InterviewTestAiConfig {
     @Bean State testAiState(@org.springframework.beans.factory.annotation.Value("${interview.test.evaluation-delay-ms:0}") long delayMillis) {
         var state = new State(); state.delayMillis = delayMillis; return state;
     }
-    @Bean @Primary ChatClient testChatClient(State state) {
-        ChatModel model = prompt -> {
-            String content = prompt.getContents();
+    @Bean @Primary PythonAiClient testPythonAiClient(State state) {
+        return responses((operation, input) -> {
             String result;
-            if (content.contains("\"questionEvaluations\"")) {
+            if (operation.equals("interview-evaluation")) {
+                String content = input.toString();
                 state.evaluationPrompt.set(content);
                 state.evaluationCalls.incrementAndGet(); state.started.countDown();
                 if (state.delayMillis > 0) try { Thread.sleep(state.delayMillis); }
@@ -44,21 +43,19 @@ public class InterviewTestAiConfig {
                         + ",\"score\":75,\"feedback\":\"基础正确，可以补充事务边界\",\"referenceAnswer\":\"使用数据库事务保持一致性\",\"keyPoints\":[\"原子性\",\"一致性\"]}")
                         .collect(java.util.stream.Collectors.joining(","));
                 result = "{\"overallFeedback\":\"具备基础，建议加强原理\",\"strengths\":[\"概念清晰\"],\"improvements\":[\"补充实例\"],\"questionEvaluations\":[" + evaluations + "]}";
-            } else if (content.contains("\"questions\"")) {
+            } else if (operation.equals("interview-questions")) {
                 state.questionCalls.incrementAndGet();
-                var matcher = Pattern.compile("请生成共 (\\d+)").matcher(content);
-                int count = matcher.find() ? Integer.parseInt(matcher.group(1)) : 3;
+                int count = (int) input.get("questionCount");
                 var questions = new ArrayList<String>();
                 for (int i = 0; i < count; i++) questions.add("{\"question\":\"请解释数据库事务的原子性，第" + i
                         + "题\",\"type\":\"MYSQL\",\"category\":\"MySQL\",\"topicSummary\":\"事务原子性\",\"followUps\":[\"失败时如何回滚？\"]}");
                 result = "{\"questions\":[" + String.join(",", questions) + "]}";
-            } else if (content.contains("\"categories\"")) {
+            } else if (operation.equals("interview-jd")) {
                 result = "{\"categories\":[{\"key\":\"MYSQL\",\"label\":\"MySQL\",\"priority\":\"CORE\",\"ref\":\"mysql.md\",\"shared\":true}]}";
             } else {
                 result = "{\"overallFeedback\":\"表现稳定，继续练习\",\"strengths\":[\"基础清晰\"],\"improvements\":[\"深化原理\"]}";
             }
-            return new ChatResponse(List.of(new Generation(new AssistantMessage(result))));
-        };
-        return ChatClient.create(model);
+            return result;
+        });
     }
 }
