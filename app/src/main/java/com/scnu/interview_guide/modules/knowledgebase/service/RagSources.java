@@ -2,13 +2,13 @@ package com.scnu.interview_guide.modules.knowledgebase.service;
 
 import java.util.List;
 import java.util.Map;
-import org.springframework.ai.document.Document;
+import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
 
 /** 对实际进入 Prompt 的检索片段编号，来源尾注由服务端生成。 */
 final class RagSources {
   private RagSources() {}
 
-  static String context(List<Document> documents) {
+  static String context(List<VectorChunk> documents) {
     StringBuilder result = new StringBuilder();
     for (int i = 0; i < documents.size(); i++) {
       if (i > 0) {
@@ -16,12 +16,12 @@ final class RagSources {
       }
       result.append("[S").append(i + 1).append("] 来源：")
           .append(description(documents.get(i))).append("\n")
-          .append(documents.get(i).getText());
+          .append(documents.get(i).text());
     }
     return result.toString();
   }
 
-  static String footer(List<Document> documents) {
+  static String footer(List<VectorChunk> documents) {
     if (documents.isEmpty()) {
       return "";
     }
@@ -33,8 +33,8 @@ final class RagSources {
     return result.toString();
   }
 
-  private static String description(Document document) {
-    Map<String, Object> metadata = document.getMetadata();
+  private static String description(VectorChunk document) {
+    Map<String, Object> metadata = document.metadata();
     String name = text(metadata.get("source_name"));
     String kbId = text(metadata.get("kb_id"));
     StringBuilder result = new StringBuilder(name.isBlank() ? "知识库片段" : name);

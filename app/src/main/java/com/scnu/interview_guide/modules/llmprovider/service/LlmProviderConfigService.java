@@ -8,6 +8,7 @@ import com.scnu.interview_guide.common.config.EmbeddingConfigProperties;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.ai.ChatModelConnection;
+import com.scnu.interview_guide.infrastructure.ai.EmbeddingModelConnection;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiProperties;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorEnqueueService;
@@ -244,6 +245,20 @@ public class LlmProviderConfigService {
     private ChatModelConnection chatConnection(LlmProviderEntity provider) {
         return new ChatModelConnection(provider.getBaseUrl(), provider.getModel(),
                 encryption.decrypt(provider.getApiKeyNonce(), provider.getApiKeyCiphertext()), provider.getTemperature());
+    }
+
+    /** 按当前全局配置选择知识库的向量模型。 */
+    public EmbeddingModelConnection defaultEmbeddingConnection() {
+        var setting = enabled ? embeddings.selectById(GLOBAL_SETTINGS_ID) : null;
+        if (setting != null) {
+            return new EmbeddingModelConnection(setting.getBaseUrl(), setting.getModel(),
+                    encryption.decrypt(setting.getApiKeyNonce(), setting.getApiKeyCiphertext()), VECTOR_DIMENSIONS);
+        }
+        var config = environmentEmbedding.getIfAvailable();
+        if (config != null) {
+            return new EmbeddingModelConnection(config.getBaseUrl(), config.getModel(), config.getApiKey(), config.getDimensions());
+        }
+        throw new BusinessException(ErrorCode.PROVIDER_NOT_FOUND, "请由管理员配置全局向量模型");
     }
 
     /** 只测试保存的向量连接及其返回维度。 */

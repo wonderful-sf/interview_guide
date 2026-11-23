@@ -6,15 +6,13 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.Setter;
-import org.springframework.ai.transformer.splitter.TextSplitter;
-import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
 
-/** 正文分块参数，默认值与原项目一致，仅使用 Spring AI 原生能力。 */
+/** 传给 Python 的正文分块参数。 */
 @Getter
 @Setter
 @Component
@@ -47,16 +45,4 @@ public class KnowledgeBaseChunkProperties {
     @NotBlank
     private String strategyVersion = "token-v1";
 
-    /** 使用同一个构造入口，保证服务与测试采用相同分块参数。 */
-    public TextSplitter createTextSplitter() {
-        return TokenTextSplitter.builder()
-                .withChunkSize(chunkSize)
-                .withMinChunkSizeChars(minChunkSizeChars)
-                .withMinChunkLengthToEmbed(minChunkLengthToEmbed)
-                .withMaxNumChunks(maxNumChunks)
-                .withKeepSeparator(keepSeparator)
-                .withPunctuationMarks(punctuationMarks.stream()
-                        .map(mark -> "\\n".equals(mark) ? '\n' : mark.charAt(0)).toList())
-                .build();
-    }
 }

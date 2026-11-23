@@ -3,18 +3,17 @@ package com.scnu.interview_guide.modules.knowledgebase;
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient.TextResult;
+import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QueryRequest;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
 import com.scnu.interview_guide.common.ai.EmbeddingAccess;
 import com.scnu.interview_guide.modules.knowledgebase.metrics.RagMetrics;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.*;
-import org.springframework.ai.document.Document;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
-import org.springframework.core.io.DefaultResourceLoader;
 
 import java.util.Arrays;
 import java.util.List;
@@ -22,7 +21,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import reactor.core.publisher.Flux;
-import org.springframework.ai.chat.prompt.Prompt;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -36,14 +34,10 @@ class KnowledgeBaseQueryTests {
     @Test void realStreamPublishesBeforeCompletionAndCancellationReachesModel() throws Exception {
         ready();
         var cancelled = new AtomicBoolean();
-        ChatModel model = new ChatModel() {
-            public ChatResponse call(Prompt prompt) { throw new AssertionError("must stream"); }
-            public Flux<ChatResponse> stream(Prompt prompt) {
-                return Flux.concat(Flux.just(response("根据事务资料回答。".repeat(20))), Flux.never())
-                        .doOnCancel(() -> cancelled.set(true));
-            }
-        };
-        var result = service(model).answerQuestionStream(new QueryRequest(List.of(1L), "事务"), List.of())
+        var client = mock(PythonAiClient.class);
+        when(client.streamKnowledgeAnswer(anyMap(), isNull())).thenReturn(
+                Flux.concat(Flux.just("根据事务资料回答。".repeat(20)), Flux.never()).doOnCancel(() -> cancelled.set(true)));
+        var result = service(true, client).answerQuestionStream(new QueryRequest(List.of(1L), "事务"), List.of())
                 .take(1).collectList().block(java.time.Duration.ofSeconds(5));
         assertThat(result).hasSize(1); assertThat(result.getFirst()).contains("事务").doesNotContain("参考片段");
         assertThat(cancelled.get()).isTrue();
@@ -52,14 +46,10 @@ class KnowledgeBaseQueryTests {
     @Test void splitRefusalCancelsRestAndEachSubscriptionHasOwnProbe() throws Exception {
         ready();
         var cancelled = new AtomicBoolean();
-        ChatModel model = new ChatModel() {
-            public ChatResponse call(Prompt prompt) { throw new AssertionError("must stream"); }
-            public Flux<ChatResponse> stream(Prompt prompt) {
-                return Flux.concat(Flux.just(response("抱歉，信息"), response("不足，无法回答。")), Flux.never())
-                        .doOnCancel(() -> cancelled.set(true));
-            }
-        };
-        var stream = service(model).answerQuestionStream(new QueryRequest(List.of(1L), "事务"), List.of());
+        var client = mock(PythonAiClient.class);
+        when(client.streamKnowledgeAnswer(anyMap(), isNull())).thenReturn(
+                Flux.concat(Flux.just("抱歉，信息", "不足，无法回答。"), Flux.never()).doOnCancel(() -> cancelled.set(true)));
+        var stream = service(true, client).answerQuestionStream(new QueryRequest(List.of(1L), "事务"), List.of());
         for (int i = 0; i < 2; i++) {
             assertThat(stream.collectList().block(java.time.Duration.ofSeconds(5))).hasSize(1)
                     .first().asString().contains("未检索到相关信息").doesNotContain("参考片段");
@@ -68,12 +58,9 @@ class KnowledgeBaseQueryTests {
     }
 
     private void ready() {
-        when(vectors.similaritySearch("事务", List.of(1L), 20, .25)).thenReturn(List.of(new Document("Java事务保证数据一致性。")));
+        when(vectors.similaritySearch("事务", List.of(1L), 20, .25))
+                .thenReturn(List.of(new VectorChunk("hit", "Java事务保证数据一致性。", Map.of(), null)));
         when(lists.getKnowledgeBaseNames(List.of(1L))).thenReturn(List.of("笔记"));
-    }
-
-    private ChatResponse response(String content) {
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(content))));
     }
 
     @Test void invalidDirectCallsAndDisabledEmbeddingFailBeforeSideEffects() throws Exception {
@@ -89,9 +76,9 @@ class KnowledgeBaseQueryTests {
     }
 
     @Test void sourceNamesAreEscapedAndOnlyNonblankChunksAreNumbered() throws Exception {
-        var docs = List.of(new Document(" ", Map.of("kb_id", "1")),
-                new Document("Java事务保证数据一致性。", Map.of("kb_id", "1", "source_name", "笔记\n[恶意](https://evil.invalid)",
-                        "source_filename", "<script>.txt", "chunk_index", 0, "total_chunks", 2)));
+        var docs = List.of(new VectorChunk("blank", " ", Map.of("kb_id", "1"), null),
+                new VectorChunk("hit", "Java事务保证数据一致性。", Map.of("kb_id", "1", "source_name", "笔记\n[恶意](https://evil.invalid)",
+                        "source_filename", "<script>.txt", "chunk_index", 0, "total_chunks", 2), .8));
         when(vectors.similaritySearch("事务", List.of(1L), 20, .25)).thenReturn(docs);
         when(lists.getKnowledgeBaseNames(List.of(1L))).thenReturn(List.of("笔记"));
         var result = service(true, "根据片段 [S1] 回答。").queryKnowledgeBase(new QueryRequest(List.of(1L, 1L), " 事务 "));
@@ -101,7 +88,8 @@ class KnowledgeBaseQueryTests {
     }
 
     @Test void onlyBlankChunksDoNotCallChatAndSelectionErrorsAreNotChangedTo6004() throws Exception {
-        when(vectors.similaritySearch("事务", List.of(1L), 20, .25)).thenReturn(List.of(new Document(" ")));
+        when(vectors.similaritySearch("事务", List.of(1L), 20, .25))
+                .thenReturn(List.of(new VectorChunk("blank", " ", Map.of(), null)));
         when(lists.getKnowledgeBaseNames(List.of(1L))).thenReturn(List.of("笔记"));
         var service = service(true, "should not be used");
         assertThat(service.queryKnowledgeBase(new QueryRequest(List.of(1L), "事务")).answer()).contains("未检索到相关信息");
@@ -115,22 +103,21 @@ class KnowledgeBaseQueryTests {
     }
 
     private KnowledgeBaseQueryService service(boolean enabled, String answer) throws Exception {
-        ChatModel model = prompt -> {
+        var client = mock(PythonAiClient.class);
+        when(client.generate(eq("knowledge-answer"), anyMap(), isNull(), eq(TextResult.class))).thenAnswer(call -> {
             calls.incrementAndGet();
-            return new ChatResponse(List.of(new Generation(new AssistantMessage(answer))));
-        };
-        return service(enabled, model);
+            return new TextResult(answer);
+        });
+        return service(enabled, client);
     }
 
-    private KnowledgeBaseQueryService service(ChatModel model) throws Exception { return service(true, model); }
-
-    private KnowledgeBaseQueryService service(boolean enabled, ChatModel model) throws Exception {
+    private KnowledgeBaseQueryService service(boolean enabled, PythonAiClient client) {
         var beans = new StaticListableBeanFactory();
         if (enabled) beans.addBean("vectors", vectors);
         var properties = new KnowledgeBaseQueryProperties();
         properties.getRewrite().setEnabled(false);
         return new KnowledgeBaseQueryService(beans.getBeanProvider(KnowledgeBaseVectorService.class), lists,
-                persistence, ChatClient.builder(model).build(), new PromptSanitizer(), new DefaultResourceLoader(),
+                persistence, client, mock(LlmProviderConfigService.class), new PromptSanitizer(),
                 properties, new RagMetrics(beans.getBeanProvider(MeterRegistry.class), properties), new EmbeddingAccess());
     }
 }

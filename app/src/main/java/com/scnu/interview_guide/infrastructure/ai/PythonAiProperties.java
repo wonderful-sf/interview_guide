@@ -20,4 +20,5 @@ public class PythonAiProperties {
     private Duration modelTestTimeout = Duration.ofSeconds(10);
     private Duration resumeAnalysisTimeout = Duration.ofSeconds(180);
     private Duration textGenerationTimeout = Duration.ofSeconds(180);
+    private Duration vectorTimeout = Duration.ofSeconds(180);
 }

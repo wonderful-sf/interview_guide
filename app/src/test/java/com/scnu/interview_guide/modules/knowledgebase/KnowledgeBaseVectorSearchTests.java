@@ -2,18 +2,17 @@ package com.scnu.interview_guide.modules.knowledgebase;
 
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
+import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.*;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
-import org.mockito.ArgumentCaptor;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.vectorstore.SearchRequest;
-import org.springframework.ai.vectorstore.VectorStore;
 
 import java.util.Arrays;
 import java.util.List;
@@ -30,9 +29,9 @@ class KnowledgeBaseVectorSearchTests {
                 KnowledgeBaseEntity.class);
     }
     private final KnowledgeBaseMapper mapper = mock(KnowledgeBaseMapper.class);
-    private final VectorStore store = mock(VectorStore.class);
+    private final PythonAiClient client = mock(PythonAiClient.class);
     private final KnowledgeBaseVectorService service = new KnowledgeBaseVectorService(mapper,
-            mock(KnowledgeBaseChunkService.class), store, mock(KnowledgeBaseVectorMapper.class),
+            mock(KnowledgeBaseChunkService.class), client, mock(LlmProviderConfigService.class), mock(KnowledgeBaseVectorMapper.class),
             mock(KnowledgeBasePersistenceService.class), mock(KnowledgeBaseVectorTaskService.class));
 
     @Test void invalidInputsNeverReadDatabaseOrCallEmbedding() {
@@ -47,48 +46,43 @@ class KnowledgeBaseVectorSearchTests {
         for (double threshold : new double[]{-.1, 1.1, Double.NaN, Double.POSITIVE_INFINITY}) {
             bad(() -> service.similaritySearch("事务", List.of(1L), 8, threshold));
         }
-        verifyNoInteractions(mapper, store);
+        verifyNoInteractions(mapper, client);
     }
 
     @Test void rejectsMissingOrUnfinishedSelectionBeforeEmbedding() {
         when(mapper.selectList(any())).thenReturn(List.of(entity(1L)));
         bad(() -> service.similaritySearch("事务", List.of(1L, 2L), 8, .28));
-        verifyNoInteractions(store);
+        verifyNoInteractions(client);
     }
 
     @Test void trimsQueryDeduplicatesIdsAndPassesNativeFilterBeforeTopK() {
         when(mapper.selectList(any())).thenReturn(List.of(entity(1L), entity(2L)));
-        var hit = new Document("Java事务保证一致性", Map.of("kb_id", "2", "source_name", "Java笔记"));
-        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(hit));
+        var hit = chunk("Java事务保证一致性", Map.of("kb_id", "2", "source_name", "Java笔记"));
+        when(client.searchKnowledgeVectors("事务", List.of("1", "2"), 3, .28, null)).thenReturn(List.of(hit));
         assertThat(service.similaritySearch("  事务 \n", List.of(1L, 2L, 1L), 3, .28)).containsExactly(hit);
-        var request = ArgumentCaptor.forClass(SearchRequest.class);
-        verify(store).similaritySearch(request.capture());
-        assertThat(request.getValue().getQuery()).isEqualTo("事务");
-        assertThat(request.getValue().getTopK()).isEqualTo(3);
-        assertThat(request.getValue().getSimilarityThreshold()).isEqualTo(.28);
-        assertThat(request.getValue().getFilterExpression().type().name()).isEqualTo("IN");
+        verify(client).searchKnowledgeVectors("事务", List.of("1", "2"), 3, .28, null);
     }
 
     @Test void documentsDeletedOrRequeuedDuringEmbeddingAreOmitted() {
         when(mapper.selectList(any())).thenReturn(List.of(entity(1L), entity(2L)), List.of(entity(2L)));
-        var old = new Document("旧正文", Map.of("kb_id", "1"));
-        var ready = new Document("当前正文", Map.of("kb_id", "2"));
-        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(old, ready));
+        var old = chunk("旧正文", Map.of("kb_id", "1"));
+        var ready = chunk("当前正文", Map.of("kb_id", "2"));
+        when(client.searchKnowledgeVectors(anyString(), anyList(), anyInt(), anyDouble(), isNull())).thenReturn(List.of(old, ready));
         assertThat(service.similaritySearch("事务", List.of(1L, 2L), 8, .28)).containsExactly(ready);
     }
 
     @Test void finalGuardDropsTemporaryOrOutOfScopeHitsAndLimitsResults() {
         when(mapper.selectList(any())).thenReturn(List.of(entity(1L)));
-        var pending = new Document("临时", Map.of("kb_id", "1", "kb_vector_job_id", "test-job"));
-        var other = new Document("范围外", Map.of("kb_id", "9"));
-        var ready = new Document("正文", Map.of("kb_id", "1"));
-        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(pending, other, ready, ready));
+        var pending = chunk("临时", Map.of("kb_id", "1", "kb_vector_job_id", "test-job"));
+        var other = chunk("范围外", Map.of("kb_id", "9"));
+        var ready = chunk("正文", Map.of("kb_id", "1"));
+        when(client.searchKnowledgeVectors(anyString(), anyList(), anyInt(), anyDouble(), isNull())).thenReturn(List.of(pending, other, ready, ready));
         assertThat(service.similaritySearch("事务", List.of(1L), 1, 0)).containsExactly(ready);
     }
 
     @Test void noHitsAreEmptyButUpstreamFailuresAre6004WithoutUnfilteredRetry() {
         when(mapper.selectList(any())).thenReturn(List.of(entity(1L)));
-        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of()).thenReturn(null)
+        when(client.searchKnowledgeVectors(anyString(), anyList(), anyInt(), anyDouble(), isNull())).thenReturn(List.of()).thenReturn(null)
                 .thenThrow(new IllegalStateException("test secret and question must not escape"));
         assertThat(service.similaritySearch("事务", List.of(1L), 8, .28)).isEmpty();
         assertThat(service.similaritySearch("事务", List.of(1L), 8, 1)).isEmpty();
@@ -98,7 +92,11 @@ class KnowledgeBaseVectorSearchTests {
                     assertThat(error.getErrorCode().getCode()).isEqualTo(6004);
                     assertThat(error.getMessage()).doesNotContain("secret", "question");
                 });
-        verify(store, times(3)).similaritySearch(any(SearchRequest.class));
+        verify(client, times(3)).searchKnowledgeVectors(anyString(), anyList(), anyInt(), anyDouble(), isNull());
+    }
+
+    private VectorChunk chunk(String content, Map<String, Object> metadata) {
+        return new VectorChunk(content, content, metadata, .9);
     }
 
     private void bad(Runnable action) {

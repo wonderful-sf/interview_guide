@@ -5,7 +5,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Update;
 
-/** 向量生成与写入由 Spring AI 完成，此处仅处理批次替换与清理。 */
+/** Python 写入临时向量，此处处理批次发布与清理。 */
 @Mapper
 public interface KnowledgeBaseVectorMapper {
 

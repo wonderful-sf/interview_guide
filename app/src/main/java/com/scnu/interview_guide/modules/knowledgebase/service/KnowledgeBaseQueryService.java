@@ -1,27 +1,22 @@
 package com.scnu.interview_guide.modules.knowledgebase.service;
 
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
-import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.ai.EmbeddingAccess;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient.TextResult;
+import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QueryRequest;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QueryResponse;
+import com.scnu.interview_guide.modules.knowledgebase.dto.RagMessage;
 import com.scnu.interview_guide.modules.knowledgebase.metrics.RagMetrics;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.prompt.PromptTemplate;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.document.Document;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import reactor.core.publisher.Flux;
@@ -35,33 +30,26 @@ public class KnowledgeBaseQueryService {
     private final ObjectProvider<KnowledgeBaseVectorService> vectorProvider;
     private final KnowledgeBaseListService listService;
     private final KnowledgeBasePersistenceService persistence;
-    private final ChatClient chatClient;
+    private final PythonAiClient pythonAi;
+    private final LlmProviderConfigService providers;
     private final PromptSanitizer sanitizer;
-    private final String systemPrompt;
-    private final PromptTemplate userTemplate;
-    private final PromptTemplate rewriteTemplate;
     private final KnowledgeBaseQueryProperties properties;
     private final RagMetrics metrics;
     private final EmbeddingAccess modelAccess;
 
     public KnowledgeBaseQueryService(ObjectProvider<KnowledgeBaseVectorService> vectorProvider,
             KnowledgeBaseListService listService, KnowledgeBasePersistenceService persistence,
-            ChatClient chatClient, PromptSanitizer sanitizer, ResourceLoader resources,
-            KnowledgeBaseQueryProperties properties, RagMetrics metrics, EmbeddingAccess modelAccess) throws IOException {
+            PythonAiClient pythonAi, LlmProviderConfigService providers, PromptSanitizer sanitizer,
+            KnowledgeBaseQueryProperties properties, RagMetrics metrics, EmbeddingAccess modelAccess) {
         this.vectorProvider = vectorProvider;
         this.listService = listService;
         this.persistence = persistence;
-        this.chatClient = chatClient;
+        this.pythonAi = pythonAi;
+        this.providers = providers;
         this.sanitizer = sanitizer;
         this.properties = properties;
         this.metrics = metrics;
         this.modelAccess = modelAccess;
-        this.systemPrompt = resources.getResource("classpath:prompts/knowledgebase-query-system.st")
-                .getContentAsString(StandardCharsets.UTF_8) + PromptSecurityConstants.ANTI_INJECTION_INSTRUCTION;
-        this.userTemplate = new PromptTemplate(resources.getResource("classpath:prompts/knowledgebase-query-user.st")
-                .getContentAsString(StandardCharsets.UTF_8));
-        this.rewriteTemplate = new PromptTemplate(resources.getResource("classpath:prompts/knowledgebase-query-rewrite.st")
-                .getContentAsString(StandardCharsets.UTF_8));
     }
 
     /** 对选中的已完成文档提问，返回完整Markdown；无命中跳过答案生成，改写按开关执行。 */
@@ -75,8 +63,9 @@ public class KnowledgeBaseQueryService {
                 long generationStart = System.nanoTime();
                 String generated = "error";
                 try {
-                    answer = normalizeAnswer(chatClient.prompt().system(systemPrompt)
-                            .user(buildUserPrompt(context.documents(), request.question().trim())).call().content());
+                    var input = answerInput(context.documents(), request.question().trim(), List.of());
+                    answer = normalizeAnswer(pythonAi.generate("knowledge-answer", input,
+                            providers.defaultChatConnection(), TextResult.class).text());
                     generated = NO_RESULT_RESPONSE.equals(answer) ? "reject" : "success";
                 } finally {
                     metrics.recordStageDuration("generate", generated, System.nanoTime() - generationStart);
@@ -98,17 +87,18 @@ public class KnowledgeBaseQueryService {
     }
 
     /** 惰性执行范围检索，再透传真实模型增量；取消订阅会传递到上游HTTP流。 */
-    public Flux<String> answerQuestionStream(QueryRequest request, List<Message> history) {
+    public Flux<String> answerQuestionStream(QueryRequest request, List<RagMessage> history) {
         return Flux.defer(() -> {
             long start = System.nanoTime();
             var result = new AtomicReference<>("cancel");
             return Flux.defer(() -> {
-                List<Message> safeHistory = safeHistory(history);
+                List<RagMessage> safeHistory = safeHistory(history);
                 var context = prepare(request, safeHistory);
                 if (context.documents().isEmpty()) return Flux.just(NO_RESULT_RESPONSE);
                 long generationStart = System.nanoTime();
-                var raw = chatClient.prompt().system(systemPrompt).messages(safeHistory)
-                        .user(buildUserPrompt(context.documents(), request.question().trim())).stream().content();
+                var raw = pythonAi.streamKnowledgeAnswer(
+                        answerInput(context.documents(), request.question().trim(), safeHistory),
+                        providers.defaultChatConnection());
                 return normalizeStream(raw, RagSources.footer(context.documents()))
                         .doOnNext(chunk -> { if (NO_RESULT_RESPONSE.equals(chunk)) result.set("reject"); })
                         .doOnComplete(() -> result.compareAndSet("cancel", "success"))
@@ -159,7 +149,7 @@ public class KnowledgeBaseQueryService {
     }
 
     /** 复用同步/流式请求的校验、范围检索、名称和短事务计数。 */
-    private QueryContext prepare(QueryRequest request, List<Message> history) {
+    private QueryContext prepare(QueryRequest request, List<RagMessage> history) {
         if (request == null || request.question() == null || request.question().isBlank()
                 || request.question().length() > 20000
                 || request.knowledgeBaseIds() == null || request.knowledgeBaseIds().isEmpty()
@@ -193,19 +183,17 @@ public class KnowledgeBaseQueryService {
     }
 
     /** 历史开关与窗口对改写和回答同时生效，只接受用户/助手角色。 */
-    private List<Message> safeHistory(List<Message> history) {
+    private List<RagMessage> safeHistory(List<RagMessage> history) {
         if (!properties.getHistory().isEnabled() || history == null) return List.of();
         var supported = history.stream().filter(Objects::nonNull)
-                .filter(message -> message instanceof UserMessage || message instanceof AssistantMessage)
-                .filter(message -> message.getText() != null && !message.getText().isBlank()).toList();
+                .filter(message -> "user".equals(message.role()) || "assistant".equals(message.role()))
+                .filter(message -> message.content() != null && !message.content().isBlank()).toList();
         return supported.stream().skip(Math.max(0, supported.size() - properties.getHistory().getMaxMessages()))
-                .map(message -> message instanceof UserMessage
-                        ? (Message) new UserMessage(sanitizer.sanitize(message.getText()))
-                        : (Message) new AssistantMessage(sanitizer.sanitize(message.getText()))).toList();
+                .map(message -> new RagMessage(message.role(), sanitizer.sanitize(message.content()))).toList();
     }
 
     /** 改写仅用于召回；空回复和异常回退原问题，最终回答仍使用用户原问句。 */
-    private String rewriteQuestion(String question, List<Message> history) {
+    private String rewriteQuestion(String question, List<RagMessage> history) {
         long start = System.nanoTime();
         String result = "success";
         try {
@@ -214,16 +202,15 @@ public class KnowledgeBaseQueryService {
                 return question;
             }
             StringBuilder context = new StringBuilder();
-            for (Message message : history) {
-                String text = message.getText();
-                if (message instanceof AssistantMessage && text.length() > 200) text = text.substring(0, 200) + "...";
-                context.append(message instanceof UserMessage ? "用户: " : "助手: ").append(text).append('\n');
+            for (RagMessage message : history) {
+                String text = message.content();
+                if ("assistant".equals(message.role()) && text.length() > 200) text = text.substring(0, 200) + "...";
+                context.append("user".equals(message.role()) ? "用户: " : "助手: ").append(text).append('\n');
             }
-            String rewritten = chatClient.prompt().system(PromptSecurityConstants.ANTI_INJECTION_INSTRUCTION)
-                    .user(rewriteTemplate.render(Map.of(
-                            "question", sanitizer.wrapWithDelimiters("rewrite-question", sanitizer.sanitize(question)),
-                            "history", sanitizer.wrapWithDelimiters("rewrite-history", context.toString()))))
-                    .call().content();
+            var input = Map.of("question", sanitizer.wrapWithDelimiters("rewrite-question", sanitizer.sanitize(question)),
+                    "history", sanitizer.wrapWithDelimiters("rewrite-history", context.toString()));
+            String rewritten = pythonAi.generate("knowledge-rewrite", input,
+                    providers.defaultChatConnection(), TextResult.class).text();
             if (rewritten == null || rewritten.isBlank()) {
                 metrics.recordRewriteFallback("blank");
                 return question;
@@ -244,7 +231,7 @@ public class KnowledgeBaseQueryService {
     }
 
     /** 按原问题紧凑长度分档；默认先改写检索，未命中才回退原问题。 */
-    private List<Document> retrieve(KnowledgeBaseVectorService vectors, List<Long> ids, String original, String rewritten) {
+    private List<VectorChunk> retrieve(KnowledgeBaseVectorService vectors, List<Long> ids, String original, String rewritten) {
         var search = properties.getSearch();
         int length = original.replaceAll("\\s+", "").length();
         int topK = length <= search.getShortQueryLength() ? search.getTopkShort()
@@ -255,22 +242,22 @@ public class KnowledgeBaseQueryService {
         long start = System.nanoTime();
         String result = "error";
         try {
-            var merged = new LinkedHashMap<String, Document>();
+            var merged = new LinkedHashMap<String, VectorChunk>();
             int route = 0;
             for (String query : candidates) {
                 var hits = vectors.similaritySearch(query, ids, topK, minScore).stream()
-                        .filter(document -> document.getText() != null && !document.getText().isBlank()).toList();
+                        .filter(document -> document.text() != null && !document.text().isBlank()).toList();
                 metrics.recordRetrievalHits(merge ? (route == 0 ? "rewritten" : "original") : "single", hits.size());
                 route++;
                 if (!merge && !hits.isEmpty()) {
                     result = "success";
                     return hits;
                 }
-                for (Document document : hits) merged.merge(document.getId(), document, (before, after) ->
-                        after.getScore() != null && (before.getScore() == null || after.getScore() > before.getScore()) ? after : before);
+                for (VectorChunk document : hits) merged.merge(document.id(), document, (before, after) ->
+                        after.score() != null && (before.score() == null || after.score() > before.score()) ? after : before);
             }
             // 稳定排序使同分保持改写路优先，缺失分数排后；每个文档只保留最高分。
-            var documents = merged.values().stream().sorted(Comparator.comparing(Document::getScore,
+            var documents = merged.values().stream().sorted(Comparator.comparing(VectorChunk::score,
                     Comparator.nullsLast(Comparator.reverseOrder()))).limit(topK).toList();
             if (merge) metrics.recordRetrievalHits("merged", documents.size());
             result = documents.isEmpty() ? "reject" : "success";
@@ -291,10 +278,11 @@ public class KnowledgeBaseQueryService {
     }
 
     /** 将文档和问题作为带随机边界的数据填入user模板。 */
-    private String buildUserPrompt(List<Document> documents, String question) {
-        return userTemplate.render(Map.of(
+    private Map<String, ?> answerInput(List<VectorChunk> documents, String question, List<RagMessage> history) {
+        return Map.of(
                 "context", sanitizer.wrapWithDelimiters("rag-context", sanitizer.sanitize(RagSources.context(documents))),
-                "question", sanitizer.wrapWithDelimiters("rag-question", sanitizer.sanitize(question))));
+                "question", sanitizer.wrapWithDelimiters("rag-question", sanitizer.sanitize(question)),
+                "history", history);
     }
 
     /** 外部异常统一脱敏，不向SSE或持久化消息泄露供应商错误正文。 */
@@ -303,7 +291,7 @@ public class KnowledgeBaseQueryService {
         return new BusinessException(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED, "知识库查询失败，请稍后重试");
     }
 
-    private record QueryContext(List<Long> ids, String names, List<Document> documents) {}
+    private record QueryContext(List<Long> ids, String names, List<VectorChunk> documents) {}
 
     /** 沿用原项目的空回复/无信息回复收敛，拒答时不追加参考片段。 */
     private String normalizeAnswer(String answer) {

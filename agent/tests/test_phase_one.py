@@ -177,3 +177,28 @@ class PhaseOneTests(unittest.TestCase):
                 self.assertIn(expected_prompt, self.provider.requests[-1][2]["messages"][1]["content"])
         self.assertEqual(self.post("/internal/v1/ai/interview-evaluation", "evaluation-invalid",
             input=cases[-2][1]).status_code, 502)
+
+    def test_token_split_retains_text_and_source_metadata(self):
+        settings = {
+            "kbId": "42", "sourceName": "事务笔记", "sourceFilename": "db.md", "chunkSize": 800,
+            "minChunkSizeChars": 350, "minChunkLengthToEmbed": 5, "maxNumChunks": 10000,
+            "keepSeparator": True, "punctuationMarks": ["。", "？", "\\n"], "strategyVersion": "token-v1",
+        }
+        text = "事务隔离是数据库系统的一项重要能力。" * 170
+        result = self.post("/internal/v1/ai/knowledge-split", text=text, **settings)
+        self.assertEqual(result.status_code, 200)
+        chunks = result.json()["chunks"]
+        self.assertGreater(len(chunks), 1)
+        self.assertEqual("".join(chunk["text"] for chunk in chunks), text)
+        self.assertEqual(len({chunk["id"] for chunk in chunks}), len(chunks))
+        for index, chunk in enumerate(chunks):
+            self.assertEqual(chunk["metadata"]["source_kb_id"], "42")
+            self.assertEqual(chunk["metadata"]["source_name"], "事务笔记")
+            self.assertEqual(chunk["metadata"]["chunk_index"], index)
+            self.assertEqual(chunk["metadata"]["total_chunks"], len(chunks))
+        self.assertEqual(self.post("/internal/v1/ai/knowledge-split", text="12345", **settings).json(), {"chunks": []})
+        settings.update(chunkSize=10, minChunkSizeChars=1, minChunkLengthToEmbed=0, maxNumChunks=1)
+        text = ("alpha beta gamma delta epsilon zeta eta theta iota kappa " * 20).strip()
+        chunks = self.post("/internal/v1/ai/knowledge-split", text=text, **settings).json()["chunks"]
+        self.assertEqual(len(chunks), 2)
+        self.assertEqual(" ".join(chunk["text"] for chunk in chunks), text)

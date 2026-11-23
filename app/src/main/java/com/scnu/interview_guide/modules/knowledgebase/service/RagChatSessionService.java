@@ -5,10 +5,10 @@ import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.modules.knowledgebase.dto.RagChatDTO.*;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QueryRequest;
+import com.scnu.interview_guide.modules.knowledgebase.dto.RagMessage;
 import com.scnu.interview_guide.modules.knowledgebase.entity.*;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.*;
 import lombok.RequiredArgsConstructor;
-import org.springframework.ai.chat.messages.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import reactor.core.publisher.Flux;
@@ -147,8 +147,8 @@ public class RagChatSessionService {
             int order = session.getMessageCount();
             var previous = new ArrayList<>(messages.recentHistory(id, order));
             Collections.reverse(previous);
-            List<Message> history = previous.stream().map(m -> "USER".equals(m.getType())
-                    ? (Message) new UserMessage(m.getContent()) : new AssistantMessage(m.getContent())).toList();
+            List<RagMessage> history = previous.stream().map(m -> new RagMessage(
+                    "USER".equals(m.getType()) ? "user" : "assistant", m.getContent())).toList();
             insertMessage(id, "USER", question.trim(), order, "COMPLETED");
             var assistant = insertMessage(id, "ASSISTANT", "", order+1, "PROCESSING");
             session.setMessageCount(order+2); touch(session);
@@ -232,6 +232,6 @@ public class RagChatSessionService {
     }
 
     private record Turn(Long sessionId, Long messageId, List<Long> ids, String question,
-                        List<Message> history, StringBuffer content, Sinks.Empty<Void> cancelSignal,
+                        List<RagMessage> history, StringBuffer content, Sinks.Empty<Void> cancelSignal,
                         AtomicBoolean cancelled) {}
 }

@@ -10,6 +10,7 @@ from app.common.schemas import ErrorResponse
 from app.core.internal_auth import require_service_token
 from app.modules.interview.router import router as interview_router
 from app.modules.interview_schedule.router import router as invite_router
+from app.modules.knowledgebase.router import router as knowledge_router
 from app.modules.providers.router import router as providers_router
 from app.modules.resume_analysis.router import router as resume_router
 
@@ -39,6 +40,7 @@ generation_errors = {
 }
 app.include_router(invite_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
 app.include_router(interview_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
+app.include_router(knowledge_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
 
 
 @app.exception_handler(RequestValidationError)

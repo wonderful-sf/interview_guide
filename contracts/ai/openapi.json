@@ -1,6 +1,184 @@
 {
   "components": {
     "schemas": {
+      "AnswerInput": {
+        "properties": {
+          "context": {
+            "minLength": 1,
+            "title": "Context",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryMessage"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "question": {
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context",
+          "question"
+        ],
+        "title": "AnswerInput",
+        "type": "object"
+      },
+      "BankQuestion": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "followUps": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/FollowUp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followups"
+          },
+          "keyPoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "referenceAnswer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referenceanswer"
+          },
+          "scoringRubric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scoringrubric"
+          },
+          "topicSummary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topicsummary"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "title": "BankQuestion",
+        "type": "object"
+      },
+      "EmbeddingConnection": {
+        "properties": {
+          "apiKey": {
+            "format": "password",
+            "minLength": 1,
+            "title": "Apikey",
+            "type": "string",
+            "writeOnly": true
+          },
+          "baseUrl": {
+            "format": "uri",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Baseurl",
+            "type": "string"
+          },
+          "dimensions": {
+            "const": 1024,
+            "title": "Dimensions",
+            "type": "integer"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseUrl",
+          "model",
+          "apiKey",
+          "dimensions"
+        ],
+        "title": "EmbeddingConnection",
+        "type": "object"
+      },
       "ErrorResponse": {
         "properties": {
           "detail": {
@@ -70,6 +248,111 @@
         "title": "EvaluationSummary",
         "type": "object"
       },
+      "FollowUp": {
+        "properties": {
+          "keyPoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "referenceAnswer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referenceanswer"
+          },
+          "scoringRubric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scoringrubric"
+          }
+        },
+        "title": "FollowUp",
+        "type": "object"
+      },
+      "GeneratedQuestions": {
+        "properties": {
+          "questions": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BankQuestion"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "title": "GeneratedQuestions",
+        "type": "object"
+      },
+      "GenerationRequest_AnswerInput_": {
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/AnswerInput"
+          },
+          "modelConfig": {
+            "$ref": "#/components/schemas/ModelConnection"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "modelConfig",
+          "input"
+        ],
+        "title": "GenerationRequest[AnswerInput]",
+        "type": "object"
+      },
       "GenerationRequest_EvaluationInput_": {
         "properties": {
           "input": {
@@ -85,8 +368,8 @@
           }
         },
         "required": [
-          "modelConfig",
           "timeoutMs",
+          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[EvaluationInput]",
@@ -107,8 +390,8 @@
           }
         },
         "required": [
-          "modelConfig",
           "timeoutMs",
+          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[InviteInput]",
@@ -129,11 +412,33 @@
           }
         },
         "required": [
-          "modelConfig",
           "timeoutMs",
+          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[JdInput]",
+        "type": "object"
+      },
+      "GenerationRequest_QuestionBankInput_": {
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/QuestionBankInput"
+          },
+          "modelConfig": {
+            "$ref": "#/components/schemas/ModelConnection"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "modelConfig",
+          "input"
+        ],
+        "title": "GenerationRequest[QuestionBankInput]",
         "type": "object"
       },
       "GenerationRequest_QuestionInput_": {
@@ -151,11 +456,33 @@
           }
         },
         "required": [
-          "modelConfig",
           "timeoutMs",
+          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[QuestionInput]",
+        "type": "object"
+      },
+      "GenerationRequest_RewriteInput_": {
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/RewriteInput"
+          },
+          "modelConfig": {
+            "$ref": "#/components/schemas/ModelConnection"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "modelConfig",
+          "input"
+        ],
+        "title": "GenerationRequest[RewriteInput]",
         "type": "object"
       },
       "GenerationRequest_SummaryInput_": {
@@ -173,11 +500,33 @@
           }
         },
         "required": [
-          "modelConfig",
           "timeoutMs",
+          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[SummaryInput]",
+        "type": "object"
+      },
+      "HistoryMessage": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "HistoryMessage",
         "type": "object"
       },
       "InterviewCategory": {
@@ -366,6 +715,7 @@
         "title": "JdInput",
         "type": "object"
       },
+      "JsonValue": {},
       "ModelCallRequest": {
         "properties": {
           "modelConfig": {
@@ -378,8 +728,8 @@
           }
         },
         "required": [
-          "modelConfig",
-          "timeoutMs"
+          "timeoutMs",
+          "modelConfig"
         ],
         "title": "ModelCallRequest",
         "type": "object"
@@ -613,6 +963,55 @@
         "title": "Question",
         "type": "object"
       },
+      "QuestionBankInput": {
+        "properties": {
+          "categoryLimit": {
+            "title": "Categorylimit",
+            "type": "integer"
+          },
+          "context": {
+            "minLength": 1,
+            "title": "Context",
+            "type": "string"
+          },
+          "difficulty": {
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "existingCategories": {
+            "title": "Existingcategories",
+            "type": "string"
+          },
+          "existingQuestions": {
+            "title": "Existingquestions",
+            "type": "string"
+          },
+          "followUpCount": {
+            "title": "Followupcount",
+            "type": "integer"
+          },
+          "knowledgeBaseName": {
+            "title": "Knowledgebasename",
+            "type": "string"
+          },
+          "questionCount": {
+            "title": "Questioncount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "knowledgeBaseName",
+          "difficulty",
+          "questionCount",
+          "followUpCount",
+          "categoryLimit",
+          "existingCategories",
+          "existingQuestions",
+          "context"
+        ],
+        "title": "QuestionBankInput",
+        "type": "object"
+      },
       "QuestionEvaluation": {
         "properties": {
           "feedback": {
@@ -752,8 +1151,8 @@
           }
         },
         "required": [
-          "modelConfig",
           "timeoutMs",
+          "modelConfig",
           "resumeText",
           "attemptId"
         ],
@@ -801,6 +1200,25 @@
         "title": "ResumeAnalysisResult",
         "type": "object"
       },
+      "RewriteInput": {
+        "properties": {
+          "history": {
+            "title": "History",
+            "type": "string"
+          },
+          "question": {
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "history"
+        ],
+        "title": "RewriteInput",
+        "type": "object"
+      },
       "ScoreDetail": {
         "properties": {
           "contentScore": {
@@ -844,6 +1262,93 @@
         "title": "ScoreDetail",
         "type": "object"
       },
+      "SplitRequest": {
+        "properties": {
+          "chunkSize": {
+            "exclusiveMinimum": 0.0,
+            "title": "Chunksize",
+            "type": "integer"
+          },
+          "kbId": {
+            "pattern": "^[1-9][0-9]*$",
+            "title": "Kbid",
+            "type": "string"
+          },
+          "keepSeparator": {
+            "title": "Keepseparator",
+            "type": "boolean"
+          },
+          "maxNumChunks": {
+            "exclusiveMinimum": 0.0,
+            "title": "Maxnumchunks",
+            "type": "integer"
+          },
+          "minChunkLengthToEmbed": {
+            "minimum": 0.0,
+            "title": "Minchunklengthtoembed",
+            "type": "integer"
+          },
+          "minChunkSizeChars": {
+            "exclusiveMinimum": 0.0,
+            "title": "Minchunksizechars",
+            "type": "integer"
+          },
+          "punctuationMarks": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Punctuationmarks",
+            "type": "array"
+          },
+          "sourceFilename": {
+            "title": "Sourcefilename",
+            "type": "string"
+          },
+          "sourceName": {
+            "title": "Sourcename",
+            "type": "string"
+          },
+          "strategyVersion": {
+            "minLength": 1,
+            "title": "Strategyversion",
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kbId",
+          "sourceName",
+          "sourceFilename",
+          "text",
+          "chunkSize",
+          "minChunkSizeChars",
+          "minChunkLengthToEmbed",
+          "maxNumChunks",
+          "keepSeparator",
+          "punctuationMarks",
+          "strategyVersion"
+        ],
+        "title": "SplitRequest",
+        "type": "object"
+      },
+      "StoredChunks": {
+        "properties": {
+          "chunkCount": {
+            "title": "Chunkcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chunkCount"
+        ],
+        "title": "StoredChunks",
+        "type": "object"
+      },
       "Suggestion": {
         "properties": {
           "category": {
@@ -884,6 +1389,167 @@
           "evaluation"
         ],
         "title": "SummaryInput",
+        "type": "object"
+      },
+      "TextResult": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TextResult",
+        "type": "object"
+      },
+      "VectorBatch": {
+        "properties": {
+          "attemptId": {
+            "minLength": 1,
+            "title": "Attemptid",
+            "type": "string"
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/VectorChunk"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Chunks",
+            "type": "array"
+          },
+          "jobId": {
+            "format": "uuid",
+            "title": "Jobid",
+            "type": "string"
+          },
+          "kbId": {
+            "pattern": "^[1-9][0-9]*$",
+            "title": "Kbid",
+            "type": "string"
+          },
+          "modelConfig": {
+            "$ref": "#/components/schemas/EmbeddingConnection"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "modelConfig",
+          "kbId",
+          "jobId",
+          "attemptId",
+          "chunks"
+        ],
+        "title": "VectorBatch",
+        "type": "object"
+      },
+      "VectorChunk": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Metadata",
+            "type": "object"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "metadata"
+        ],
+        "title": "VectorChunk",
+        "type": "object"
+      },
+      "VectorChunks": {
+        "properties": {
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/VectorChunk"
+            },
+            "title": "Chunks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "chunks"
+        ],
+        "title": "VectorChunks",
+        "type": "object"
+      },
+      "VectorQuery": {
+        "properties": {
+          "kbIds": {
+            "items": {
+              "pattern": "^[1-9][0-9]*$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Kbids",
+            "type": "array"
+          },
+          "minScore": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Minscore",
+            "type": "number"
+          },
+          "modelConfig": {
+            "$ref": "#/components/schemas/EmbeddingConnection"
+          },
+          "query": {
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          },
+          "topK": {
+            "exclusiveMinimum": 0.0,
+            "title": "Topk",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "modelConfig",
+          "query",
+          "kbIds",
+          "topK",
+          "minScore"
+        ],
+        "title": "VectorQuery",
         "type": "object"
       }
     },
@@ -1329,6 +1995,587 @@
           }
         ],
         "summary": "Summary"
+      }
+    },
+    "/internal/v1/ai/knowledge-answer": {
+      "post": {
+        "operationId": "answer_internal_v1_ai_knowledge_answer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRequest_AnswerInput_"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Answer"
+      }
+    },
+    "/internal/v1/ai/knowledge-answer-stream": {
+      "post": {
+        "operationId": "answer_stream_internal_v1_ai_knowledge_answer_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRequest_AnswerInput_"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Answer Stream"
+      }
+    },
+    "/internal/v1/ai/knowledge-questions": {
+      "post": {
+        "operationId": "questions_internal_v1_ai_knowledge_questions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRequest_QuestionBankInput_"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneratedQuestions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Questions"
+      }
+    },
+    "/internal/v1/ai/knowledge-rewrite": {
+      "post": {
+        "operationId": "rewrite_internal_v1_ai_knowledge_rewrite_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRequest_RewriteInput_"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rewrite"
+      }
+    },
+    "/internal/v1/ai/knowledge-split": {
+      "post": {
+        "operationId": "split_internal_v1_ai_knowledge_split_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VectorChunks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Split"
+      }
+    },
+    "/internal/v1/ai/knowledge-vector-search": {
+      "post": {
+        "operationId": "search_internal_v1_ai_knowledge_vector_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VectorQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VectorChunks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search"
+      }
+    },
+    "/internal/v1/ai/knowledge-vectors": {
+      "post": {
+        "operationId": "write_batch_internal_v1_ai_knowledge_vectors_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VectorBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredChunks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Write Batch"
       }
     },
     "/internal/v1/ai/resume-analysis": {
