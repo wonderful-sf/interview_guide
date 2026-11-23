@@ -12,7 +12,6 @@ import com.scnu.interview_guide.modules.knowledgebase.dto.QueryRequest;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QueryResponse;
 import com.scnu.interview_guide.modules.knowledgebase.dto.RagMessage;
 import com.scnu.interview_guide.modules.knowledgebase.metrics.RagMetrics;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -31,7 +30,6 @@ public class KnowledgeBaseQueryService {
     private final KnowledgeBaseListService listService;
     private final KnowledgeBasePersistenceService persistence;
     private final PythonAiClient pythonAi;
-    private final LlmProviderConfigService providers;
     private final PromptSanitizer sanitizer;
     private final KnowledgeBaseQueryProperties properties;
     private final RagMetrics metrics;
@@ -39,13 +37,12 @@ public class KnowledgeBaseQueryService {
 
     public KnowledgeBaseQueryService(ObjectProvider<KnowledgeBaseVectorService> vectorProvider,
             KnowledgeBaseListService listService, KnowledgeBasePersistenceService persistence,
-            PythonAiClient pythonAi, LlmProviderConfigService providers, PromptSanitizer sanitizer,
+            PythonAiClient pythonAi, PromptSanitizer sanitizer,
             KnowledgeBaseQueryProperties properties, RagMetrics metrics, EmbeddingAccess modelAccess) {
         this.vectorProvider = vectorProvider;
         this.listService = listService;
         this.persistence = persistence;
         this.pythonAi = pythonAi;
-        this.providers = providers;
         this.sanitizer = sanitizer;
         this.properties = properties;
         this.metrics = metrics;
@@ -64,8 +61,7 @@ public class KnowledgeBaseQueryService {
                 String generated = "error";
                 try {
                     var input = answerInput(context.documents(), request.question().trim(), List.of());
-                    answer = normalizeAnswer(pythonAi.generate("knowledge-answer", input,
-                            providers.defaultChatConnection(), TextResult.class).text());
+                    answer = normalizeAnswer(pythonAi.generate("knowledge-answer", input, TextResult.class).text());
                     generated = NO_RESULT_RESPONSE.equals(answer) ? "reject" : "success";
                 } finally {
                     metrics.recordStageDuration("generate", generated, System.nanoTime() - generationStart);
@@ -96,9 +92,8 @@ public class KnowledgeBaseQueryService {
                 var context = prepare(request, safeHistory);
                 if (context.documents().isEmpty()) return Flux.just(NO_RESULT_RESPONSE);
                 long generationStart = System.nanoTime();
-                var raw = pythonAi.streamKnowledgeAnswer(
-                        answerInput(context.documents(), request.question().trim(), safeHistory),
-                        providers.defaultChatConnection());
+                var raw = pythonAi.streamKnowledgeAnswer(answerInput(
+                        context.documents(), request.question().trim(), safeHistory));
                 return normalizeStream(raw, RagSources.footer(context.documents()))
                         .doOnNext(chunk -> { if (NO_RESULT_RESPONSE.equals(chunk)) result.set("reject"); })
                         .doOnComplete(() -> result.compareAndSet("cancel", "success"))
@@ -209,8 +204,7 @@ public class KnowledgeBaseQueryService {
             }
             var input = Map.of("question", sanitizer.wrapWithDelimiters("rewrite-question", sanitizer.sanitize(question)),
                     "history", sanitizer.wrapWithDelimiters("rewrite-history", context.toString()));
-            String rewritten = pythonAi.generate("knowledge-rewrite", input,
-                    providers.defaultChatConnection(), TextResult.class).text();
+            String rewritten = pythonAi.generate("knowledge-rewrite", input, TextResult.class).text();
             if (rewritten == null || rewritten.isBlank()) {
                 metrics.recordRewriteFallback("blank");
                 return question;

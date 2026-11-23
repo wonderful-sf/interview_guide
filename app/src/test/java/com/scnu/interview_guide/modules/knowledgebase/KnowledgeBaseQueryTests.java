@@ -10,7 +10,6 @@ import com.scnu.interview_guide.modules.knowledgebase.dto.QueryRequest;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
 import com.scnu.interview_guide.common.ai.EmbeddingAccess;
 import com.scnu.interview_guide.modules.knowledgebase.metrics.RagMetrics;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
@@ -35,7 +34,7 @@ class KnowledgeBaseQueryTests {
         ready();
         var cancelled = new AtomicBoolean();
         var client = mock(PythonAiClient.class);
-        when(client.streamKnowledgeAnswer(anyMap(), isNull())).thenReturn(
+        when(client.streamKnowledgeAnswer(anyMap())).thenReturn(
                 Flux.concat(Flux.just("根据事务资料回答。".repeat(20)), Flux.never()).doOnCancel(() -> cancelled.set(true)));
         var result = service(true, client).answerQuestionStream(new QueryRequest(List.of(1L), "事务"), List.of())
                 .take(1).collectList().block(java.time.Duration.ofSeconds(5));
@@ -47,7 +46,7 @@ class KnowledgeBaseQueryTests {
         ready();
         var cancelled = new AtomicBoolean();
         var client = mock(PythonAiClient.class);
-        when(client.streamKnowledgeAnswer(anyMap(), isNull())).thenReturn(
+        when(client.streamKnowledgeAnswer(anyMap())).thenReturn(
                 Flux.concat(Flux.just("抱歉，信息", "不足，无法回答。"), Flux.never()).doOnCancel(() -> cancelled.set(true)));
         var stream = service(true, client).answerQuestionStream(new QueryRequest(List.of(1L), "事务"), List.of());
         for (int i = 0; i < 2; i++) {
@@ -104,7 +103,7 @@ class KnowledgeBaseQueryTests {
 
     private KnowledgeBaseQueryService service(boolean enabled, String answer) throws Exception {
         var client = mock(PythonAiClient.class);
-        when(client.generate(eq("knowledge-answer"), anyMap(), isNull(), eq(TextResult.class))).thenAnswer(call -> {
+        when(client.generate(eq("knowledge-answer"), anyMap(), eq(TextResult.class))).thenAnswer(call -> {
             calls.incrementAndGet();
             return new TextResult(answer);
         });
@@ -117,7 +116,7 @@ class KnowledgeBaseQueryTests {
         var properties = new KnowledgeBaseQueryProperties();
         properties.getRewrite().setEnabled(false);
         return new KnowledgeBaseQueryService(beans.getBeanProvider(KnowledgeBaseVectorService.class), lists,
-                persistence, client, mock(LlmProviderConfigService.class), new PromptSanitizer(),
+                persistence, client, new PromptSanitizer(),
                 properties, new RagMetrics(beans.getBeanProvider(MeterRegistry.class), properties), new EmbeddingAccess());
     }
 }

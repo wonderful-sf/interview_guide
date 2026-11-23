@@ -44,7 +44,6 @@ import static org.mockito.Mockito.*;
         "app.auth.shared-workspace-enabled=true",
         "app.rate-limit.enabled=false",
         "spring.data.redis.port=${resume.test.redis-port}", "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
-        "app.ai.api-key=test-ai-key", "app.ai.model=test-model",
         "app.storage.access-key=test-access", "app.storage.secret-key=test-secret"})
 class ResumeFlowIntegrationTests {
     @LocalServerPort int port;

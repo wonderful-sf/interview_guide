@@ -142,41 +142,122 @@
         "title": "BankQuestion",
         "type": "object"
       },
-      "EmbeddingConnection": {
+      "DefaultProvider": {
         "properties": {
-          "apiKey": {
-            "format": "password",
-            "minLength": 1,
-            "title": "Apikey",
-            "type": "string",
-            "writeOnly": true
-          },
+          "defaultProvider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defaultprovider"
+          }
+        },
+        "required": [
+          "defaultProvider"
+        ],
+        "title": "DefaultProvider",
+        "type": "object"
+      },
+      "EmbeddingAvailability": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "EmbeddingAvailability",
+        "type": "object"
+      },
+      "EmbeddingConfig": {
+        "properties": {
           "baseUrl": {
-            "format": "uri",
-            "maxLength": 1000,
-            "minLength": 1,
             "title": "Baseurl",
             "type": "string"
           },
           "dimensions": {
-            "const": 1024,
+            "default": 1024,
             "title": "Dimensions",
             "type": "integer"
           },
+          "maskedApiKey": {
+            "default": "********",
+            "title": "Maskedapikey",
+            "type": "string"
+          },
           "model": {
-            "maxLength": 200,
-            "minLength": 1,
             "title": "Model",
             "type": "string"
           }
         },
         "required": [
           "baseUrl",
-          "model",
-          "apiKey",
-          "dimensions"
+          "model"
         ],
-        "title": "EmbeddingConnection",
+        "title": "EmbeddingConfig",
+        "type": "object"
+      },
+      "EmbeddingConfigResult": {
+        "properties": {
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "title": "EmbeddingConfigResult",
+        "type": "object"
+      },
+      "EmbeddingUpdate": {
+        "properties": {
+          "apiKey": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apikey"
+          },
+          "baseUrl": {
+            "maxLength": 1000,
+            "title": "Baseurl",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "title": "Model",
+            "type": "string"
+          },
+          "rebuild": {
+            "title": "Rebuild",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "baseUrl",
+          "model",
+          "rebuild"
+        ],
+        "title": "EmbeddingUpdate",
         "type": "object"
       },
       "ErrorResponse": {
@@ -332,12 +413,10 @@
         "type": "object"
       },
       "GenerationRequest_AnswerInput_": {
+        "additionalProperties": false,
         "properties": {
           "input": {
             "$ref": "#/components/schemas/AnswerInput"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
@@ -347,19 +426,16 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[AnswerInput]",
         "type": "object"
       },
       "GenerationRequest_EvaluationInput_": {
+        "additionalProperties": false,
         "properties": {
           "input": {
             "$ref": "#/components/schemas/EvaluationInput"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
@@ -369,19 +445,16 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[EvaluationInput]",
         "type": "object"
       },
       "GenerationRequest_InviteInput_": {
+        "additionalProperties": false,
         "properties": {
           "input": {
             "$ref": "#/components/schemas/InviteInput"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
@@ -391,19 +464,16 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[InviteInput]",
         "type": "object"
       },
       "GenerationRequest_JdInput_": {
+        "additionalProperties": false,
         "properties": {
           "input": {
             "$ref": "#/components/schemas/JdInput"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
@@ -413,19 +483,16 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[JdInput]",
         "type": "object"
       },
       "GenerationRequest_QuestionBankInput_": {
+        "additionalProperties": false,
         "properties": {
           "input": {
             "$ref": "#/components/schemas/QuestionBankInput"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
@@ -435,19 +502,16 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[QuestionBankInput]",
         "type": "object"
       },
       "GenerationRequest_QuestionInput_": {
+        "additionalProperties": false,
         "properties": {
           "input": {
             "$ref": "#/components/schemas/QuestionInput"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
@@ -457,19 +521,16 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[QuestionInput]",
         "type": "object"
       },
       "GenerationRequest_RewriteInput_": {
+        "additionalProperties": false,
         "properties": {
           "input": {
             "$ref": "#/components/schemas/RewriteInput"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
@@ -479,19 +540,16 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[RewriteInput]",
         "type": "object"
       },
       "GenerationRequest_SummaryInput_": {
+        "additionalProperties": false,
         "properties": {
           "input": {
             "$ref": "#/components/schemas/SummaryInput"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
@@ -501,7 +559,6 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "input"
         ],
         "title": "GenerationRequest[SummaryInput]",
@@ -716,62 +773,6 @@
         "type": "object"
       },
       "JsonValue": {},
-      "ModelCallRequest": {
-        "properties": {
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
-          },
-          "timeoutMs": {
-            "exclusiveMinimum": 0.0,
-            "title": "Timeoutms",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "timeoutMs",
-          "modelConfig"
-        ],
-        "title": "ModelCallRequest",
-        "type": "object"
-      },
-      "ModelConnection": {
-        "properties": {
-          "apiKey": {
-            "format": "password",
-            "minLength": 1,
-            "title": "Apikey",
-            "type": "string",
-            "writeOnly": true
-          },
-          "baseUrl": {
-            "format": "uri",
-            "maxLength": 1000,
-            "minLength": 1,
-            "title": "Baseurl",
-            "type": "string"
-          },
-          "model": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Model",
-            "type": "string"
-          },
-          "temperature": {
-            "maximum": 2.0,
-            "minimum": 0.0,
-            "title": "Temperature",
-            "type": "number"
-          }
-        },
-        "required": [
-          "baseUrl",
-          "model",
-          "apiKey",
-          "temperature"
-        ],
-        "title": "ModelConnection",
-        "type": "object"
-      },
       "ParsedInvite": {
         "properties": {
           "companyName": {
@@ -869,6 +870,136 @@
         "title": "ParsedInvite",
         "type": "object"
       },
+      "ProviderConfig": {
+        "properties": {
+          "baseUrl": {
+            "title": "Baseurl",
+            "type": "string"
+          },
+          "defaultChatProvider": {
+            "title": "Defaultchatprovider",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "maskedApiKey": {
+            "default": "********",
+            "title": "Maskedapikey",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "temperature": {
+            "title": "Temperature",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "baseUrl",
+          "model",
+          "temperature",
+          "defaultChatProvider"
+        ],
+        "title": "ProviderConfig",
+        "type": "object"
+      },
+      "ProviderCreate": {
+        "properties": {
+          "apiKey": {
+            "format": "password",
+            "title": "Apikey",
+            "type": "string",
+            "writeOnly": true
+          },
+          "baseUrl": {
+            "maxLength": 1000,
+            "title": "Baseurl",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "title": "Model",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          }
+        },
+        "required": [
+          "id",
+          "baseUrl",
+          "apiKey",
+          "model"
+        ],
+        "title": "ProviderCreate",
+        "type": "object"
+      },
+      "ProviderError": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ProviderError",
+        "type": "object"
+      },
+      "ProviderErrorResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ProviderError"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ProviderErrorResponse",
+        "type": "object"
+      },
+      "ProviderList": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderConfig"
+            },
+            "title": "Providers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "providers"
+        ],
+        "title": "ProviderList",
+        "type": "object"
+      },
       "ProviderTestResult": {
         "properties": {
           "message": {
@@ -890,6 +1021,62 @@
           "model"
         ],
         "title": "ProviderTestResult",
+        "type": "object"
+      },
+      "ProviderUpdate": {
+        "properties": {
+          "apiKey": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apikey"
+          },
+          "baseUrl": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseurl"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          }
+        },
+        "title": "ProviderUpdate",
         "type": "object"
       },
       "Question": {
@@ -1129,15 +1316,47 @@
         "title": "QuestionInput",
         "type": "object"
       },
+      "RebuildTask": {
+        "properties": {
+          "attemptId": {
+            "title": "Attemptid",
+            "type": "string"
+          },
+          "kbId": {
+            "title": "Kbid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kbId",
+          "attemptId"
+        ],
+        "title": "RebuildTask",
+        "type": "object"
+      },
+      "RebuildTasks": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/RebuildTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "title": "RebuildTasks",
+        "type": "object"
+      },
       "ResumeAnalysisRequest": {
+        "additionalProperties": false,
         "properties": {
           "attemptId": {
             "minLength": 1,
             "title": "Attemptid",
             "type": "string"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/ModelConnection"
           },
           "resumeText": {
             "minLength": 1,
@@ -1152,7 +1371,6 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "resumeText",
           "attemptId"
         ],
@@ -1404,7 +1622,23 @@
         "title": "TextResult",
         "type": "object"
       },
+      "TimedCall": {
+        "additionalProperties": false,
+        "properties": {
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs"
+        ],
+        "title": "TimedCall",
+        "type": "object"
+      },
       "VectorBatch": {
+        "additionalProperties": false,
         "properties": {
           "attemptId": {
             "minLength": 1,
@@ -1430,9 +1664,6 @@
             "title": "Kbid",
             "type": "string"
           },
-          "modelConfig": {
-            "$ref": "#/components/schemas/EmbeddingConnection"
-          },
           "timeoutMs": {
             "exclusiveMinimum": 0.0,
             "title": "Timeoutms",
@@ -1441,7 +1672,6 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "kbId",
           "jobId",
           "attemptId",
@@ -1506,6 +1736,7 @@
         "type": "object"
       },
       "VectorQuery": {
+        "additionalProperties": false,
         "properties": {
           "kbIds": {
             "items": {
@@ -1521,9 +1752,6 @@
             "minimum": 0.0,
             "title": "Minscore",
             "type": "number"
-          },
-          "modelConfig": {
-            "$ref": "#/components/schemas/EmbeddingConnection"
           },
           "query": {
             "minLength": 1,
@@ -1543,7 +1771,6 @@
         },
         "required": [
           "timeoutMs",
-          "modelConfig",
           "query",
           "kbIds",
           "topK",
@@ -2661,14 +2888,470 @@
         "summary": "Analyze"
       }
     },
-    "/internal/v1/providers/chat/test": {
+    "/internal/v1/providers/chat": {
+      "get": {
+        "operationId": "list_chat_internal_v1_providers_chat_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Chat"
+      },
       "post": {
-        "operationId": "probe_chat_internal_v1_providers_chat_test_post",
+        "operationId": "create_chat_internal_v1_providers_chat_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ModelCallRequest"
+                "$ref": "#/components/schemas/ProviderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Chat"
+      }
+    },
+    "/internal/v1/providers/chat/{provider_id}": {
+      "delete": {
+        "operationId": "delete_chat_internal_v1_providers_chat__provider_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Chat"
+      },
+      "get": {
+        "operationId": "get_chat_internal_v1_providers_chat__provider_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Chat"
+      },
+      "put": {
+        "operationId": "update_chat_internal_v1_providers_chat__provider_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Chat"
+      }
+    },
+    "/internal/v1/providers/chat/{provider_id}/test": {
+      "post": {
+        "operationId": "test_saved_chat_internal_v1_providers_chat__provider_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimedCall"
               }
             }
           },
@@ -2685,6 +3368,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -2694,6 +3387,26 @@
               }
             },
             "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -2709,11 +3422,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "Internal Server Error"
           }
         },
         "security": [
@@ -2721,7 +3434,600 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Probe Chat"
+        "summary": "Test Saved Chat"
+      }
+    },
+    "/internal/v1/providers/default-chat": {
+      "get": {
+        "operationId": "get_default_chat_internal_v1_providers_default_chat_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultProvider"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Default Chat"
+      },
+      "put": {
+        "operationId": "set_default_chat_internal_v1_providers_default_chat_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultProvider"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Default Chat"
+      }
+    },
+    "/internal/v1/providers/embedding": {
+      "get": {
+        "operationId": "get_embedding_internal_v1_providers_embedding_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingConfigResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Embedding"
+      },
+      "put": {
+        "operationId": "update_embedding_internal_v1_providers_embedding_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RebuildTasks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Embedding"
+      }
+    },
+    "/internal/v1/providers/embedding/availability": {
+      "get": {
+        "operationId": "embedding_availability_internal_v1_providers_embedding_availability_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingAvailability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Embedding Availability"
+      }
+    },
+    "/internal/v1/providers/embedding/test": {
+      "post": {
+        "operationId": "test_saved_embedding_internal_v1_providers_embedding_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimedCall"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test Saved Embedding"
+      }
+    },
+    "/internal/v1/providers/seed": {
+      "post": {
+        "operationId": "seed_internal_v1_providers_seed_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Seed"
       }
     }
   }

@@ -11,8 +11,9 @@ from openai import APITimeoutError, OpenAIError
 from psycopg.types.json import Jsonb
 
 from app.core.database import connect
-from app.core.model_client import EmbeddingCall, embedding_model
+from app.core.model_client import EmbeddingConnection, TimedCall, embedding_model
 from app.modules.knowledgebase.vector_schemas import SplitRequest, StoredChunks, VectorBatch, VectorChunk, VectorChunks, VectorQuery
+from app.modules.providers.repository import embedding_space
 
 
 def split_document(options: SplitRequest) -> VectorChunks:
@@ -23,16 +24,17 @@ def split_document(options: SplitRequest) -> VectorChunks:
     truncated = 0
     offset = 0
     while offset < len(tokens) and truncated < options.maxNumChunks:
-        count = min(options.chunkSize, len(tokens) - offset)
-        content = tokenizer.decode(tokens[offset:offset + count])
+        content, count = _decode_chunk(tokenizer, tokens, offset, options.chunkSize)
         if not content.strip():
             offset += count
             continue
         if offset + count < len(tokens):
             last_mark = max(content.rfind(mark) for mark in marks)
             if last_mark > options.minChunkSizeChars:
-                content = content[:last_mark + 1]
-                count = max(1, min(count, len(tokenizer.encode_ordinary(content))))
+                prefix = content[:last_mark + 1]
+                prefix_count = len(tokenizer.encode_ordinary(prefix))
+                if prefix_count <= count and tokenizer.decode_bytes(tokens[offset:offset + prefix_count]) == prefix.encode():
+                    content, count = prefix, prefix_count
         body = content.strip() if options.keepSeparator else _without_line_breaks(content)
         if len(body) > options.minChunkLengthToEmbed:
             pieces.append(body)
@@ -59,15 +61,34 @@ def split_document(options: SplitRequest) -> VectorChunks:
     ])
 
 
+def _decode_chunk(tokenizer, tokens: list[int], offset: int, size: int) -> tuple[str, int]:
+    count = min(size, len(tokens) - offset)
+    while count > 0:
+        try:
+            return tokenizer.decode(tokens[offset:offset + count], errors="strict"), count
+        except UnicodeDecodeError:
+            count -= 1
+    # With a very small target, one character may require more tokens than the limit.
+    for count in range(size + 1, len(tokens) - offset + 1):
+        try:
+            return tokenizer.decode(tokens[offset:offset + count], errors="strict"), count
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("Invalid UTF-8 token boundary")
+
+
 def _without_line_breaks(value: str) -> str:
     return value.replace("\r\n", " ").replace("\n", " ").strip()
 
 
-async def embed(request: Request, options: EmbeddingCall, texts: list[str]) -> list[list[float]]:
+async def embed(
+    request: Request, options: TimedCall, texts: list[str], connection: EmbeddingConnection | None = None
+) -> list[list[float]]:
     with tracing_context(enabled=False):
-        embeddings = await embedding_model(request, options).aembed_documents(texts)
+        model = await embedding_model(request, options, connection)
+        embeddings = await model.aembed_documents(texts)
     if len(embeddings) != len(texts) or any(
-        len(vector) != options.connection.dimensions or not all(map(math.isfinite, vector)) for vector in embeddings
+        len(vector) != model.dimensions or not all(map(math.isfinite, vector)) for vector in embeddings
     ):
         raise HTTPException(status_code=502, detail="向量模型未返回有效的 1024 维结果")
     return embeddings
@@ -87,6 +108,12 @@ def _write_batch(options: VectorBatch, embeddings: list[list[float]]) -> None:
         for chunk, vector in zip(options.chunks, embeddings, strict=True)
     ]
     with connect() as connection, connection.cursor() as cursor:
+        owned = cursor.execute(
+            "SELECT public.hireu_vector_attempt_active(%s, %s) AS active",
+            (int(options.kbId), options.attemptId),
+        ).fetchone()["active"]
+        if not owned:
+            raise HTTPException(status_code=409, detail="向量任务执行权已失效")
         cursor.executemany(
             """INSERT INTO vector_store (id, content, metadata, embedding)
                VALUES (%s, %s, %s, %s::public.vector) ON CONFLICT (id) DO NOTHING""",
@@ -94,9 +121,15 @@ def _write_batch(options: VectorBatch, embeddings: list[list[float]]) -> None:
         )
 
 
-def _read_hits(options: VectorQuery, vector: list[float]) -> VectorChunks:
+def _read_hits(options: VectorQuery, vector: list[float], version: int) -> VectorChunks:
     literal = json.dumps(vector, allow_nan=False)
     with connect() as connection:
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        current = connection.execute(
+            "SELECT vector_space_version FROM public.llm_global_settings WHERE id = 1"
+        ).fetchone()["vector_space_version"]
+        if current != version:
+            raise HTTPException(status_code=409, detail="向量模型已切换，请重试检索")
         rows = connection.execute(
             """SELECT id, content AS text, metadata, 1 - (embedding <=> %s::public.vector) AS score
                FROM vector_store
@@ -125,8 +158,9 @@ async def write_batch(request: Request, options: VectorBatch) -> StoredChunks:
 async def search(request: Request, options: VectorQuery) -> VectorChunks:
     try:
         async with timeout(options.timeout_seconds):
-            vector, = await embed(request, options, [options.query])
-            return await to_thread(_read_hits, options, vector)
+            model, version = await to_thread(embedding_space)
+            vector, = await embed(request, options, [options.query], model)
+            return await to_thread(_read_hits, options, vector, version)
     except (TimeoutError, APITimeoutError):
         raise HTTPException(status_code=504, detail="向量检索超时") from None
     except (OpenAIError, psycopg.Error):

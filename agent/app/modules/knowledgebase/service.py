@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import HTTPException, Request
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
 from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 
@@ -44,7 +45,8 @@ async def complete_text(
     try:
         with tracing_context(enabled=False):
             async with timeout(options.timeout_seconds):
-                reply = await chat_model(request, options).ainvoke(messages)
+                model = await chat_model(request, options)
+                reply = await model.ainvoke(messages)
                 return TextResult(text=reply.text)
     except (TimeoutError, APITimeoutError):
         raise HTTPException(status_code=504, detail="模型调用超时") from None
@@ -67,11 +69,11 @@ def stream_event(event: str, text: str = "") -> str:
     return "data: " + json.dumps({"event": event, "text": text}, ensure_ascii=False) + "\n\n"
 
 
-async def stream_answer(request: Request, options: GenerationRequest[AnswerInput]) -> AsyncIterator[str]:
+async def stream_answer(model: ChatOpenAI, options: GenerationRequest[AnswerInput]) -> AsyncIterator[str]:
     try:
         with tracing_context(enabled=False):
             async with timeout(options.timeout_seconds):
-                async for chunk in chat_model(request, options).astream(answer_messages(options.input)):
+                async for chunk in model.astream(answer_messages(options.input)):
                     if chunk.text:
                         yield stream_event("chunk", chunk.text)
         yield stream_event("done")

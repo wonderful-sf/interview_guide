@@ -7,7 +7,6 @@ import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.*;
 import com.scnu.interview_guide.modules.interview.dto.InterviewReportDTO.*;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,7 +19,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AnswerEvaluationService {
     private final PythonAiClient pythonAi;
-    private final LlmProviderConfigService providers;
     private final PromptSanitizer sanitizer;
     private final InterviewSkillService skills;
     private final InterviewEvaluationProperties properties;
@@ -47,7 +45,7 @@ public class AnswerEvaluationService {
                         + (q.userAnswer() == null ? "（未作答）" : q.userAnswer())).collect(Collectors.joining("\n\n"));
                 BatchReportDTO result = pythonAi.generate("interview-evaluation",
                         Map.of("resumeText", resume, "qaRecords", data("qa", records), "referenceContext", reference),
-                        providers.defaultChatConnection(), BatchReportDTO.class);
+                        BatchReportDTO.class);
                 validateBatch(result, batch);
                 reports.add(result);
                 result.questionEvaluations().forEach(q -> evaluations.put(q.questionIndex(), q));
@@ -131,8 +129,7 @@ public class AnswerEvaluationService {
     private SummaryDTO summarize(SummaryDTO fallback, List<QuestionEvaluation> details, List<CategoryScore> categories) {
         try {
             String data = data("evaluation", "分类分数：" + categories + "\n逐题评价：" + details + "\n初始结论：" + fallback);
-            SummaryDTO result = pythonAi.generate("interview-summary", Map.of("evaluation", data),
-                    providers.defaultChatConnection(), SummaryDTO.class);
+            SummaryDTO result = pythonAi.generate("interview-summary", Map.of("evaluation", data), SummaryDTO.class);
             if (result != null && result.overallFeedback() != null && !result.overallFeedback().isBlank()
                     && validTextList(result.strengths()) && validTextList(result.improvements())) return result;
         } catch (RuntimeException e) { log.warn("汇总失败，保留批次结论: {}", ErrorLogSanitizer.summarize(e)); }

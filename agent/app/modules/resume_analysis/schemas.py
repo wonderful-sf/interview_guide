@@ -2,10 +2,10 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.model_client import ModelCallRequest, NonBlank
+from app.core.model_client import NonBlank, TimedCall
 
 
-class ResumeAnalysisRequest(ModelCallRequest):
+class ResumeAnalysisRequest(TimedCall):
     resume_text: str = Field(alias="resumeText", min_length=1)
     attempt_id: NonBlank = Field(alias="attemptId")
 

@@ -3,7 +3,6 @@ package com.scnu.interview_guide.modules.interviewschedule.service;
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.modules.interviewschedule.dto.ParseResponse;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -15,7 +14,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static com.scnu.interview_guide.testsupport.PythonAiStub.responses;
-import static org.mockito.Mockito.mock;
 
 class InterviewParseServiceTests {
 
@@ -92,8 +90,7 @@ class InterviewParseServiceTests {
     @Test
     void unavailableModelReturnsFailure() {
         var client = responses((operation, input) -> { throw new IllegalStateException("simulated upstream failure"); });
-        InterviewParseService service = new InterviewParseService(client, mock(LlmProviderConfigService.class),
-                new PromptSanitizer());
+        InterviewParseService service = new InterviewParseService(client, new PromptSanitizer());
         assertThat(service.parse("自然语言邀约").getSuccess()).isFalse();
     }
 
@@ -123,6 +120,6 @@ class InterviewParseServiceTests {
             promptText.set((String) input.get("inviteText"));
             return reply;
         });
-        return new InterviewParseService(client, mock(LlmProviderConfigService.class), new PromptSanitizer());
+        return new InterviewParseService(client, new PromptSanitizer());
     }
 }

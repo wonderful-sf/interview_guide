@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.*;
         "app.auth.shared-workspace-enabled=true",
         "app.rate-limit.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
-        "spring.data.redis.port=${resume.test.redis-port}", "app.ai.api-key=test-ai-key", "app.ai.model=test-model",
+        "spring.data.redis.port=${resume.test.redis-port}",
         "app.storage.access-key=test-access", "app.storage.secret-key=test-secret"})
 @Import(InterviewTestAiConfig.class)
 class InterviewFlowIntegrationTests {

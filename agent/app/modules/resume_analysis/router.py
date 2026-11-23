@@ -16,7 +16,7 @@ router = APIRouter(prefix="/internal/v1/ai")
 })
 async def analyze(options: ResumeAnalysisRequest, request: Request) -> ResumeAnalysisResult:
     try:
-        return await analyze_resume(chat_model(request, options), options.resume_text, options.timeout_seconds)
+        return await analyze_resume(await chat_model(request, options), options.resume_text, options.timeout_seconds)
     except (TimeoutError, APITimeoutError):
         raise HTTPException(status_code=504, detail="模型调用超时") from None
     except OutputParserException:

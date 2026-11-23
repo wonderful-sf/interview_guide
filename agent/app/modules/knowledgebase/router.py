@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
 from app.core.generation import GenerationRequest
+from app.core.model_client import chat_model
 from app.modules.knowledgebase import service, vectors
 from app.modules.knowledgebase.schemas import (
     AnswerInput,
@@ -29,7 +30,8 @@ async def answer(options: GenerationRequest[AnswerInput], request: Request) -> T
     200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
 })
 async def answer_stream(options: GenerationRequest[AnswerInput], request: Request) -> StreamingResponse:
-    return StreamingResponse(service.stream_answer(request, options), media_type="text/event-stream")
+    model = await chat_model(request, options)
+    return StreamingResponse(service.stream_answer(model, options), media_type="text/event-stream")
 
 
 @router.post("/knowledge-questions")

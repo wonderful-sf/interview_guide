@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, JsonValue, StringConstraints
 
-from app.core.model_client import EmbeddingCall, NonBlank
+from app.core.model_client import NonBlank, TimedCall
 
 KnowledgeId = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]*$")]
 
@@ -33,7 +33,7 @@ class VectorChunks(BaseModel):
     chunks: list[VectorChunk]
 
 
-class VectorBatch(EmbeddingCall):
+class VectorBatch(TimedCall):
     kbId: KnowledgeId
     jobId: UUID
     attemptId: NonBlank
@@ -44,7 +44,7 @@ class StoredChunks(BaseModel):
     chunkCount: int
 
 
-class VectorQuery(EmbeddingCall):
+class VectorQuery(TimedCall):
     query: NonBlank
     kbIds: list[KnowledgeId] = Field(min_length=1)
     topK: int = Field(gt=0)

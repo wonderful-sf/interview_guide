@@ -9,7 +9,6 @@ import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseMapper;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseVectorMapper;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -31,7 +30,6 @@ public class KnowledgeBaseVectorService {
     private final KnowledgeBaseMapper knowledgeBaseMapper;
     private final KnowledgeBaseChunkService chunkService;
     private final PythonAiClient pythonAi;
-    private final LlmProviderConfigService providers;
     private final KnowledgeBaseVectorMapper vectorMapper;
     private final KnowledgeBasePersistenceService persistence;
     private final KnowledgeBaseVectorTaskService tasks;
@@ -60,7 +58,7 @@ public class KnowledgeBaseVectorService {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择存在且已完成向量化的知识库");
             }
             var hits = pythonAi.searchKnowledgeVectors(query.trim(), ids.stream().map(Object::toString).toList(),
-                    topK, minScore, providers.defaultEmbeddingConnection());
+                    topK, minScore);
             if (hits == null || hits.isEmpty()) return List.of();
 
             // 模型等待期间可能删除或重新向量化，返回前重新检查，避免交出已失效文档的旧分块。
@@ -112,23 +110,26 @@ public class KnowledgeBaseVectorService {
                 throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED,
                         "正文过短，没有可向量化的分块");
             }
-            var connection = providers.defaultEmbeddingConnection();
             for (int start = 0; start < chunks.size(); start += BATCH_SIZE) {
                 heartbeat(id, attemptId);
                 pythonAi.storeKnowledgeVectors(id.toString(), jobId, attemptId,
-                        chunks.subList(start, Math.min(start + BATCH_SIZE, chunks.size())), connection);
+                        chunks.subList(start, Math.min(start + BATCH_SIZE, chunks.size())));
             }
             persistence.activateVectorJob(id, attemptId, jobId, chunks.size());
             return chunks.size();
         } catch (RuntimeException error) {
+            boolean deleted = false;
             try {
                 vectorMapper.deleteJob(jobId);
+                deleted = !knowledgeBaseMapper.exists(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
+                        .eq(KnowledgeBaseEntity::getId, id));
             } catch (RuntimeException cleanupError) {
                 log.warn("临时向量清理失败，待清理任务: jobId={}, error={}", jobId,
                         ErrorLogSanitizer.summarize(cleanupError));
             }
             log.warn("知识库向量化失败: kbId={}, jobId={}, error={}", id, jobId,
                     ErrorLogSanitizer.summarize(error));
+            if (deleted) throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);
             if (error instanceof BusinessException business) throw business;
             throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED);
         }

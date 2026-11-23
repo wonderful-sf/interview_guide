@@ -5,7 +5,6 @@ import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO;
 import com.scnu.interview_guide.modules.interview.service.*;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.DefaultResourceLoader;
 import java.util.*;
@@ -15,22 +14,19 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.*;
 import static com.scnu.interview_guide.testsupport.PythonAiStub.responses;
-import static org.mockito.Mockito.mock;
 
 class InterviewAiServiceTests {
-    private final LlmProviderConfigService providers = mock(LlmProviderConfigService.class);
-
     private PythonAiClient client(Function<String, String> response) {
         return responses((operation, input) -> response.apply(operation + " " + input));
     }
     private InterviewSkillService skills(PythonAiClient client) throws Exception {
-        var service = new InterviewSkillService(client, providers, new DefaultResourceLoader(), new PromptSanitizer());
+        var service = new InterviewSkillService(client, new DefaultResourceLoader(), new PromptSanitizer());
         service.loadPresetSkills();
         return service;
     }
     private AnswerEvaluationService evaluator(PythonAiClient client, int batchSize) throws Exception {
         var properties = new InterviewEvaluationProperties(); properties.setBatchSize(batchSize);
-        return new AnswerEvaluationService(client, providers, new PromptSanitizer(), skills(client), properties);
+        return new AnswerEvaluationService(client, new PromptSanitizer(), skills(client), properties);
     }
     private String batch(String indexes) {
         return "{\"overallFeedback\":\"批次反馈\",\"strengths\":[],\"improvements\":[],\"questionEvaluations\":[" + indexes + "]}";
@@ -74,7 +70,7 @@ class InterviewAiServiceTests {
             catch (InterruptedException e) { throw new IllegalStateException(e); }
             return "{\"questions\":[{\"question\":\"事务问题\",\"type\":\"MYSQL\",\"category\":\"MySQL\",\"topicSummary\":\"事务\",\"followUps\":[\"追问1\",\"追问2\"]}]}";
         });
-        var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), client, providers, new PromptSanitizer());
+        var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), client, new PromptSanitizer());
         try {
             var result = service.generateQuestionsBySkill("java-backend", "mid", "候选人简历", 3, List.of(), null, null);
             assertThat(calls).hasValue(2);

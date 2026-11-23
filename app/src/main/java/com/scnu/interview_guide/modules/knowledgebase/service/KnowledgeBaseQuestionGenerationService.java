@@ -9,7 +9,6 @@ import com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.*;
 import com.scnu.interview_guide.modules.knowledgebase.entity.*;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseQuestionMapper;
 import com.scnu.interview_guide.modules.knowledgebase.service.QuestionGenerationStateService.Task;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,7 +29,6 @@ public class KnowledgeBaseQuestionGenerationService {
     private final KnowledgeBaseQuestionMapper questions;
     private final ObjectProvider<KnowledgeBaseVectorService> vectorProvider;
     private final PythonAiClient pythonAi;
-    private final LlmProviderConfigService providers;
     private final ObjectMapper json;
     private final PromptSanitizer sanitizer;
 
@@ -50,7 +48,7 @@ public class KnowledgeBaseQuestionGenerationService {
                     "existingCategories",data(questions.categories(kb.getId()).stream().limit(10).map(CategoryCount::category).collect(Collectors.joining("、"))),
                     "existingQuestions",data(existing),"context",data(context));
             if(!state.renew(task)) return;
-            var generated=pythonAi.generate("knowledge-questions", input, providers.defaultChatConnection(), GeneratedQuestions.class);
+            var generated=pythonAi.generate("knowledge-questions", input, GeneratedQuestions.class);
             if(generated==null || generated.questions()==null || generated.questions().isEmpty()) throw failed();
             List<KnowledgeBaseQuestionEntity> valid=new ArrayList<>(); Set<String> keys=new HashSet<>(); Set<String> categories=new HashSet<>();
             int skipped=0;

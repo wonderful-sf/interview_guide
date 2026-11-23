@@ -1,6 +1,7 @@
 from asyncio import timeout
+from math import isfinite
 
-from langchain_openai import ChatOpenAI
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langsmith import tracing_context
 from openai import APIStatusError, APITimeoutError, OpenAIError
 
@@ -22,3 +23,20 @@ async def test_chat(model: ChatOpenAI, model_name: str, timeout_seconds: float) 
     except (OpenAIError, ValueError):
         message = "连接失败，请检查地址、API Key 和模型权限"
     return ProviderTestResult(success=False, message=message, model=model_name)
+
+
+async def test_embedding(model: OpenAIEmbeddings, timeout_seconds: float) -> ProviderTestResult:
+    try:
+        with tracing_context(enabled=False):
+            async with timeout(timeout_seconds):
+                vectors = await model.aembed_documents(["HireU"])
+        if len(vectors) == 1 and len(vectors[0]) == model.dimensions and all(map(isfinite, vectors[0])):
+            return ProviderTestResult(success=True, message="向量模型连接成功", model=model.model)
+        message = "接口未返回有效的 1024 维向量"
+    except (TimeoutError, APITimeoutError):
+        message = "向量模型连接超时"
+    except APIStatusError as error:
+        message = f"连接失败（HTTP {error.status_code}）"
+    except (OpenAIError, ValueError):
+        message = "连接失败，请检查地址、API Key 和模型权限"
+    return ProviderTestResult(success=False, message=message, model=model.model)

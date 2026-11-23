@@ -8,7 +8,9 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from app.core.model_client import ModelConnection
 from app.main import app
+from app.modules.providers import repository
 
 FIXTURE = Path(__file__).resolve().parents[2] / "contracts/ai/examples/resume-analysis-response.json"
 SCORE = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -91,17 +93,22 @@ class PhaseOneTests(unittest.TestCase):
 
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {"HIREU_AI_SERVICE_TOKEN": TOKEN}))
+        self.enterContext(patch.object(repository, "default_chat", lambda: self.connection(self.model)))
+        self.enterContext(patch.object(repository, "selected_chat", self.connection))
         self.client = self.enterContext(TestClient(app))
         self.provider.requests.clear()
 
+    def connection(self, model):
+        return ModelConnection(
+            baseUrl=f"http://127.0.0.1:{self.provider.server_port}/v1",
+            model=model, apiKey=PROVIDER_KEY, temperature=0.2,
+        )
+
     def post(self, path, model="connected", **values):
+        self.model = model
         return self.client.post(path, headers={
             "Authorization": f"Bearer {TOKEN}", "X-Request-Id": "phase-one-test",
         }, json={
-            "modelConfig": {
-                "baseUrl": f"http://127.0.0.1:{self.provider.server_port}/v1",
-                "model": model, "apiKey": PROVIDER_KEY, "temperature": 0.2,
-            },
             "timeoutMs": 2000,
             **values,
         })
@@ -112,27 +119,26 @@ class PhaseOneTests(unittest.TestCase):
 
     def test_requires_internal_token(self):
         self.assertEqual(self.client.get("/health").json(), {"status": "UP"})
-        response = self.client.post("/internal/v1/providers/chat/test", json={})
+        response = self.client.post("/internal/v1/providers/chat/model-b/test", json={})
         self.assertEqual(response.status_code, 401)
         self.assertFalse(self.provider.requests)
 
     def test_request_validation_does_not_echo_payload(self):
         for configuration in (PROVIDER_KEY, {"baseUrl": f"malformed-{PROVIDER_KEY}", "apiKey": PROVIDER_KEY}):
-            response = self.post("/internal/v1/providers/chat/test", modelConfig=configuration)
+            response = self.score(modelConfig=configuration)
             self.assertEqual(response.status_code, 422)
             self.assertEqual(response.json(), {"detail": "请求字段无效"})
             self.assertNotIn(PROVIDER_KEY, response.text)
 
     def test_model_probe_sends_given_model_and_key(self):
-        path = "/internal/v1/providers/chat/test"
-        result = self.post(path, "model-b")
+        result = self.post("/internal/v1/providers/chat/model-b/test")
         self.assertEqual(result.json(), {"success": True, "message": "文字模型连接成功", "model": "model-b"})
         provider_path, provider_auth, body = self.provider.requests[0]
         self.assertEqual(provider_path, "/v1/chat/completions")
         self.assertEqual(provider_auth, f"Bearer {PROVIDER_KEY}")
         self.assertEqual(body["model"], "model-b")
         self.assertEqual(body["max_tokens"], 16)
-        rejected = self.post(path, "unavailable")
+        rejected = self.post("/internal/v1/providers/chat/unavailable/test")
         self.assertFalse(rejected.json()["success"])
         self.assertNotIn(PROVIDER_KEY, rejected.text)
 
@@ -202,3 +208,7 @@ class PhaseOneTests(unittest.TestCase):
         chunks = self.post("/internal/v1/ai/knowledge-split", text=text, **settings).json()["chunks"]
         self.assertEqual(len(chunks), 2)
         self.assertEqual(" ".join(chunk["text"] for chunk in chunks), text)
+        settings.update(chunkSize=1, maxNumChunks=10000)
+        text = "招聘候选人测试𠮷✨"
+        chunks = self.post("/internal/v1/ai/knowledge-split", text=text, **settings).json()["chunks"]
+        self.assertEqual("".join(chunk["text"] for chunk in chunks), text)

@@ -5,7 +5,6 @@ import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
@@ -52,7 +51,6 @@ public class InterviewSkillService {
     private static final int MAX_SINGLE_REFERENCE_CHARS = 3000;
 
     private final PythonAiClient pythonAi;
-    private final LlmProviderConfigService providers;
     private final ResourceLoader resourceLoader;
     private final PromptSanitizer promptSanitizer;
 
@@ -71,11 +69,9 @@ public class InterviewSkillService {
     record RefMapping(String ref, boolean shared, String sourceSkillId) {}
 
     public InterviewSkillService(PythonAiClient pythonAi,
-                                 LlmProviderConfigService providers,
                                  ResourceLoader resourceLoader,
                                  PromptSanitizer promptSanitizer) {
         this.pythonAi = pythonAi;
-        this.providers = providers;
         this.resourceLoader = resourceLoader;
         this.promptSanitizer = promptSanitizer;
     }
@@ -190,7 +186,7 @@ public class InterviewSkillService {
         try {
             CategoryListDTO result = pythonAi.generate("interview-jd",
                     Map.of("jobDescription", userPrompt, "references", cachedReferenceFileList),
-                    providers.defaultChatConnection(), CategoryListDTO.class);
+                    CategoryListDTO.class);
 
             if (result == null || result.categories() == null || result.categories().isEmpty()) {
                 throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, "JD 解析结果为空，请重试");

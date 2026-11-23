@@ -24,6 +24,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
+import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.CreateRequest;
+import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.EmbeddingRequest;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
@@ -44,18 +47,18 @@ import static org.assertj.core.api.Assertions.*;
 
 /** 隔离 PostgreSQL 与模型 HTTP 替身，实际运行 Python AI 和 Java 业务事务。 */
 @EnabledIfSystemProperty(named = "knowledgebase.vector.integration", matches = "true")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.auth.shared-workspace-enabled=true",
         "app.rate-limit.enabled=false",
         "app.knowledge-base.vectorization.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
-        "app.ai.api-key=test-chat-key", "app.ai.model=test-chat",
-        "app.embedding.enabled=true", "app.embedding.api-key=test-embedding-key",
-        "app.embedding.model=test-embedding", "app.embedding.dimensions=1024",
+        "app.ai.providers-enabled=true",
         "app.storage.access-key=test-access", "app.storage.secret-key=test-secret"})
 class KnowledgeBaseVectorIntegrationTests {
     private static HttpServer server;
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String CHAT_PROVIDER = "knowledgebase-test-chat";
     private static final List<Integer> BATCHES = new CopyOnWriteArrayList<>();
     private static final AtomicInteger CALLS = new AtomicInteger();
     private static final AtomicInteger INPUTS_SEEN = new AtomicInteger();
@@ -86,6 +89,7 @@ class KnowledgeBaseVectorIntegrationTests {
     @Autowired KnowledgeBaseMapper mapper;
     @Autowired KnowledgeBaseVectorMapper vectorMapper;
     @Autowired JdbcTemplate jdbc;
+    @Autowired LlmProviderConfigService providers;
     @Autowired RagChatSessionService chatSessions;
     @Autowired KnowledgeBaseQuestionService bank;
     @Autowired KnowledgeBaseQuestionGenerationService generation;
@@ -96,6 +100,7 @@ class KnowledgeBaseVectorIntegrationTests {
     @Autowired StringRedisTemplate redis;
     private final List<Long> ids = new ArrayList<>();
     private final List<Long> sessionIds = new ArrayList<>();
+    private String testModelBase;
 
     @DynamicPropertySource
     static void localEmbedding(DynamicPropertyRegistry registry) throws IOException {
@@ -189,12 +194,16 @@ class KnowledgeBaseVectorIntegrationTests {
         });
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
-        registry.add("app.ai.base-url", () -> "http://127.0.0.1:" + server.getAddress().getPort()
-                + "/compatible-mode/v1");
-        registry.add("app.embedding.base-url", () -> "http://127.0.0.1:" + server.getAddress().getPort()
-                + "/compatible-mode/v1");
         registry.add("app.ai.python.base-url", () -> System.getProperty("test.python-ai-url", "http://127.0.0.1:18102"));
         registry.add("app.ai.python.service-token", () -> System.getProperty("test.python-ai-token", "migration-test-token"));
+    }
+
+    @BeforeAll
+    void configureSyntheticModels() {
+        assertThat(System.getProperty("spring.datasource.url")).contains(":55439/");
+        testModelBase = "http://127.0.0.1:" + server.getAddress().getPort() + "/compatible-mode/v1";
+        providers.createProvider(new CreateRequest(CHAT_PROVIDER, testModelBase, "test-chat-key", "test-chat", 0.2));
+        providers.saveEmbedding(new EmbeddingRequest(testModelBase, "test-embedding-key", "test-embedding"));
     }
 
     @BeforeEach
@@ -223,7 +232,13 @@ class KnowledgeBaseVectorIntegrationTests {
     }
 
     @AfterAll
-    static void stopHttpServer() { if (server != null) server.stop(0); }
+    void removeSyntheticModels() {
+        if (server != null) server.stop(0);
+        if (testModelBase == null) return;
+        jdbc.update("DELETE FROM llm_embedding_settings WHERE id = 1 AND base_url = ?", testModelBase);
+        jdbc.update("UPDATE llm_global_settings SET default_chat_provider_id = NULL WHERE default_chat_provider_id = ?", CHAT_PROVIDER);
+        jdbc.update("DELETE FROM llm_providers WHERE id = ? AND base_url = ?", CHAT_PROVIDER, testModelBase);
+    }
 
     @Test
     void storeSearchReplaceAndDeleteRealVectors() {

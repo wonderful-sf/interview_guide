@@ -31,7 +31,6 @@ import static org.assertj.core.api.Assertions.*;
         "app.rate-limit.enabled=false",
         "app.resume.analysis.enabled=false","app.interview.evaluation.enabled=false","app.embedding.enabled=false",
         "app.knowledge-base.question-generation.enabled=false","app.knowledge-base.vectorization.enabled=false",
-        "app.ai.api-key=test-ai-key","app.ai.model=test-model",
         "app.storage.access-key=test-access","app.storage.secret-key=test-secret"})
 @Import(InterviewTestAiConfig.class)
 class KnowledgeBaseInterviewIntegrationTests {

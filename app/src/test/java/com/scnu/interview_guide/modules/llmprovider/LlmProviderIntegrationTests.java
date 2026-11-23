@@ -9,6 +9,8 @@ import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.*;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
 import com.scnu.interview_guide.modules.interview.service.*;
+import com.scnu.interview_guide.modules.interviewschedule.service.InterviewParseService;
+import com.scnu.interview_guide.modules.resume.service.ResumeGradingService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -18,16 +20,21 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.vectorstore.VectorStore;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient.TextResult;
 import tools.jackson.databind.*;
 import java.net.*;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import static org.assertj.core.api.Assertions.*;
 import static com.scnu.interview_guide.common.constant.AsyncTaskStreamConstants.*;
 
@@ -38,12 +45,13 @@ import static com.scnu.interview_guide.common.constant.AsyncTaskStreamConstants.
         "app.rate-limit.enabled=false","app.ai.rag.rewrite.enabled=false",
         "app.resume.analysis.enabled=false","app.interview.evaluation.enabled=false",
         "app.knowledge-base.vectorization.enabled=false","app.knowledge-base.question-generation.enabled=false",
-        "app.storage.access-key=test-storage","app.storage.secret-key=test-storage","app.ai.config-encryption-key=provider-test-only-key"})
+        "app.storage.access-key=test-access","app.storage.secret-key=test-secret"})
 class LlmProviderIntegrationTests {
     static HttpServer server;
     static final ObjectMapper JSON=new ObjectMapper();
     static final String DOCUMENT_TEXT = "事务笔记。数据库事务保证原子性、一致性、隔离性与持久性。提交时保存结果，发生异常则回滚。".repeat(4);
     static final List<JsonNode> requests=new CopyOnWriteArrayList<>();
+    static final List<String> authorizations=new CopyOnWriteArrayList<>();
     static volatile CountDownLatch embeddingStarted=new CountDownLatch(0),embeddingRelease=new CountDownLatch(0);
     static String base;
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) throws Exception {
@@ -51,6 +59,7 @@ class LlmProviderIntegrationTests {
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());server.createContext("/v1/", exchange -> {
             try {
                 var body=JSON.readTree(exchange.getRequestBody().readAllBytes());requests.add(body);
+                authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
                 String model=body.path("model").asText();byte[] response;
                 if(exchange.getRequestURI().getPath().endsWith("embeddings")) {
                     embeddingStarted.countDown();if(!embeddingRelease.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("test timeout");
@@ -68,7 +77,15 @@ class LlmProviderIntegrationTests {
                     String messages=body.path("messages").toString();
                     String content=messages.contains("answer") ? "{\"answer\":\""+model+"\"}":model;
                     if(messages.contains("questionEvaluations")) content="{\"overallFeedback\":\"本地评估\",\"strengths\":[\"清楚\"],\"improvements\":[\"补充边界\"],\"questionEvaluations\":[{\"questionIndex\":0,\"score\":75,\"feedback\":\"回答正确\",\"referenceAnswer\":\"替身答案\",\"keyPoints\":[\"要点\"]}]}";
-                    else if(messages.contains("questions")) content="{\"questions\":[{\"category\":\"事务\",\"question\":\"请解释事务原子性\",\"referenceAnswer\":\"全部成功或全部失败\",\"keyPoints\":[\"原子性\"],\"scoringRubric\":\"答出要点\",\"followUps\":[]}]}";
+                    else if (messages.contains("overallScore")) {
+                        content = Files.readString(Path.of("..", "contracts", "ai", "examples", "resume-analysis-response.json"));
+                    } else if (messages.contains("companyName")) {
+                        content = "{\"companyName\":\"合成公司\",\"position\":\"Java开发\",\"interviewTime\":\"2026-12-01T14:00:00\",\"interviewType\":\"VIDEO\",\"roundNumber\":2}";
+                    } else if (messages.contains("categories") && !messages.contains("questions")) {
+                        content = JSON.writeValueAsString(Map.of("categories", List.of(Map.of("label", model))));
+                    } else if (messages.contains("questions")) {
+                        content = "{\"questions\":[{\"category\":\"事务\",\"question\":\"请解释事务原子性\",\"referenceAnswer\":\"全部成功或全部失败\",\"keyPoints\":[\"原子性\"],\"scoringRubric\":\"答出要点\",\"followUps\":[]}]}";
+                    }
                     response=JSON.writeValueAsBytes(Map.of("id","provider-test","created",1,"object","chat.completion","model",model,
                             "choices",List.of(Map.of("index",0,"message",Map.of("role","assistant","content",content),"finish_reason","stop"))));
                 }
@@ -78,20 +95,20 @@ class LlmProviderIntegrationTests {
             finally {exchange.close();}
         });server.start();base="http://127.0.0.1:"+server.getAddress().getPort()+"/v1";
         r.add("app.ai.providers-enabled", () -> true);
-        r.add("app.ai.base-url", () -> base);
-        r.add("app.ai.api-key", () -> "");
-        r.add("app.ai.model", () -> "");
         r.add("app.embedding.enabled", () -> false);
+        r.add("app.ai.python.base-url", () -> System.getProperty("test.python-ai-url", "http://127.0.0.1:18102"));
+        r.add("app.ai.python.service-token", () -> System.getProperty("test.python-ai-token", "migration-test-token"));
     }
     @LocalServerPort int port;
     @Autowired LlmProviderConfigService config;
-    @Autowired @Qualifier("chatClient") ChatClient chat;
-    @Autowired EmbeddingModel embedding;
-    @Autowired VectorStore vectors;
+    @Autowired PythonAiClient pythonAi;
     @Autowired KnowledgeBaseVectorService search;
     @Autowired KnowledgeBasePersistenceService documents;
     @Autowired InterviewPersistenceService interviews;
     @Autowired AnswerEvaluationService evaluation;
+    @Autowired InterviewQuestionService interviewQuestions;
+    @Autowired InterviewParseService invite;
+    @Autowired ResumeGradingService resume;
     @Autowired QuestionGenerationService generationSubmission;
     @Autowired QuestionGenerationProperties generationProperties;
     @Autowired QuestionGenStreamConsumer generationConsumer;
@@ -111,6 +128,7 @@ class LlmProviderIntegrationTests {
         assertThat(System.getProperty("spring.datasource.url")).contains(":55439/");
         assertThat(System.getProperty("spring.data.redis.port")).isEqualTo("16389");
         requests.clear();
+        authorizations.clear();
         embeddingStarted = new CountDownLatch(0);
         embeddingRelease = new CountDownLatch(0);
     }
@@ -152,16 +170,50 @@ class LlmProviderIntegrationTests {
     @Test void defaultsRouteSynchronousStructuredAndStreamingRequests() throws Exception {
         create("test-A", "model-A");
         create("test-B", "model-B");
-        assertThat(chat.prompt().user("hello").call().content()).isEqualTo("model-A");
-        record Answer(String answer) {}
-        assertThat(chat.prompt().user("give answer").call().entity(Answer.class).answer()).isEqualTo("model-A");
+        var input = Map.of("context", "合成资料", "question", "hello", "history", List.of());
+        assertThat(pythonAi.generate("knowledge-answer", input, TextResult.class).text()).isEqualTo("model-A");
+        var jd = pythonAi.generate("interview-jd", Map.of("jobDescription", "合成职位", "references", ""), JsonNode.class);
+        assertThat(jd.path("categories").get(0).path("label").asText()).isEqualTo("model-A");
         assertCode(api("PUT", "/default-provider", Map.of("defaultProvider", "test-B")), 200);
-        assertThat(chat.prompt().user("hello").stream().content().collectList().block()).containsExactly("model-B");
+        assertThat(pythonAi.streamKnowledgeAnswer(input).collectList().block(Duration.ofSeconds(10))).containsExactly("model-B");
         assertCode(api("DELETE", "/test-B", null), 11007);
         config.updateProvider("test-B", new UpdateRequest(null, null, "model-C", 0.7));
-        assertThat(chat.prompt().user("hello").call().content()).isEqualTo("model-C");
+        assertThat(pythonAi.generate("knowledge-answer", input, TextResult.class).text()).isEqualTo("model-C");
         assertThat(requests.getLast().path("temperature").asDouble()).isEqualTo(0.7);
         assertCode(api("PUT", "/default-provider", Map.of("defaultProvider", "missing")), 11001);
+    }
+
+    @Test void pythonCanUseTheExistingJavaAesGcmCiphertext() throws Exception {
+        var master = System.getenv("APP_AI_CONFIG_ENCRYPTION_KEY");
+        assertThat(master).as("isolated test encryption key").startsWith("migration-test-");
+        var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        byte[] nonce = new byte[12];
+        new java.security.SecureRandom().nextBytes(nonce);
+        byte[] key = MessageDigest.getInstance("SHA-256").digest(master.getBytes(StandardCharsets.UTF_8));
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, nonce));
+        byte[] encrypted = cipher.doFinal("legacy-fixture-key".getBytes(StandardCharsets.UTF_8));
+        var base64 = Base64.getEncoder();
+        jdbc.update("""
+                INSERT INTO llm_providers (id, base_url, api_key_nonce, api_key_ciphertext, model)
+                VALUES ('test-legacy-ciphertext', ?, ?, ?, 'legacy-model')
+                """, base, base64.encodeToString(nonce), base64.encodeToString(encrypted));
+        assertThat(config.testProvider("test-legacy-ciphertext").success()).isTrue();
+        assertThat(authorizations).containsExactly("Bearer legacy-fixture-key");
+        assertThat(config.getProvider("test-legacy-ciphertext").maskedApiKey()).isEqualTo("********");
+    }
+
+    @Test void schedulingInterviewQuestionsAndResumeGradingUseSavedDefaultThroughPython() {
+        create("test-business", "business-model");
+        var parsed = invite.parse("合成公司邀请你面试 Java 开发岗位");
+        assertThat(parsed.getSuccess()).isTrue();
+        assertThat(parsed.getData().getRoundNumber()).isEqualTo(2);
+        var questions = interviewQuestions.generateQuestionsBySkill("java-backend", "mid", null, 1, List.of(), null, null);
+        assertThat(questions.getFirst().question()).isEqualTo("请解释事务原子性");
+        var grading = resume.analyzeResume("合成简历正文", "synthetic-attempt");
+        assertThat(grading.overallScore()).isEqualTo(72);
+        assertThat(grading.originalText()).isEqualTo("合成简历正文");
+        assertThat(requests).hasSize(3).allSatisfy(body -> assertThat(body.path("model").asText()).isEqualTo("business-model"));
+        assertThat(authorizations).containsOnly("Bearer test-provider-key");
     }
 
     @Test void embeddingSeparatelyValidatesConnectionAndDoesNotExposeKeys() throws Exception {
@@ -230,7 +282,7 @@ class LlmProviderIntegrationTests {
         assertThat(vectorStatus(id)).isEqualTo("COMPLETED");
         assertThat(search.similaritySearch("事务", List.of(id), 3, 0.2)).hasSize(1);
         assertThat(requests.getLast().path("model").asText()).isEqualTo("vector-B");
-        assertThat(embedding.embed("hello")).hasSize(1024);
+        assertThat(config.testEmbedding().success()).isTrue();
     }
 
     @Test void switchWaitsForWholeQueryBeforeInvalidatingOldSpace() throws Exception {
@@ -320,7 +372,11 @@ class LlmProviderIntegrationTests {
         documents.save(document);
         long id = document.getId();
         kbIds.add(id);
-        vectors.add(List.of(new Document("事务笔记", Map.of("kb_id", Long.toString(id)))));
+        var vector = new float[1024];
+        vector[0] = 1;
+        String metadata = JSON.writeValueAsString(Map.of("kb_id", Long.toString(id), "source_kb_id", Long.toString(id)));
+        jdbc.update("INSERT INTO vector_store VALUES (?, ?, ?::jsonb, ?::public.vector)",
+                UUID.randomUUID(), "事务笔记", metadata, Arrays.toString(vector));
         jdbc.update("UPDATE knowledge_bases SET vector_status='COMPLETED',chunk_count=1 WHERE id=?", id);
         return id;
     }

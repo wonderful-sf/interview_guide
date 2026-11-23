@@ -9,19 +9,19 @@ from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 from pydantic import BaseModel
 
-from app.core.model_client import ModelCallRequest, chat_model
+from app.core.model_client import TimedCall, chat_model
 
 Input = TypeVar("Input", bound=BaseModel)
 Result = TypeVar("Result", bound=BaseModel)
 
 
-class GenerationRequest(ModelCallRequest, Generic[Input]):
+class GenerationRequest(TimedCall, Generic[Input]):
     input: Input
 
 
 async def structured_result(
     request: Request,
-    options: ModelCallRequest,
+    options: TimedCall,
     system: str,
     user: str,
     response_model: type[Result],
@@ -34,7 +34,8 @@ async def structured_result(
     try:
         with tracing_context(enabled=False):
             async with timeout(options.timeout_seconds):
-                return await (chat_model(request, options) | parser).ainvoke(messages)
+                model = await chat_model(request, options)
+                return await (model | parser).ainvoke(messages)
     except (TimeoutError, APITimeoutError):
         raise HTTPException(status_code=504, detail="模型调用超时") from None
     except OutputParserException:

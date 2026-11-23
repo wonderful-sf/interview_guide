@@ -68,6 +68,24 @@ services:
         mc stat "storage/$$STORAGE_BUCKET" >/dev/null 2>&1 || mc mb --ignore-existing "storage/$$STORAGE_BUCKET"
         mc stat "storage/$$STORAGE_BUCKET"
 
+  agent-service:
+    build: ./agent
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      APP_AI_CONFIG_ENCRYPTION_KEY_FILE: /app/storage/provider-encryption.key
+    volumes:
+      - app_storage:/app/storage
+    healthcheck:
+      test: ["CMD", "/srv/agent/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
   app:
     build:
       context: .
@@ -82,6 +100,8 @@ services:
         condition: service_healthy
       createbuckets:
         condition: service_completed_successfully
+      agent-service:
+        condition: service_healthy
     env_file: .env
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-interview_guide}
@@ -90,7 +110,10 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       APP_STORAGE_ENDPOINT: http://minio:9000
-      APP_AI_CONFIG_ENCRYPTION_KEY_FILE: /app/storage/provider-encryption.key
+      HIREU_AI_SERVICE_URL: http://agent-service:8001
+      APP_AI_CONFIG_ENCRYPTION_KEY: ""
+      AI_BAILIAN_API_KEY: ""
+      EMBEDDING_API_KEY: ""
     volumes:
       - app_storage:/app/storage
     ports:

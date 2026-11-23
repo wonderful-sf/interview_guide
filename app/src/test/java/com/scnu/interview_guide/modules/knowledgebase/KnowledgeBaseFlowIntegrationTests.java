@@ -32,7 +32,6 @@ import static org.assertj.core.api.Assertions.*;
         "app.knowledge-base.vectorization.enabled=false",
         "app.embedding.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
-        "app.ai.api-key=test-ai-key", "app.ai.model=test-model",
         "app.storage.endpoint=http://127.0.0.1:${knowledgebase.test.storage-port}",
         "app.storage.access-key=kbtestadmin", "app.storage.secret-key=kbtestpassword",
         "app.storage.bucket=kb-stage-tests"})

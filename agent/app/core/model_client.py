@@ -1,8 +1,9 @@
+from asyncio import to_thread
 from typing import Annotated, Literal
 
 from fastapi import Request
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from pydantic import AnyHttpUrl, BaseModel, Field, SecretStr, StringConstraints, field_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -29,6 +30,7 @@ class EmbeddingConnection(EndpointConnection):
 
 
 class TimedCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     timeout_ms: int = Field(alias="timeoutMs", gt=0, strict=True)
 
     @property
@@ -36,16 +38,9 @@ class TimedCall(BaseModel):
         return self.timeout_ms / 1000
 
 
-class ModelCallRequest(TimedCall):
-    connection: ModelConnection = Field(alias="modelConfig")
-
-
-class EmbeddingCall(TimedCall):
-    connection: EmbeddingConnection = Field(alias="modelConfig")
-
-
-def chat_model(request: Request, options: ModelCallRequest) -> ChatOpenAI:
-    connection = options.connection
+async def chat_model(request: Request, options: TimedCall, connection: ModelConnection | None = None) -> ChatOpenAI:
+    if connection is None:
+        connection = await to_thread(request.app.state.default_chat)
     return ChatOpenAI(
         base_url=str(connection.base_url).rstrip("/"),
         model=connection.model,
@@ -60,8 +55,11 @@ def chat_model(request: Request, options: ModelCallRequest) -> ChatOpenAI:
     )
 
 
-def embedding_model(request: Request, options: EmbeddingCall) -> OpenAIEmbeddings:
-    connection = options.connection
+async def embedding_model(
+    request: Request, options: TimedCall, connection: EmbeddingConnection | None = None
+) -> OpenAIEmbeddings:
+    if connection is None:
+        connection = await to_thread(request.app.state.default_embedding)
     return OpenAIEmbeddings(
         base_url=str(connection.base_url).rstrip("/"),
         model=connection.model,

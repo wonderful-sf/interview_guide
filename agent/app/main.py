@@ -11,6 +11,7 @@ from app.core.internal_auth import require_service_token
 from app.modules.interview.router import router as interview_router
 from app.modules.interview_schedule.router import router as invite_router
 from app.modules.knowledgebase.router import router as knowledge_router
+from app.modules.providers import repository
 from app.modules.providers.router import router as providers_router
 from app.modules.resume_analysis.router import router as resume_router
 
@@ -21,6 +22,8 @@ async def lifespan(app: FastAPI):
         async with httpx.AsyncClient(follow_redirects=False) as async_http:
             app.state.sync_http = sync_http
             app.state.async_http = async_http
+            app.state.default_chat = repository.default_chat
+            app.state.default_embedding = repository.default_embedding
             yield
 
 
@@ -46,6 +49,13 @@ app.include_router(knowledge_router, dependencies=[Depends(require_service_token
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_request: Request, _error: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": "请求字段无效"})
+
+
+@app.exception_handler(repository.ProviderFailure)
+async def provider_error(_request: Request, error: repository.ProviderFailure):
+    return JSONResponse(status_code=error.status, content={
+        "detail": {"code": error.code, "message": str(error)},
+    })
 
 
 @app.get("/health")

@@ -11,7 +11,6 @@ import com.scnu.interview_guide.modules.knowledgebase.dto.QueryRequest;
 import com.scnu.interview_guide.modules.knowledgebase.dto.RagMessage;
 import com.scnu.interview_guide.modules.knowledgebase.metrics.RagMetrics;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
@@ -143,7 +142,7 @@ class KnowledgeBaseRetrievalStrategyTests {
         properties.getRewrite().setEnabled(false);
         when(vectors.similaritySearch("事务", scope, 20, .25)).thenReturn(List.of(doc("s", "资料", .8)));
         var client = mock(PythonAiClient.class);
-        when(client.streamKnowledgeAnswer(anyMap(), isNull()))
+        when(client.streamKnowledgeAnswer(anyMap()))
                 .thenReturn(Flux.concat(Flux.just("回答".repeat(80)), Flux.never()))
                 .thenReturn(Flux.error(new IllegalStateException("private-upstream")));
         var service = fromClient(client);
@@ -185,12 +184,12 @@ class KnowledgeBaseRetrievalStrategyTests {
 
     private KnowledgeBaseQueryService service(Function<Call, String> answer) {
         var client = mock(PythonAiClient.class);
-        when(client.generate(anyString(), anyMap(), isNull(), eq(TextResult.class))).thenAnswer(invocation -> {
+        when(client.generate(anyString(), anyMap(), eq(TextResult.class))).thenAnswer(invocation -> {
             var call = new Call(invocation.getArgument(0), invocation.getArgument(1));
             prompts.add(call);
             return new TextResult(answer.apply(call));
         });
-        when(client.streamKnowledgeAnswer(anyMap(), isNull())).thenAnswer(invocation -> {
+        when(client.streamKnowledgeAnswer(anyMap())).thenAnswer(invocation -> {
             var call = new Call("knowledge-answer", invocation.getArgument(0));
             prompts.add(call);
             return Flux.just(answer.apply(call));
@@ -203,7 +202,7 @@ class KnowledgeBaseRetrievalStrategyTests {
         beans.addBean("vectors", vectors); beans.addBean("meters", meters);
         when(lists.getKnowledgeBaseNames(scope)).thenReturn(List.of("笔记"));
         return new KnowledgeBaseQueryService(beans.getBeanProvider(KnowledgeBaseVectorService.class), lists, persistence,
-                client, mock(LlmProviderConfigService.class), new PromptSanitizer(), properties,
+                client, new PromptSanitizer(), properties,
                 new RagMetrics(beans.getBeanProvider(MeterRegistry.class), properties), new EmbeddingAccess());
     }
 

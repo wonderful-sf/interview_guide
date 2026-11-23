@@ -10,6 +10,8 @@ import com.scnu.interview_guide.modules.knowledgebase.listener.*;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.*;
 import com.scnu.interview_guide.modules.knowledgebase.service.*;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorTaskService.Task;
+import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.EmbeddingRequest;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -42,13 +44,12 @@ import static org.mockito.Mockito.*;
 
 /** 真实 HTTP/Tika/MinIO/Redis/pgvector，只有远程 Embedding 使用本地 HTTP 替身。 */
 @EnabledIfSystemProperty(named = "knowledgebase.async.integration", matches = "true")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.auth.shared-workspace-enabled=true",
         "app.rate-limit.enabled=false",
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
-        "app.ai.api-key=test-chat-key", "app.ai.model=test-chat", "app.embedding.enabled=true",
-        "app.embedding.api-key=test-embedding-key", "app.embedding.model=test-embedding",
-        "app.embedding.dimensions=1024", "app.storage.endpoint=http://127.0.0.1:${knowledgebase.test.storage-port}",
+        "app.ai.providers-enabled=true", "app.storage.endpoint=http://127.0.0.1:${knowledgebase.test.storage-port}",
         "app.storage.access-key=kbtestadmin", "app.storage.secret-key=kbtestpassword", "app.storage.bucket=kb-async-tests"})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class KnowledgeBaseAsyncIntegrationTests {
@@ -70,10 +71,12 @@ class KnowledgeBaseAsyncIntegrationTests {
     @Autowired StringRedisTemplate redis;
     @Autowired RedisService redisService;
     @Autowired JdbcTemplate jdbc;
+    @Autowired LlmProviderConfigService providers;
     @Autowired S3Client s3;
     @Autowired AccountService testAccounts;
     private final AuthenticatedHttp http = new AuthenticatedHttp(() -> port, () -> testAccounts, AccountRole.ADMIN);
     private final Set<Long> ids = new HashSet<>();
+    private String testModelBase;
 
     @DynamicPropertySource
     static void embedding(DynamicPropertyRegistry registry) throws Exception {
@@ -104,9 +107,17 @@ class KnowledgeBaseAsyncIntegrationTests {
             finally { exchange.close(); }
         });
         server.start();
-        registry.add("app.embedding.base-url", () -> "http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+        registry.add("app.ai.python.base-url", () -> System.getProperty("test.python-ai-url", "http://127.0.0.1:18102"));
+        registry.add("app.ai.python.service-token", () -> System.getProperty("test.python-ai-token", "migration-test-token"));
         // 高优先级覆盖全套回归时的默认关闭配置。
         registry.add("app.knowledge-base.vectorization.enabled", () -> "true");
+    }
+
+    @BeforeAll
+    void configureSyntheticEmbedding() {
+        assertThat(System.getProperty("spring.datasource.url")).contains(":55439/");
+        testModelBase = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        providers.saveEmbedding(new EmbeddingRequest(testModelBase, "test-embedding-key", "test-embedding"));
     }
 
     @BeforeEach void setup() throws Exception {
@@ -135,7 +146,10 @@ class KnowledgeBaseAsyncIntegrationTests {
         redis.delete(KB_VECTORIZE_STREAM_KEY);
     }
 
-    @AfterAll static void stopServer() { if (server != null) server.stop(0); }
+    @AfterAll void stopServer() {
+        if (server != null) server.stop(0);
+        if (testModelBase != null) jdbc.update("DELETE FROM llm_embedding_settings WHERE id = 1 AND base_url = ?", testModelBase);
+    }
 
     @Test void uploadReturnsWhileModelWaitsDuplicateDoesNotEnqueueAndHeartbeatProtectsTask() throws Exception {
         release = new CountDownLatch(1);

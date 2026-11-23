@@ -29,8 +29,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
-        "app.ai.api-key=test-ai-key",
-        "app.ai.model=test-model",
         "app.storage.access-key=test-access",
         "app.storage.secret-key=test-secret"
 })

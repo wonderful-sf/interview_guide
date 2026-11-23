@@ -3,7 +3,6 @@ package com.scnu.interview_guide.modules.interviewschedule;
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.GlobalExceptionHandler;
 import com.scnu.interview_guide.modules.interviewschedule.service.InterviewParseService;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -11,7 +10,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static com.scnu.interview_guide.testsupport.PythonAiStub.responses;
-import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -25,7 +23,6 @@ class InterviewParseControllerTests {
     void setUp() {
         modelReply = "{}";
         InterviewParseService parser = new InterviewParseService(responses((operation, input) -> modelReply),
-                mock(LlmProviderConfigService.class),
                 new PromptSanitizer());
         // 不提供日程持久化服务，确保解析路径可以独立工作，不触发创建。
         mvc = MockMvcBuilders.standaloneSetup(new InterviewScheduleController(null, parser))

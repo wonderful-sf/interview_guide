@@ -1,6 +1,11 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
 import com.scnu.interview_guide.InterviewGuideApplication;
+import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.CreateRequest;
+import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.DefaultProvider;
+import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.EmbeddingRequest;
+import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.SpringApplication;
 import com.sun.net.httpserver.HttpServer;
 import tools.jackson.databind.ObjectMapper;
@@ -20,16 +25,14 @@ public class KnowledgeBaseBrowserTestServer {
         HttpServer stub = null;
         if (Boolean.getBoolean("knowledgebase.browser.async")) {
             stub = startEmbeddingStub();
-            options.addAll(List.of("--app.embedding.enabled=true", "--app.embedding.api-key=test-embedding-key",
-                    "--app.embedding.model=test-embedding", "--app.embedding.dimensions=1024",
-                    "--app.embedding.base-url=http://127.0.0.1:18091/v1",
-                    "--app.ai.base-url=http://127.0.0.1:18091/v1", "--app.ai.api-key=test-chat-key", "--app.ai.model=test-chat",
+            options.addAll(List.of("--app.ai.providers-enabled=true",
                     "--app.knowledge-base.vectorization.enabled=true"));
         }
         try {
             var context = SpringApplication.run(InterviewGuideApplication.class, options.toArray(String[]::new));
             // 新隔离MinIO没有任何桶，浏览器测试须显式准备自己的桶。
             if (Boolean.getBoolean("knowledgebase.browser.async")) {
+                configureModels(context);
                 var client = context.getBean(software.amazon.awssdk.services.s3.S3Client.class);
                 String bucket = context.getBean(com.scnu.interview_guide.common.config.StorageConfigProperties.class).getBucket();
                 try { client.headBucket(software.amazon.awssdk.services.s3.model.HeadBucketRequest.builder().bucket(bucket).build()); }
@@ -41,6 +44,23 @@ public class KnowledgeBaseBrowserTestServer {
             if (stub != null) stub.stop(0);
             throw error;
         }
+    }
+
+    /** 将浏览器替身注册到隔离 Python 服务，用同一连接完成文字及向量调用。 */
+    public static void configureModels(ConfigurableApplicationContext context) {
+        String db = context.getEnvironment().getRequiredProperty("spring.datasource.url");
+        if (!db.contains(":55439/")) {
+            context.close();
+            throw new IllegalArgumentException("Browser AI fixtures require an isolated PostgreSQL database");
+        }
+        var providers = context.getBean(LlmProviderConfigService.class);
+        String id = "browser-test-chat";
+        String modelUrl = "http://127.0.0.1:18091/v1";
+        if (providers.listProviders().stream().noneMatch(model -> model.id().equals(id))) {
+            providers.createProvider(new CreateRequest(id, modelUrl, "test-chat-key", "test-chat", 0.2));
+        }
+        providers.updateDefaultProvider(new DefaultProvider(id));
+        providers.saveEmbedding(new EmbeddingRequest(modelUrl, "test-embedding-key", "test-embedding"));
     }
 
     /** 仅测试入口使用：一次调用等待一秒，让浏览器能观察到处理中状态。 */

@@ -2,6 +2,7 @@ package com.scnu.interview_guide.infrastructure.ai;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.scnu.interview_guide.common.exception.BusinessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,28 +46,26 @@ class PythonAiClientTests {
     void postsAuthorizedScoringRequestAndReadsSharedSample() throws IOException {
         String sample = Files.readString(Path.of("..", "contracts", "ai", "examples", "resume-analysis-response.json"));
         server.createContext("/internal/v1/ai/resume-analysis", exchange -> reply(exchange, 200, sample));
-        var result = client.analyzeResume("合成正文", "test-attempt",
-                new ChatModelConnection("https://models.example.com/v1", "example-chat", "test-key", 0.2));
+        var result = client.analyzeResume("合成正文", "test-attempt");
 
         assertThat(recordedAuthorization.get()).isEqualTo("Bearer test-service-token");
         assertThat(recordedRequestId.get()).isNotBlank();
         assertThat(recordedBody.get().path("resumeText").asText()).isEqualTo("合成正文");
         assertThat(recordedBody.get().path("attemptId").asText()).isEqualTo("test-attempt");
         assertThat(recordedBody.get().path("timeoutMs").asLong()).isEqualTo(180_000);
-        assertThat(recordedBody.get().path("modelConfig").path("apiKey").asText()).isEqualTo("test-key");
+        assertThat(recordedBody.get().has("modelConfig")).isFalse();
         assertThat(result.overallScore()).isEqualTo(72);
         assertThat(result.scoreDetail().projectScore()).isEqualTo(24);
     }
 
     @Test
     void rejectsFailureWithoutPropagatingUpstreamBody() {
-        server.createContext("/internal/v1/providers/chat/test",
+        server.createContext("/internal/v1/providers/chat/test-id/test",
                 exchange -> reply(exchange, 401, "{\"detail\":\"private upstream body\"}"));
 
-        assertThatThrownBy(() -> client.testChatModel(
-                new ChatModelConnection("https://models.example.com/v1", "example-chat", "test-key", 0.2)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Python AI 返回错误")
+        assertThatThrownBy(() -> client.probeProvider("/chat/test-id/test", Object.class))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageNotContaining("private upstream body")
                 .hasNoCause();
     }
 

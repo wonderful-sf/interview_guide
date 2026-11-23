@@ -12,7 +12,6 @@ import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CategoryDTO;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillDTO;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillCategoryDTO;
-import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -60,7 +59,6 @@ public class InterviewQuestionService {
 
     private final InterviewSkillService skillService;
     private final PythonAiClient pythonAi;
-    private final LlmProviderConfigService providers;
     private final PromptSanitizer promptSanitizer;
     private final ExecutorService questionExecutor;
     private final int followUpCount;
@@ -74,11 +72,9 @@ public class InterviewQuestionService {
             InterviewSkillService skillService,
             InterviewQuestionProperties properties,
             PythonAiClient pythonAi,
-            LlmProviderConfigService providers,
             PromptSanitizer promptSanitizer) {
         this.skillService = skillService;
         this.pythonAi = pythonAi;
-        this.providers = providers;
         this.promptSanitizer = promptSanitizer;
         this.questionExecutor = Executors.newVirtualThreadPerTaskExecutor();
         this.followUpCount = Math.max(0, Math.min(properties.getFollowUpCount(), MAX_FOLLOW_UP_COUNT));
@@ -180,8 +176,7 @@ public class InterviewQuestionService {
             variables.put("historicalSection", historicalSection);
             variables.put("source", "resume");
             variables.put("persona", buildSkillPersonaSection(skill));
-            QuestionListDTO dto = pythonAi.generate("interview-questions", variables,
-                    providers.defaultChatConnection(), QuestionListDTO.class);
+            QuestionListDTO dto = pythonAi.generate("interview-questions", variables, QuestionListDTO.class);
 
             List<InterviewQuestionDTO> questions = convertToQuestions(dto);
             questions = capToMainCount(questions, questionCount);
@@ -221,8 +216,7 @@ public class InterviewQuestionService {
             variables.put("jdSection", buildJdSection(skill.sourceJd()));
             variables.put("source", "skill");
             variables.put("persona", buildSkillPersonaSection(skill));
-            QuestionListDTO dto = pythonAi.generate("interview-questions", variables,
-                    providers.defaultChatConnection(), QuestionListDTO.class);
+            QuestionListDTO dto = pythonAi.generate("interview-questions", variables, QuestionListDTO.class);
 
             List<InterviewQuestionDTO> questions = convertToQuestions(dto);
             if (questions.stream().filter(q -> !q.isFollowUp()).count() == 0) {
