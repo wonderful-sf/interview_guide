@@ -248,6 +248,44 @@ test('管理员创建和删除账号前确认，状态位于账号卡片操作�
   await expect(hr).toHaveCount(0);
 });
 
+test('从弹窗字段拖选到遮罩松手时保留填写内容', async ({ page }) => {
+  await mockSession(page, 'HR', 'hrhr');
+  await page.route('**/api/profile', route => route.fulfill(ok({
+    id: 2, username: 'hrhr', nickname: '用户hrhr', role: 'HR', avatarUrl: null,
+  })));
+
+  await page.goto('/profile');
+  const openProfile = page.getByRole('button', { name: /个人资料/ });
+  await openProfile.click();
+  const dialog = page.getByRole('dialog', { name: '个人资料' });
+  const nickname = dialog.getByLabel('昵称', { exact: true });
+  await nickname.fill('正在编辑的昵称');
+  await nickname.click();
+  const field = (await nickname.boundingBox())!;
+  const fieldText = { x: field.x + 32, y: field.y + field.height / 2 };
+  const backdrop = { x: 8, y: 8 };
+
+  await page.mouse.move(fieldText.x, fieldText.y);
+  await page.mouse.down();
+  await page.mouse.move(backdrop.x, backdrop.y, { steps: 12 });
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await expect(nickname).toHaveValue('正在编辑的昵称');
+
+  await page.mouse.move(backdrop.x, backdrop.y);
+  await page.mouse.down();
+  await page.mouse.move(fieldText.x, fieldText.y, { steps: 12 });
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+
+  await page.mouse.click(backdrop.x, backdrop.y);
+  await expect(dialog).toBeHidden();
+  await openProfile.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
 test('个人中心可更新账号和昵称', async ({ page }, testInfo) => {
   await mockSession(page, 'CANDIDATE', 'faj');
   let profile = { id: 3, username: 'faj', nickname: '用户faj', role: 'CANDIDATE', avatarUrl: null };

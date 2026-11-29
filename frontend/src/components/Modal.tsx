@@ -12,6 +12,7 @@ interface ModalProps {
 
 export default function Modal({ open, title, onClose, children, busy = false, widthClass = 'max-w-lg' }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const backdropPressed = useRef(false);
   const titleId = useId();
   const reduceMotion = useReducedMotion();
 
@@ -19,7 +20,10 @@ export default function Modal({ open, title, onClose, children, busy = false, wi
     const dialog = dialogRef.current;
     if (!open || !dialog) return;
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      backdropPressed.current = false;
+      dialog.close();
+    };
   }, [open]);
 
   return (
@@ -35,8 +39,19 @@ export default function Modal({ open, title, onClose, children, busy = false, wi
       {open && (
         <div
           className="grid min-h-full place-items-center p-4"
+          onPointerDownCapture={event => {
+            backdropPressed.current = event.button === 0 && event.target === event.currentTarget && !busy;
+          }}
+          onPointerUpCapture={event => {
+            if (event.target !== event.currentTarget) backdropPressed.current = false;
+          }}
+          onPointerCancel={() => {
+            backdropPressed.current = false;
+          }}
           onClick={event => {
-            if (event.target === event.currentTarget && !busy) onClose();
+            const shouldClose = backdropPressed.current && event.target === event.currentTarget && !busy;
+            backdropPressed.current = false;
+            if (shouldClose) onClose();
           }}
         >
           <motion.div
