@@ -55,9 +55,16 @@ class ModelHandler(BaseHTTPRequestHandler):
             content = "OK" if len(body["messages"]) == 1 else json.dumps(
                 invalid if model in ("invalid-score", "missing-score") else SCORE, ensure_ascii=False,
             )
+        message = {"role": "assistant", "content": content}
+        finish_reason = "stop"
+        if model == "model-b":
+            message["reasoning_content"] = "Synthetic reasoning"
+            if body["max_tokens"] < 22:
+                message["content"] = None
+                finish_reason = "length"
         self.send_json(200, {
             "id": "test-completion", "created": 1, "model": model, "object": "chat.completion",
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+            "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
         })
 
     def send_json(self, status, data):
@@ -130,14 +137,14 @@ class PhaseOneTests(unittest.TestCase):
             self.assertEqual(response.json(), {"detail": "请求字段无效"})
             self.assertNotIn(PROVIDER_KEY, response.text)
 
-    def test_model_probe_sends_given_model_and_key(self):
+    def test_model_probe_leaves_room_for_reasoning_and_sends_given_model_and_key(self):
         result = self.post("/internal/v1/providers/chat/model-b/test")
         self.assertEqual(result.json(), {"success": True, "message": "文字模型连接成功", "model": "model-b"})
         provider_path, provider_auth, body = self.provider.requests[0]
         self.assertEqual(provider_path, "/v1/chat/completions")
         self.assertEqual(provider_auth, f"Bearer {PROVIDER_KEY}")
         self.assertEqual(body["model"], "model-b")
-        self.assertEqual(body["max_tokens"], 16)
+        self.assertEqual(body["max_tokens"], 256)
         rejected = self.post("/internal/v1/providers/chat/unavailable/test")
         self.assertFalse(rejected.json()["success"])
         self.assertNotIn(PROVIDER_KEY, rejected.text)

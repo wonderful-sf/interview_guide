@@ -7,12 +7,15 @@ from openai import APIStatusError, APITimeoutError, OpenAIError
 
 from app.modules.providers.schemas import ProviderTestResult
 
+CHAT_TEST_MAX_TOKENS = 256
+
 
 async def test_chat(model: ChatOpenAI, model_name: str, timeout_seconds: float) -> ProviderTestResult:
     try:
         with tracing_context(enabled=False):
             async with timeout(timeout_seconds):
-                reply = await model.ainvoke("Reply OK", extra_body={"max_tokens": 16})
+                # Reasoning models can spend part of this budget before producing any visible text.
+                reply = await model.ainvoke("Reply OK", extra_body={"max_tokens": CHAT_TEST_MAX_TOKENS})
         if reply.text.strip():
             return ProviderTestResult(success=True, message="文字模型连接成功", model=model_name)
         message = "接口响应缺少文字内容"
