@@ -11,8 +11,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 
-import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -26,14 +24,14 @@ class KnowledgeBaseChunkServiceTests {
     void passesDocumentAndCustomChunkSettingsWithoutMutatingEntity() {
         var properties = new KnowledgeBaseChunkProperties();
         properties.setChunkSize(40);
-        properties.setStrategyVersion("token-test");
+        properties.setChunkOverlap(8);
         var document = document("Java事务保证数据一致性。");
         new KnowledgeBaseChunkService(properties, pythonAi).split(document);
 
         var request = ArgumentCaptor.forClass(SplitRequest.class);
         verify(pythonAi).splitKnowledgeDocument(request.capture());
         assertThat(request.getValue()).isEqualTo(new SplitRequest("42", "", "", document.getDocumentText(),
-                40, 350, 5, 10000, true, properties.getPunctuationMarks(), "token-test"));
+                40, 8, 5, 10000));
         assertThat(document.getName()).isNull();
     }
 
@@ -56,17 +54,16 @@ class KnowledgeBaseChunkServiceTests {
     void springBindsParametersAndRejectsInvalidSettings() {
         var runner = new ApplicationContextRunner().withUserConfiguration(TestConfig.class);
         runner.withPropertyValues("app.knowledge-base.chunk.chunk-size=40",
-                        "app.knowledge-base.chunk.punctuation-marks[0]=。",
-                        "app.knowledge-base.chunk.punctuation-marks[1]=\\n")
+                        "app.knowledge-base.chunk.chunk-overlap=8")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     var properties = context.getBean(KnowledgeBaseChunkProperties.class);
                     assertThat(properties.getChunkSize()).isEqualTo(40);
-                    assertThat(properties.getPunctuationMarks()).isEqualTo(List.of("。", "\\n"));
+                    assertThat(properties.getChunkOverlap()).isEqualTo(8);
                 });
         runner.withPropertyValues("app.knowledge-base.chunk.chunk-size=0")
                 .run(context -> assertThat(context).hasFailed());
-        runner.withPropertyValues("app.knowledge-base.chunk.punctuation-marks[0]=invalid")
+        runner.withPropertyValues("app.knowledge-base.chunk.chunk-size=40", "app.knowledge-base.chunk.chunk-overlap=40")
                 .run(context -> assertThat(context).hasFailed());
     }
 

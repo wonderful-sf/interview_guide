@@ -209,8 +209,7 @@ public class PythonAiClient {
     private record GenerationRequest(long timeoutMs, Map<String, ?> input) {}
 
     public record SplitRequest(String kbId, String sourceName, String sourceFilename, String text,
-                               int chunkSize, int minChunkSizeChars, int minChunkLengthToEmbed, int maxNumChunks,
-                               boolean keepSeparator, List<String> punctuationMarks, String strategyVersion) {}
+                               int chunkSize, int chunkOverlap, int minChunkLengthToEmbed, int maxNumChunks) {}
 
     private record VectorBatch(long timeoutMs, String kbId, String jobId,
                                String attemptId, List<VectorChunk> chunks) {}

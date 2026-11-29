@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field, JsonValue, StringConstraints
+from pydantic import BaseModel, Field, JsonValue, StringConstraints, model_validator
 
 from app.core.model_client import NonBlank, TimedCall
 
@@ -14,12 +14,15 @@ class SplitRequest(BaseModel):
     sourceFilename: str
     text: NonBlank
     chunkSize: int = Field(gt=0)
-    minChunkSizeChars: int = Field(gt=0)
+    chunkOverlap: int = Field(default=0, ge=0)
     minChunkLengthToEmbed: int = Field(ge=0)
     maxNumChunks: int = Field(gt=0)
-    keepSeparator: bool
-    punctuationMarks: list[str] = Field(min_length=1)
-    strategyVersion: NonBlank
+
+    @model_validator(mode="after")
+    def validate_overlap(self) -> "SplitRequest":
+        if self.chunkOverlap >= self.chunkSize:
+            raise ValueError("chunkOverlap must be smaller than chunkSize")
+        return self
 
 
 class VectorChunk(BaseModel):

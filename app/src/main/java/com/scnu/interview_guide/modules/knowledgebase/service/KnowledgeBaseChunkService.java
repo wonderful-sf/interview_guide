@@ -28,8 +28,7 @@ public class KnowledgeBaseChunkService {
         return pythonAi.splitKnowledgeDocument(new SplitRequest(knowledgeBase.getId().toString(),
                 Objects.requireNonNullElse(knowledgeBase.getName(), ""),
                 Objects.requireNonNullElse(knowledgeBase.getOriginalFilename(), ""),
-                knowledgeBase.getDocumentText(), properties.getChunkSize(), properties.getMinChunkSizeChars(),
-                properties.getMinChunkLengthToEmbed(), properties.getMaxNumChunks(), properties.isKeepSeparator(),
-                properties.getPunctuationMarks(), properties.getStrategyVersion()));
+                knowledgeBase.getDocumentText(), properties.getChunkSize(), properties.getChunkOverlap(),
+                properties.getMinChunkLengthToEmbed(), properties.getMaxNumChunks()));
     }
 }

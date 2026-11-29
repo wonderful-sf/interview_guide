@@ -191,11 +191,10 @@ class PhaseOneTests(unittest.TestCase):
         self.assertEqual(self.post("/internal/v1/ai/interview-evaluation", "evaluation-invalid",
             input=cases[-2][1]).status_code, 502)
 
-    def test_token_split_retains_text_and_source_metadata(self):
+    def test_recursive_split_retains_text_and_source_metadata(self):
         settings = {
             "kbId": "42", "sourceName": "事务笔记", "sourceFilename": "db.md", "chunkSize": 800,
-            "minChunkSizeChars": 350, "minChunkLengthToEmbed": 5, "maxNumChunks": 10000,
-            "keepSeparator": True, "punctuationMarks": ["。", "？", "\\n"], "strategyVersion": "token-v1",
+            "chunkOverlap": 0, "minChunkLengthToEmbed": 5, "maxNumChunks": 10000,
         }
         text = "事务隔离是数据库系统的一项重要能力。" * 170
         result = self.post("/internal/v1/ai/knowledge-split", text=text, **settings)
@@ -207,15 +206,27 @@ class PhaseOneTests(unittest.TestCase):
         for index, chunk in enumerate(chunks):
             self.assertEqual(chunk["metadata"]["source_kb_id"], "42")
             self.assertEqual(chunk["metadata"]["source_name"], "事务笔记")
+            self.assertEqual(chunk["metadata"]["chunk_strategy"], "langchain-recursive-v1")
             self.assertEqual(chunk["metadata"]["chunk_index"], index)
             self.assertEqual(chunk["metadata"]["total_chunks"], len(chunks))
         self.assertEqual(self.post("/internal/v1/ai/knowledge-split", text="12345", **settings).json(), {"chunks": []})
-        settings.update(chunkSize=10, minChunkSizeChars=1, minChunkLengthToEmbed=0, maxNumChunks=1)
-        text = ("alpha beta gamma delta epsilon zeta eta theta iota kappa " * 20).strip()
-        chunks = self.post("/internal/v1/ai/knowledge-split", text=text, **settings).json()["chunks"]
-        self.assertEqual(len(chunks), 2)
-        self.assertEqual(" ".join(chunk["text"] for chunk in chunks), text)
-        settings.update(chunkSize=1, maxNumChunks=10000)
-        text = "招聘候选人测试𠮷✨"
+        settings.update(chunkSize=8, minChunkLengthToEmbed=0)
+        paragraphs = ["alpha beta gamma delta epsilon", "one two three four five"]
+        result = self.post("/internal/v1/ai/knowledge-split", text="\n\n".join(paragraphs), **settings)
+        self.assertEqual([chunk["text"] for chunk in result.json()["chunks"]], paragraphs)
+
+        settings.update(chunkSize=6, chunkOverlap=2)
+        text = "alpha beta gamma delta epsilon zeta eta theta iota kappa"
+        result = self.post("/internal/v1/ai/knowledge-split", text=text, **settings)
+        chunks = [chunk["text"].split() for chunk in result.json()["chunks"]]
+        self.assertGreater(len(chunks), 1)
+        self.assertEqual(chunks[0][-1], chunks[1][0])
+        self.assertEqual(self.post("/internal/v1/ai/knowledge-split", text=text,
+                                  **(settings | {"maxNumChunks": 1})).status_code, 422)
+        self.assertEqual(self.post("/internal/v1/ai/knowledge-split", text=text,
+                                  **(settings | {"chunkOverlap": 6})).status_code, 422)
+
+        settings.update(chunkSize=1, chunkOverlap=0)
+        text = "招聘候选人测试𠮷✨<|endoftext|>"
         chunks = self.post("/internal/v1/ai/knowledge-split", text=text, **settings).json()["chunks"]
         self.assertEqual("".join(chunk["text"] for chunk in chunks), text)

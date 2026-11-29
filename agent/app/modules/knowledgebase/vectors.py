@@ -4,8 +4,8 @@ from asyncio import timeout, to_thread
 from uuid import uuid4
 
 import psycopg
-import tiktoken
 from fastapi import HTTPException, Request
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 from psycopg.types.json import Jsonb
@@ -17,41 +17,24 @@ from app.modules.providers.repository import embedding_space
 
 
 def split_document(options: SplitRequest) -> VectorChunks:
-    tokenizer = tiktoken.get_encoding("cl100k_base")
-    tokens = tokenizer.encode_ordinary(options.text)
-    marks = ["\n" if mark == "\\n" else mark for mark in options.punctuationMarks]
-    pieces = []
-    truncated = 0
-    offset = 0
-    while offset < len(tokens) and truncated < options.maxNumChunks:
-        content, count = _decode_chunk(tokenizer, tokens, offset, options.chunkSize)
-        if not content.strip():
-            offset += count
-            continue
-        if offset + count < len(tokens):
-            last_mark = max(content.rfind(mark) for mark in marks)
-            if last_mark > options.minChunkSizeChars:
-                prefix = content[:last_mark + 1]
-                prefix_count = len(tokenizer.encode_ordinary(prefix))
-                if prefix_count <= count and tokenizer.decode_bytes(tokens[offset:offset + prefix_count]) == prefix.encode():
-                    content, count = prefix, prefix_count
-        body = content.strip() if options.keepSeparator else _without_line_breaks(content)
-        if len(body) > options.minChunkLengthToEmbed:
-            pieces.append(body)
-        offset += count
-        truncated += 1
-
-    if offset < len(tokens):
-        remaining = _without_line_breaks(tokenizer.decode(tokens[offset:]))
-        if len(remaining) > options.minChunkLengthToEmbed:
-            pieces.append(remaining)
+    splitter = RecursiveCharacterTextSplitter.from_tiktoken_encoder(
+        encoding_name="cl100k_base",
+        disallowed_special=(),
+        chunk_size=options.chunkSize,
+        chunk_overlap=options.chunkOverlap,
+        separators=["\n\n", "\n", "。", "！", "？", "；", ". ", "! ", "? ", "; ", " ", ""],
+        keep_separator="end",
+    )
+    pieces = [text for text in splitter.split_text(options.text) if len(text) > options.minChunkLengthToEmbed]
+    if len(pieces) > options.maxNumChunks:
+        raise HTTPException(status_code=422, detail="知识库文档的分块数超过上限")
 
     parent = str(uuid4())
     metadata = {
         "source_kb_id": options.kbId,
         "source_name": options.sourceName,
         "source_filename": options.sourceFilename,
-        "chunk_strategy": options.strategyVersion,
+        "chunk_strategy": "langchain-recursive-v1",
         "parent_document_id": parent,
         "total_chunks": len(pieces),
     }
@@ -59,26 +42,6 @@ def split_document(options: SplitRequest) -> VectorChunks:
         VectorChunk(id=uuid4(), text=piece, metadata={**metadata, "chunk_index": index})
         for index, piece in enumerate(pieces)
     ])
-
-
-def _decode_chunk(tokenizer, tokens: list[int], offset: int, size: int) -> tuple[str, int]:
-    count = min(size, len(tokens) - offset)
-    while count > 0:
-        try:
-            return tokenizer.decode(tokens[offset:offset + count], errors="strict"), count
-        except UnicodeDecodeError:
-            count -= 1
-    # With a very small target, one character may require more tokens than the limit.
-    for count in range(size + 1, len(tokens) - offset + 1):
-        try:
-            return tokenizer.decode(tokens[offset:offset + count], errors="strict"), count
-        except UnicodeDecodeError:
-            continue
-    raise ValueError("Invalid UTF-8 token boundary")
-
-
-def _without_line_breaks(value: str) -> str:
-    return value.replace("\r\n", " ").replace("\n", " ").strip()
 
 
 async def embed(
