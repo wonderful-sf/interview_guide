@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { HireUJob } from '../src/api/hireuJobs';
+import type { KnowledgeBaseItem } from '../src/api/knowledgebase';
 
 const ok = (data: unknown) => ({ json: { code: 200, message: 'success', data } });
 
@@ -246,6 +247,30 @@ test('管理员创建和删除账号前确认，状态位于账号卡片操作�
   await expect(page.getByText(/该 HR 发布的岗位也会一并删除/)).toBeVisible();
   await page.getByRole('button', { name: '确定删除' }).click();
   await expect(hr).toHaveCount(0);
+});
+
+test('管理员从侧边栏进入题库管理并打开已索引的题库', async ({ page }) => {
+  await mockSession(page, 'ADMIN', 'admin');
+  const knowledgeBase: KnowledgeBaseItem = {
+    id: 42, name: '数据库事务', category: null, originalFilename: 'transactions.pdf',
+    fileSize: 2048, contentType: 'application/pdf', uploadedAt: '2026-11-19T10:00:00',
+    lastAccessedAt: '2026-11-19T10:00:00', accessCount: 0, questionCount: 0,
+    vectorStatus: 'COMPLETED', vectorError: null, chunkCount: 1,
+    questionGenStatus: 'NONE', questionGenError: null,
+  };
+  await page.route('**/api/admin/accounts**', route => route.fulfill(ok([])));
+  await page.route('**/api/knowledgebase/list?**', route => route.fulfill(ok([knowledgeBase])));
+  await page.route('**/api/knowledgebase/42', route => route.fulfill(ok(knowledgeBase)));
+  await page.route('**/api/knowledgebase/42/questions**', route => route.fulfill(ok([])));
+
+  await page.goto('/admin');
+  const stats = page.waitForResponse('**/api/knowledgebase/42/questions');
+  await page.getByRole('link', { name: '题库管理', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '数据库事务', exact: true })).toBeVisible();
+  expect((await stats).ok()).toBe(true);
+  await page.getByRole('button', { name: '管理题库', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '题库管理 · 数据库事务' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '手动新增', exact: true })).toBeVisible();
 });
 
 test('从弹窗字段拖选到遮罩松手时保留填写内容', async ({ page }) => {

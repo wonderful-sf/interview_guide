@@ -86,7 +86,7 @@ export default function KnowledgeBaseCard({
           fetchStats();
         }
       },
-      { rootMargin: '12.5rem' }
+      { rootMargin: '15%' }
     );
     observer.observe(node);
 
