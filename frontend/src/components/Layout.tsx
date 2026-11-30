@@ -35,6 +35,7 @@ export default function Layout() {
     || currentPath === ROUTES.resumeHistory
     || currentPath.startsWith(`${ROUTES.resumeHistory}/`)
     || currentPath === ROUTES.jobPlaza
+    || currentPath === ROUTES.jobAssistant
     || currentPath.startsWith(`${ROUTES.jobPlaza}/`)
     || currentPath === ROUTES.messages
     || currentPath.startsWith(`${ROUTES.messages}/`)
@@ -151,6 +152,7 @@ export default function Layout() {
         title: '求职',
         items: [
           { id: 'jobs', path: ROUTES.jobPlaza, label: '招聘广场', icon: BriefcaseBusiness },
+          { id: 'job-assistant', path: ROUTES.jobAssistant, label: '求职助手', icon: Sparkles },
           { id: 'messages', path: ROUTES.messages, label: '沟通消息', icon: MessageSquare },
         ],
       }]
@@ -160,6 +162,7 @@ export default function Layout() {
           items: [
             { id: 'hr-jobs', path: ROLE_HOME.HR, label: '岗位管理', icon: BriefcaseBusiness, description: '发布和维护岗位' },
             { id: 'hr-resumes', path: ROUTES.hrResumePlaza, label: '简历广场', icon: Users },
+            { id: 'recruiting-assistant', path: ROUTES.recruitingAssistant, label: '招聘助手', icon: Sparkles },
             { id: 'messages', path: ROUTES.messages, label: '沟通消息', icon: MessageSquare },
           ],
         }]

@@ -87,6 +87,8 @@ public class AuthConfig {
                             .requestMatchers("/api/candidate/resume/**").hasRole("CANDIDATE")
                             .requestMatchers("/api/resumes", "/api/resumes/**").hasRole("CANDIDATE")
                             .requestMatchers("/api/hireu/conversations/**").hasAnyRole("HR", "CANDIDATE")
+                            .requestMatchers("/api/assistant/sessions", "/api/assistant/sessions/**")
+                            .hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers("/api/admin/accounts/**").hasRole("ADMIN")
                             .requestMatchers("/api/llm-provider", "/api/llm-provider/**").hasRole("ADMIN")
                             .requestMatchers("/api/rag-chat/sessions", "/api/rag-chat/sessions/**")

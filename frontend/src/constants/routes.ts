@@ -11,6 +11,8 @@ export const ROUTES = {
   jobDetail: (jobId: number) => `${jobPlazaPath}/${jobId}`,
   hrJobs: '/hr',
   hrResumePlaza: '/hr/resumes',
+  recruitingAssistant: '/recruiting-assistant',
+  jobAssistant: '/job-assistant',
   messages: messagesPath,
   messageConversation: (conversationId: number) => `${messagesPath}/${conversationId}`,
   profile: '/profile',

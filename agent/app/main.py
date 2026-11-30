@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from app.common.dependencies import trace_request
 from app.common.schemas import ErrorResponse
 from app.core.internal_auth import require_service_token
+from app.modules.assistants.router import router as assistant_router
 from app.modules.interview.router import router as interview_router
 from app.modules.interview_schedule.router import router as invite_router
 from app.modules.knowledgebase.router import router as knowledge_router
@@ -44,6 +45,7 @@ generation_errors = {
 app.include_router(invite_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
 app.include_router(interview_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
 app.include_router(knowledge_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
+app.include_router(assistant_router, dependencies=[Depends(require_service_token)], responses=generation_errors)
 
 
 @app.exception_handler(RequestValidationError)

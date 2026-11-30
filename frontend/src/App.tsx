@@ -21,6 +21,7 @@ const KnowledgeBaseUploadPage = lazy(() => import('./pages/KnowledgeBaseUploadPa
 const KnowledgeBaseManagePage = lazy(() => import('./pages/KnowledgeBaseManagePage'));
 const KnowledgeBaseInterviewPage = lazy(() => import('./pages/KnowledgeBaseInterviewLandingPage'));
 const KnowledgeBaseInterviewQuestionsPage = lazy(() => import('./pages/KnowledgeBaseInterviewQuestionsPage'));
+const AssistantChatPage = lazy(() => import('./pages/AssistantChatPage'));
 const KnowledgeBaseInterviewSessionPage = lazy(() => import('./pages/KnowledgeBaseInterviewSessionPage'));
 const InterviewSchedulePage = lazy(() => import('./pages/InterviewSchedulePage'));
 const InterviewHubPage = lazy(() => import('./pages/InterviewHubPage'));
@@ -248,6 +249,7 @@ function App() {
               <Route element={<Layout />}>
                 <Route path={ROUTES.hrJobs} element={<HrJobsPage />} />
                 <Route path={ROUTES.hrResumePlaza} element={<HrResumePlazaPage />} />
+                <Route path={ROUTES.recruitingAssistant} element={<AssistantChatPage key="HR" role="HR" />} />
               </Route>
             </Route>
             <Route element={<RequireRole role="ADMIN" />}>
@@ -275,6 +277,7 @@ function App() {
 
                 {/* 招聘广场 */}
                 <Route path={ROUTES.jobPlaza} element={<JobPlazaPage />} />
+                <Route path={ROUTES.jobAssistant} element={<AssistantChatPage key="CANDIDATE" role="CANDIDATE" />} />
                 <Route path={ROUTE_PATTERNS.jobDetail} element={<JobDetailPage />} />
 
                 {/* 面试记录列表 */}
