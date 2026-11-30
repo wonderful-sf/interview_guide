@@ -17,6 +17,7 @@ from app.modules.providers.repository import embedding_space
 
 
 def split_document(options: SplitRequest) -> VectorChunks:
+    # 用 token 估算块长，优先沿段落和标点切分，最后才按字符拆分。
     splitter = RecursiveCharacterTextSplitter.from_tiktoken_encoder(
         encoding_name="cl100k_base",
         disallowed_special=(),
@@ -47,6 +48,7 @@ def split_document(options: SplitRequest) -> VectorChunks:
 async def embed(
     request: Request, options: TimedCall, texts: list[str], connection: EmbeddingConnection | None = None
 ) -> list[list[float]]:
+    # 文档分块和用户问题共用向量化入口，正文不写入 LangSmith 跟踪。
     with tracing_context(enabled=False):
         model = await embedding_model(request, options, connection)
         embeddings = await model.aembed_documents(texts)
@@ -59,6 +61,7 @@ async def embed(
 
 def _write_batch(options: VectorBatch, embeddings: list[list[float]]) -> None:
     job_id = str(options.jobId)
+    # 先写入临时分块，所有批次成功后由 Java 一次性替换正式索引。
     pending = {
         "source_kb_id": options.kbId,
         "kb_id": f"pending:{options.kbId}:{job_id}",
@@ -71,6 +74,7 @@ def _write_batch(options: VectorBatch, embeddings: list[list[float]]) -> None:
         for chunk, vector in zip(options.chunks, embeddings, strict=True)
     ]
     with connect() as connection, connection.cursor() as cursor:
+        # 向量生成期间任务可能被回收，写入前在同一事务里确认执行权。
         owned = cursor.execute(
             "SELECT public.hireu_vector_attempt_active(%s, %s) AS active",
             (int(options.kbId), options.attemptId),
@@ -87,12 +91,14 @@ def _write_batch(options: VectorBatch, embeddings: list[list[float]]) -> None:
 def _read_hits(options: VectorQuery, vector: list[float], version: int) -> VectorChunks:
     literal = json.dumps(vector, allow_nan=False)
     with connect() as connection:
+        # 版本检查和向量查询共用同一个数据库快照，避免混用切换前后的向量。
         connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         current = connection.execute(
             "SELECT vector_space_version FROM public.llm_global_settings WHERE id = 1"
         ).fetchone()["vector_space_version"]
         if current != version:
             raise HTTPException(status_code=409, detail="向量模型已切换，请重试检索")
+        # 只查选中知识库的正式分块。余弦距离越小越相似，分数为 1 减去距离。
         rows = connection.execute(
             """SELECT id, content AS text, metadata, 1 - (embedding <=> %s::public.vector) AS score
                FROM vector_store
