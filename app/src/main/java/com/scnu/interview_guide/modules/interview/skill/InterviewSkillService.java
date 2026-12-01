@@ -140,22 +140,8 @@ public class InterviewSkillService {
      */
     public SkillDTO buildCustomSkill(List<CategoryDTO> customCategories, String jdText) {
         List<SkillCategoryDTO> categories = normalizeCategories(customCategories).stream()
-            .map(cat -> {
-                String safeKey = sanitizeCategoryKey(cat.key());
-                String safeLabel = sanitizeCategoryLabel(cat.label());
-                RefMapping refMapping = categoryRefIndex.get(safeKey);
-                if (refMapping != null) {
-                    if (!refMapping.ref().equals(cat.ref())
-                        || refMapping.shared() != Boolean.TRUE.equals(cat.shared())) {
-                        log.info("JD 分类 reference 已按本地映射纠正: key={}, modelRef={}, modelShared={}, mappedRef={}, mappedShared={}",
-                            safeKey, cat.ref(), cat.shared(), refMapping.ref(), refMapping.shared());
-                    }
-                    return new SkillCategoryDTO(safeKey, safeLabel, cat.priority(),
-                        refMapping.ref(), refMapping.shared());
-                }
-                return new SkillCategoryDTO(safeKey, safeLabel, cat.priority(),
-                    cat.ref(), Boolean.TRUE.equals(cat.shared()));
-            })
+            .map(cat -> new SkillCategoryDTO(cat.key(), cat.label(), cat.priority(),
+                    cat.ref(), Boolean.TRUE.equals(cat.shared())))
             .toList();
 
         long matchedCount = categories.stream().filter(c -> c.ref() != null && !c.ref().isBlank()).count();
@@ -483,11 +469,6 @@ public class InterviewSkillService {
 
     /** 缓存并复用当前方向的参考文件内容。 */
     private String loadReferenceContent(String skillId, String referenceFile, boolean shared) {
-        if (!isSafeReferencePath(referenceFile)) {
-            log.warn("忽略不安全的 reference 路径: skillId={}, ref={}", skillId, referenceFile);
-            return "";
-        }
-
         List<String> candidateLocations = resolveReferenceLocations(skillId, referenceFile, shared);
         for (String location : candidateLocations) {
             String content = referenceCache.computeIfAbsent(location, this::readReferenceContent);
@@ -558,30 +539,16 @@ public class InterviewSkillService {
         }
     }
 
-    /** 限制参考文件路径，阻止越界读取。 */
-    private boolean isSafeReferencePath(String referenceFile) {
-        return !referenceFile.contains("..")
-            && !referenceFile.startsWith("/")
-            && !referenceFile.startsWith("\\")
-            && referenceFile.matches("[a-zA-Z0-9._/-]+");
-    }
-
     /**
      * 清洗 category key：截断长度，非法字符替换为下划线，转大写。
      * 首字符必须为字母，否则添加 "CAT_" 前缀。
      */
     private String sanitizeCategoryKey(String key) {
-        if (key == null || key.isBlank()) {
-            return "UNKNOWN";
-        }
         String trimmed = key.trim();
         if (trimmed.length() > MAX_CATEGORY_KEY_LENGTH) {
             trimmed = trimmed.substring(0, MAX_CATEGORY_KEY_LENGTH);
         }
-        String upper = trimmed.toUpperCase().replaceAll("[^A-Z0-9_]", "_");
-        if (upper.isEmpty()) {
-            return "UNKNOWN";
-        }
+        String upper = trimmed.toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9_]", "_");
         // 确保首字符为字母（匹配 category key 命名规范）
         if (!Character.isLetter(upper.charAt(0))) {
             upper = "CAT_" + upper;
@@ -593,9 +560,6 @@ public class InterviewSkillService {
      * 清洗 category label：截断长度，移除换行。
      */
     private String sanitizeCategoryLabel(String label) {
-        if (label == null || label.isBlank()) {
-            return "未命名";
-        }
         String trimmed = label.trim().replaceAll("[\\r\\n]+", " ");
         if (trimmed.length() > MAX_CATEGORY_LABEL_LENGTH) {
             trimmed = trimmed.substring(0, MAX_CATEGORY_LABEL_LENGTH);
