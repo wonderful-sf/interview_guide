@@ -25,7 +25,7 @@ public class QuestionGenerationService {
         int follow=request.followUpCount()==null ? 2 : request.followUpCount();
         if(request.questionCount()<1 || request.questionCount()>30 || follow<0 || follow>5 || request.categoryLimit()==null || request.categoryLimit()<1 || request.categoryLimit()>5)
             throw new BusinessException(ErrorCode.BAD_REQUEST,"生成数量、追问数或方向数量不合法");
-        var config=new GenerationConfig(KnowledgeBaseQuestionService.difficulty(request.difficulty()),request.questionCount(),follow,request.categoryLimit(),null);
+        var config=new GenerationConfig(KnowledgeBaseQuestionService.difficulty(request.difficulty()),request.questionCount(),follow,request.categoryLimit());
         var task=modelAccess.read(() -> state.prepare(id,config)); producer.send(task,0); return state.getStatus(id);
     }
     /** 查询当前持久化任务快照。 */

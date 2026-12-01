@@ -40,33 +40,6 @@ public class FileStorageService {
     private final S3Client s3Client;
     private final StorageConfigProperties storageConfig;
 
-    /**
-     * 上传简历文件，返回文件存储键
-     */
-    public String uploadResume(MultipartFile file) {
-        return uploadFile(file, "resumes");
-    }
-
-    /** 上传知识库原文件，使用独立目录。 */
-    public String uploadKnowledgeBase(MultipartFile file) {
-        return uploadFile(file, "knowledgebase");
-    }
-
-    /** 上传账号头像，使用私有对象键由个人资料接口读取。 */
-    public String uploadAvatar(MultipartFile file, String contentType) {
-        return uploadFile(file, "avatars", contentType);
-    }
-
-    /** 删除旧头像或头像更新失败时的新对象。 */
-    public void deleteAvatar(String fileKey) {
-        deleteFile(fileKey);
-    }
-
-    /** 删除知识库原文件，也用于数据库保存失败后的补偿。 */
-    public void deleteKnowledgeBase(String fileKey) {
-        deleteFile(fileKey);
-    }
-
     /** 根据数据库中的存储键下载原文件，不依赖公开访问 URL。 */
     public byte[] downloadFile(String fileKey) {
         if (fileKey == null || fileKey.isBlank()) {
@@ -82,23 +55,9 @@ public class FileStorageService {
     }
 
     /**
-     * 根据文件键拼接访问地址，存储桶需允许对应的读取访问
-     */
-    public String getFileUrl(String fileKey) {
-        return String.format("%s/%s/%s", storageConfig.getEndpoint(), storageConfig.getBucket(), fileKey);
-    }
-
-    /**
-     * 删除简历文件，供简历删除和上传失败后的补偿清理使用
-     */
-    public void deleteResume(String fileKey) {
-        deleteFile(fileKey);
-    }
-
-    /**
      * 删除指定文件；空键跳过，文件不存在时允许重复删除
      */
-    private void deleteFile(String fileKey) {
+    public void deleteFile(String fileKey) {
         if (fileKey == null || fileKey.isEmpty()) {
             return;
         }
@@ -117,11 +76,7 @@ public class FileStorageService {
     /**
      * 将文件流上传到配置的存储桶
      */
-    private String uploadFile(MultipartFile file, String prefix) {
-        return uploadFile(file, prefix, file.getContentType());
-    }
-
-    private String uploadFile(MultipartFile file, String prefix, String contentType) {
+    public String uploadFile(MultipartFile file, String prefix, String contentType) {
         String fileKey = generateFileKey(file.getOriginalFilename(), prefix);
         try (InputStream inputStream = file.getInputStream()) {
             PutObjectRequest request = PutObjectRequest.builder()

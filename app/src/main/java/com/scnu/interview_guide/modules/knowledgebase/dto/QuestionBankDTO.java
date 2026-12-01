@@ -22,8 +22,8 @@ public final class QuestionBankDTO {
     public record CategoryCount(String category, long count) {}
     public record GenerateRequest(@Pattern(regexp="junior|mid|senior") String difficulty,
             @Min(1) @Max(30) int questionCount, @Min(0) @Max(5) Integer followUpCount,
-            @NotNull @Min(1) @Max(5) Integer categoryLimit, @Size(max=64) String llmProvider) {}
-    public record GenerationConfig(String difficulty, int questionCount, int followUpCount, int categoryLimit, String llmProvider) {}
+            @NotNull @Min(1) @Max(5) Integer categoryLimit) {}
+    public record GenerationConfig(String difficulty, int questionCount, int followUpCount, int categoryLimit) {}
     public record GenerationStatus(Long knowledgeBaseId, String questionGenStatus, String questionGenTaskId,
             GenerationConfig questionGenConfig, int savedCount, int skippedCount, String message, String error,
             LocalDateTime updatedAt) {}

@@ -9,8 +9,7 @@ public final class KnowledgeBaseInterviewDTO {
 
     public record CreateRequest(@NotNull @Positive Long knowledgeBaseId,
             @Size(max=64) String category, String difficulty,
-            @Min(1) @Max(20) int mainQuestionCount, @Min(0) @Max(5) int followUpCount,
-            @Size(max=64) String llmProvider) {}
+            @Min(1) @Max(20) int mainQuestionCount, @Min(0) @Max(5) int followUpCount) {}
 
     public record Capacity(Long knowledgeBaseId, String category, String difficulty, int mainQuestionCount,
             List<CategoryOption> categories, List<FollowUpOption> followUpOptions) {}

@@ -1,6 +1,7 @@
 package com.scnu.interview_guide.modules.resume.service;
 
-import com.scnu.interview_guide.common.config.AppConfigProperties;
+import com.scnu.interview_guide.infrastructure.file.ContentTypeDetectionService;
+import com.scnu.interview_guide.infrastructure.file.DocumentParseService;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
@@ -14,7 +15,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
+import org.springframework.mock.env.MockEnvironment;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,16 +24,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ResumeUploadServiceTests {
 
     private final StubParser parser = new StubParser();
+    private final StubContentTypes contentTypes = new StubContentTypes();
     private final StubStorage storage = new StubStorage();
     private final StubPersistence persistence = new StubPersistence();
     private final StubProducer producer = new StubProducer(persistence);
-    private final AppConfigProperties config = new AppConfigProperties();
-    private final ResumeUploadService service = new ResumeUploadService(parser, storage, persistence,
-            producer, config, new FileValidationService());
-
-    ResumeUploadServiceTests() {
-        config.setAllowedTypes(List.of("text/plain"));
-    }
+    private final ResumeUploadService service = new ResumeUploadService(contentTypes, parser, storage, persistence,
+            producer, new FileValidationService(), new MockEnvironment()
+                    .withProperty("app.resume.allowed-types[0]", "text/plain"));
 
     @Test
     @DisplayName("新文件保存解析正文及真实存储信息，返回简历标识且不触发删除")
@@ -43,7 +41,6 @@ class ResumeUploadServiceTests {
         assertThat(result.get("resume")).isEqualTo(java.util.Map.of("id", 42L, "filename", "简历.txt", "analyzeStatus", "PENDING"));
         assertThat(result.get("storage")).isEqualTo(java.util.Map.of(
                 "fileKey", "resumes/new.txt",
-                "fileUrl", "http://storage/bucket/resumes/new.txt",
                 "resumeId", 42L));
         assertThat(result.get("duplicate")).isEqualTo(false);
         assertThat(result.get("enqueueAccepted")).isEqualTo(true);
@@ -57,14 +54,14 @@ class ResumeUploadServiceTests {
     @Test
     @DisplayName("重复文件返回已有记录，不重新解析、上传或保存")
     void reuseDuplicate() {
-        ResumeEntity existing = resume(7L, "旧文件名.txt", "resumes/existing.txt", "http://existing");
+        ResumeEntity existing = resume(7L, "旧文件名.txt", "resumes/existing.txt");
         persistence.existing = Optional.of(existing);
         var result = service.uploadResume(12L, file());
 
         assertThat(result.get("duplicate")).isEqualTo(true);
         assertThat(result.get("resume")).isEqualTo(java.util.Map.of("id", 7L, "filename", "旧文件名.txt", "analyzeStatus", "PENDING"));
         assertThat(result.get("storage")).isEqualTo(java.util.Map.of(
-                "fileKey", "resumes/existing.txt", "fileUrl", "http://existing", "resumeId", 7L));
+                "fileKey", "resumes/existing.txt", "resumeId", 7L));
         assertThat(result.get("enqueueAccepted")).isEqualTo(true);
         assertThat(producer.sends).isZero();
         assertThat(result.get("message")).isEqualTo("检测到重复文件，已返回现有简历");
@@ -83,7 +80,7 @@ class ResumeUploadServiceTests {
                 return 10L * 1024 * 1024 + 1;
             }
         });
-        parser.contentType = "image/png";
+        contentTypes.contentType = "image/png";
         assertBadRequest(file());
         assertThat(persistence.lookups).isZero();
         assertThat(storage.uploads).isZero();
@@ -141,7 +138,7 @@ class ResumeUploadServiceTests {
 
     @Test
     void failedDuplicateDoesNotPretendQueuedOrEnqueueAgain() {
-        ResumeEntity existing = resume(7L, "resume.txt", "key", "url");
+        ResumeEntity existing = resume(7L, "resume.txt", "key");
         existing.setAnalyzeStatusEnum(AsyncTaskStatus.FAILED);
         persistence.existing = Optional.of(existing);
         var result = service.uploadResume(12L, file());
@@ -170,31 +167,33 @@ class ResumeUploadServiceTests {
                 "Java 简历正文".getBytes(StandardCharsets.UTF_8));
     }
 
-    private static ResumeEntity resume(Long id, String filename, String key, String url) {
+    private static ResumeEntity resume(Long id, String filename, String key) {
         ResumeEntity resume = new ResumeEntity();
         resume.setId(id);
         resume.setOriginalFilename(filename);
         resume.setStorageKey(key);
-        resume.setStorageUrl(url);
         return resume;
     }
 
-    private static class StubParser extends ResumeParseService {
+    private static class StubContentTypes extends ContentTypeDetectionService {
         private String contentType = "text/plain";
-        private String text = "Java 简历正文";
-        private int parses;
-
-        StubParser() {
-            super(null, null);
-        }
 
         @Override
         public String detectContentType(MultipartFile file) {
             return contentType;
         }
+    }
+
+    private static class StubParser extends DocumentParseService {
+        private String text = "Java 简历正文";
+        private int parses;
+
+        StubParser() {
+            super(null);
+        }
 
         @Override
-        public String parseResume(MultipartFile file) {
+        public String parseContent(MultipartFile file) {
             parses++;
             return text;
         }
@@ -211,19 +210,14 @@ class ResumeUploadServiceTests {
         }
 
         @Override
-        public String uploadResume(MultipartFile file) {
+        public String uploadFile(MultipartFile file, String prefix, String contentType) {
             uploads++;
             if (uploadError != null) throw uploadError;
             return "resumes/new.txt";
         }
 
         @Override
-        public String getFileUrl(String key) {
-            return "http://storage/bucket/" + key;
-        }
-
-        @Override
-        public void deleteResume(String key) {
+        public void deleteFile(String key) {
             deletedKey = key;
             if (deleteError != null) throw deleteError;
         }
@@ -248,11 +242,11 @@ class ResumeUploadServiceTests {
         }
 
         @Override
-        public ResumeEntity saveResume(Long accountId, MultipartFile file, String text, String key, String url) {
+        public ResumeEntity saveResume(Long accountId, MultipartFile file, String text, String key) {
             saves++;
             savedText = text;
             if (saveError != null) throw saveError;
-            return resume(42L, file.getOriginalFilename(), key, url);
+            return resume(42L, file.getOriginalFilename(), key);
         }
 
         @Override

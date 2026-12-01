@@ -28,8 +28,7 @@ class KnowledgeBaseUploadServiceTests {
 
     @BeforeEach void setup() {
         when(persistence.findByHash(anyString())).thenReturn(Optional.empty());
-        when(storage.uploadKnowledgeBase(any())).thenReturn("knowledgebase/new.md");
-        when(storage.getFileUrl(anyString())).thenReturn("http://storage/test/new.md");
+        when(storage.uploadFile(any(), eq("knowledgebase"), anyString())).thenReturn("knowledgebase/new.md");
     }
 
     @Test void savesParsedTextWithoutQueueAndKeepsNestedResponse() {
@@ -76,10 +75,10 @@ class KnowledgeBaseUploadServiceTests {
     @Test void failedSaveCompensatesOnlyNewObjectAndPreservesOriginalFailure() {
         RuntimeException failure = new IllegalStateException("test DB unavailable");
         when(persistence.save(any())).thenThrow(failure);
-        doThrow(new IllegalStateException("test cleanup unavailable")).when(storage).deleteKnowledgeBase(anyString());
+        doThrow(new IllegalStateException("test cleanup unavailable")).when(storage).deleteFile(anyString());
         assertThatThrownBy(() -> service.uploadKnowledgeBase(file, null, null)).isSameAs(failure);
         assertThat(failure.getSuppressed()).hasSize(1);
-        verify(storage).deleteKnowledgeBase("knowledgebase/new.md");
+        verify(storage).deleteFile("knowledgebase/new.md");
     }
 
     @Test void concurrentUniqueConflictReturnsWinnerAndCleansLosingObject() {
@@ -88,7 +87,7 @@ class KnowledgeBaseUploadServiceTests {
         when(persistence.save(any())).thenThrow(new DuplicateKeyException("unique hash"));
         when(persistence.handleDuplicate(1L)).thenReturn(winner);
         assertThat(service.uploadKnowledgeBase(file, null, null)).containsEntry("duplicate", true);
-        verify(storage).deleteKnowledgeBase("knowledgebase/new.md");
+        verify(storage).deleteFile("knowledgebase/new.md");
     }
 
     @Test void queueFailureAfterSaveKeepsOriginalObjectAndReturnsFailedStatus() {
@@ -103,13 +102,12 @@ class KnowledgeBaseUploadServiceTests {
         var result = service.uploadKnowledgeBase(file, null, null);
         assertThat(result).containsEntry("enqueueAccepted", false);
         assertThat(((java.util.Map<?, ?>) result.get("knowledgeBase")).get("vectorStatus")).isEqualTo("FAILED");
-        verify(storage, never()).deleteKnowledgeBase(anyString());
+        verify(storage, never()).deleteFile(anyString());
     }
 
     private KnowledgeBaseEntity existing() {
         var entity = new KnowledgeBaseEntity(); entity.setId(1L); entity.setName("已保存名字");
-        entity.setFileSize(file.getSize()); entity.setStorageKey("knowledgebase/winner.md");
-        entity.setStorageUrl("http://storage/winner.md"); entity.setVectorStatus("NOT_INDEXED"); entity.setTextLength(10);
+        entity.setFileSize(file.getSize()); entity.setStorageKey("knowledgebase/winner.md"); entity.setVectorStatus("NOT_INDEXED"); entity.setTextLength(10);
         return entity;
     }
 }

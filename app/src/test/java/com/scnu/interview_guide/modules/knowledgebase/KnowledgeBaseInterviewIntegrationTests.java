@@ -125,8 +125,6 @@ class KnowledgeBaseInterviewIntegrationTests {
                 Map.of("knowledgeBaseId", kb, "mainQuestionCount", 1, "followUpCount", 0, "llmProvider", "not-configured"));
         assertThat(legacy.path("code").asInt()).isEqualTo(200);
         sessionIds.add(legacy.path("data").path("sessionId").asText());
-        assertThat(jdbc.queryForObject("SELECT llm_provider FROM interview_sessions WHERE session_id=?", String.class,
-                legacy.path("data").path("sessionId").asText())).isNull();
     }
 
     @Test void questionSnapshotAndSourceSurviveQuestionChangesKnowledgeBaseDeletionAndCacheLoss() throws Exception {
@@ -171,7 +169,7 @@ class KnowledgeBaseInterviewIntegrationTests {
 
     private long document() {
         var kb=new KnowledgeBaseEntity();kb.setName("知识库面试测试");kb.setOriginalFilename("kb.txt");kb.setFileSize(100L);kb.setContentType("text/plain");
-        kb.setFileHash(UUID.randomUUID().toString());kb.setStorageKey("test/"+UUID.randomUUID());kb.setStorageUrl("http://test.invalid/file");
+        kb.setFileHash(UUID.randomUUID().toString());kb.setStorageKey("test/"+UUID.randomUUID());
         kb.setDocumentText("题库正文");kb.setTextLength(4);documents.save(kb);documentIds.add(kb.getId());return kb.getId();
     }
     private QuestionDTO add(long kb,String category,String question,String difficulty,int count,QuestionStatus status) {

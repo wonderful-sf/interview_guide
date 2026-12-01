@@ -1,19 +1,23 @@
 package com.scnu.interview_guide.modules.resume.service;
 
-import com.scnu.interview_guide.common.config.AppConfigProperties;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.common.model.AsyncTaskStatus;
+import com.scnu.interview_guide.infrastructure.file.ContentTypeDetectionService;
+import com.scnu.interview_guide.infrastructure.file.DocumentParseService;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.infrastructure.file.FileValidationService;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import com.scnu.interview_guide.modules.resume.listener.AnalyzeStreamProducer;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.Environment;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -23,17 +27,31 @@ import java.util.Optional;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ResumeUploadService {
 
-    private final ResumeParseService parseService;
+    private final ContentTypeDetectionService contentTypes;
+    private final DocumentParseService documentParser;
     private final FileStorageService storageService;
     private final ResumePersistenceService persistenceService;
     private final AnalyzeStreamProducer analyzeStreamProducer;
-    private final AppConfigProperties appConfig;
+    private final List<String> allowedTypes;
     private final FileValidationService fileValidationService;
 
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+    public ResumeUploadService(ContentTypeDetectionService contentTypes, DocumentParseService documentParser,
+                               FileStorageService storageService, ResumePersistenceService persistenceService,
+                               AnalyzeStreamProducer analyzeStreamProducer, FileValidationService fileValidationService,
+                               Environment environment) {
+        this.contentTypes = contentTypes;
+        this.documentParser = documentParser;
+        this.storageService = storageService;
+        this.persistenceService = persistenceService;
+        this.analyzeStreamProducer = analyzeStreamProducer;
+        this.fileValidationService = fileValidationService;
+        this.allowedTypes = Binder.get(environment).bind("app.resume.allowed-types", Bindable.listOf(String.class))
+                .orElseGet(List::of);
+    }
 
     /**
      * 上传并分析简历（异步）
@@ -43,7 +61,9 @@ public class ResumeUploadService {
      */
     public Map<String, Object> uploadResume(Long accountId, MultipartFile file) {
         fileValidationService.validateFile(file, MAX_FILE_SIZE, "简历");
-        validateContentType(parseService.detectContentType(file));
+        String contentType = contentTypes.detectContentType(file);
+        fileValidationService.validateContentTypeByList(contentType, allowedTypes,
+                "不支持的文件类型: " + contentType);
 
         // 检查重复
         Optional<ResumeEntity> existing = persistenceService.findExistingResume(accountId, file);
@@ -53,25 +73,24 @@ public class ResumeUploadService {
         }
 
         // 解析简历文本
-        String resumeText = parseService.parseResume(file);
+        String resumeText = documentParser.parseContent(file);
         if (resumeText == null || resumeText.isBlank()) {
             throw new BusinessException(ErrorCode.RESUME_PARSE_FAILED,
                     "无法从文件中提取文本内容，请确保文件不是扫描版PDF");
         }
 
         // 存储文件
-        String fileKey = storageService.uploadResume(file);
+        String fileKey = storageService.uploadFile(file, "resumes", file.getContentType());
         ResumeEntity savedResume;
 
         try {
-            String fileUrl = storageService.getFileUrl(fileKey);
             // 保存到数据库，状态为 PENDING
-            savedResume = persistenceService.saveResume(accountId, file, resumeText, fileKey, fileUrl);
+            savedResume = persistenceService.saveResume(accountId, file, resumeText, fileKey);
 
         } catch (RuntimeException saveError) {
             // 保存失败，删除已上传的文件
             try {
-                storageService.deleteResume(fileKey);
+                storageService.deleteFile(fileKey);
             } catch (RuntimeException cleanupError) {
                 saveError.addSuppressed(cleanupError);
                 log.error("保存简历失败后的文件清理失败，需检查对象: fileKey={}", fileKey,
@@ -120,7 +139,6 @@ public class ResumeUploadService {
                 ),
                 "storage", Map.of(
                         "fileKey", resume.getStorageKey() != null ? resume.getStorageKey() : "",
-                        "fileUrl", resume.getStorageUrl() != null ? resume.getStorageUrl() : "",
                         "resumeId", resume.getId()
                 ),
                 "enqueueAccepted", enqueueAccepted,
@@ -135,16 +153,5 @@ public class ResumeUploadService {
         if (!analyzeStreamProducer.sendAnalyzeTask(id)) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "分析任务投递失败，请稍后重试");
         }
-    }
-
-    /**
-     * 验证文件类型
-     */
-    private void validateContentType(String contentType) {
-        fileValidationService.validateContentTypeByList(
-                contentType,
-                appConfig.getAllowedTypes(),
-                "不支持的文件类型: " + contentType
-        );
     }
 }

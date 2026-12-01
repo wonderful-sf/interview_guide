@@ -20,7 +20,6 @@ public class KnowledgeBaseEntity {
     private Long fileSize;
     private String contentType;
     private String storageKey;
-    private String storageUrl;
     private String documentText;
     private Integer textLength;
     private LocalDateTime uploadedAt;

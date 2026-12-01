@@ -31,7 +31,6 @@ public class ResumeEntity {
 
     private String storageKey;
 
-    private String storageUrl;
 
     private String resumeText;
 

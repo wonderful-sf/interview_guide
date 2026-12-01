@@ -106,12 +106,12 @@ class AdminAccountServiceTests {
 
         try {
             service.deleteAccount(current, 8L);
-            verify(storage, never()).deleteAvatar(target.getAvatarKey());
+            verify(storage, never()).deleteFile(target.getAvatarKey());
 
             TransactionSynchronizationManager.getSynchronizations()
                     .forEach(TransactionSynchronization::afterCommit);
 
-            verify(storage).deleteAvatar(target.getAvatarKey());
+            verify(storage).deleteFile(target.getAvatarKey());
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }

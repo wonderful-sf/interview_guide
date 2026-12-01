@@ -92,21 +92,18 @@ class InterviewParseServiceTests {
     }
 
     @Test
-    void missingOrMalformedRoundUsesFirstRound() {
-        ParseResponse result = service(JSON.replace("\"roundNumber\":2", "\"roundNumber\":\"不确定\""))
-                .parse("自然语言邀约");
-        assertThat(result.getData().getRoundNumber()).isEqualTo(1);
-        result = service(JSON.replace("\"roundNumber\":2,", "")).parse("自然语言邀约");
+    void missingRoundUsesFirstRound() {
+        var result = service(JSON.replace("\"roundNumber\":2,", "")).parse("自然语言邀约");
         assertThat(result.getData().getRoundNumber()).isEqualTo(1);
     }
 
     @Test
-    void structuredDtoKeepsChineseRoundAndAlternateDateNormalization() {
-        ParseResponse result = service(JSON.replace("\"roundNumber\":2", "\"roundNumber\":\"二\"")
-                .replace("2026-12-01T14:00", "2026/12/01 14:00")).parse("自然语言邀约");
-        assertThat(result.getSuccess()).isTrue();
-        assertThat(result.getData().getRoundNumber()).isEqualTo(2);
-        assertThat(result.getData().getInterviewTime()).hasToString("2026-12-01T14:00");
+    void incompatibleUpstreamDateOrRoundReturnsFailure() {
+        for (String reply : java.util.List.of(
+                JSON.replace("\"roundNumber\":2", "\"roundNumber\":\"二\""),
+                JSON.replace("2026-12-01T14:00", "2026/12/01 14:00"))) {
+            assertThat(service(reply).parse("自然语言邀约").getSuccess()).isFalse();
+        }
     }
 
     private InterviewParseService service(String reply) {

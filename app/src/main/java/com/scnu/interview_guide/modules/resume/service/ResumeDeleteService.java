@@ -28,7 +28,7 @@ public class ResumeDeleteService {
         ResumeEntity resume = persistenceService.deleteResume(accountId, id);
 
         try {
-            storageService.deleteResume(resume.getStorageKey());
+            storageService.deleteFile(resume.getStorageKey());
         } catch (RuntimeException e) {
             log.warn("简历的存储文件清理失败: id={}, fileKey={}", id, resume.getStorageKey(),
                     e);

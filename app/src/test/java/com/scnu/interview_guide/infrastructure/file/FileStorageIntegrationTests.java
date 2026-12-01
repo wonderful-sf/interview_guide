@@ -18,12 +18,7 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.nio.charset.StandardCharsets;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,7 +40,7 @@ class FileStorageIntegrationTests {
             byte[] content = "仅用于验证上传的临时简历正文".getBytes(StandardCharsets.UTF_8);
             MockMultipartFile file = new MockMultipartFile("file", "测试简历_" + UUID.randomUUID() + ".txt",
                     "text/plain", content);
-            String key = service.uploadResume(file);
+            String key = service.uploadFile(file, "resumes", file.getContentType());
             try {
                 assertThat(client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key).build())
                         .asByteArray()).isEqualTo(content);
@@ -53,17 +48,11 @@ class FileStorageIntegrationTests {
                 assertThat(metadata.contentLength()).isEqualTo(content.length);
                 assertThat(metadata.contentType()).isEqualTo("text/plain");
                 assertThat(key).endsWith("_CeShiJianLi_" + file.getOriginalFilename().substring(5));
-                String url = service.getFileUrl(key);
-                try (HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
-                    var response = httpClient.send(HttpRequest.newBuilder(URI.create(url))
-                            .timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-                    assertThat(response.statusCode()).isEqualTo(200);
-                    assertThat(response.body()).isEqualTo(content);
-                }
-                service.deleteResume(key);
+                assertThat(service.downloadFile(key)).isEqualTo(content);
+                service.deleteFile(key);
                 assertThatThrownBy(() -> client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build()))
                         .isInstanceOfSatisfying(S3Exception.class, error -> assertThat(error.statusCode()).isEqualTo(404));
-                service.deleteResume(key);
+                service.deleteFile(key);
             } finally {
                 // 在验证被测删除方法之后兜底清理，避免 SDK 删除掩盖业务方法的错误。
                 client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());

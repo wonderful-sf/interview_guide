@@ -86,10 +86,10 @@ class FileStorageServiceTests {
             assertThat(request.key()).isEqualTo("resumes/test.txt");
             return DeleteObjectResponse.builder().build();
         };
-        service.deleteResume(null);
-        service.deleteResume("");
+        service.deleteFile(null);
+        service.deleteFile("");
         assertThat(calls[0]).isZero();
-        service.deleteResume("resumes/test.txt");
+        service.deleteFile("resumes/test.txt");
         assertThat(calls[0]).isEqualTo(1);
     }
 
@@ -102,7 +102,7 @@ class FileStorageServiceTests {
         };
         for (RuntimeException failure : failures) {
             delete = request -> { throw failure; };
-            assertThatThrownBy(() -> service.deleteResume("resumes/test.txt"))
+            assertThatThrownBy(() -> service.deleteFile("resumes/test.txt"))
                     .isInstanceOfSatisfying(BusinessException.class, error -> {
                         assertThat(error.getErrorCode()).isEqualTo(ErrorCode.STORAGE_DELETE_FAILED);
                         assertThat(error.getMessage()).isEqualTo("文件删除失败");
@@ -128,7 +128,7 @@ class FileStorageServiceTests {
             return PutObjectResponse.builder().build();
         };
 
-        String key = service.uploadResume(file);
+        String key = service.uploadFile(file, "resumes", file.getContentType());
 
         assertThat(key).matches("resumes/\\d{4}/\\d{2}/\\d{2}/[a-f0-9]{8}_JianLi_test.txt");
         assertThat(captured[0].bucket()).isEqualTo("test-bucket");
@@ -147,7 +147,7 @@ class FileStorageServiceTests {
                 throw new IOException("sensitive-detail");
             }
         };
-        assertThatThrownBy(() -> service.uploadResume(file))
+        assertThatThrownBy(() -> service.uploadFile(file, "resumes", file.getContentType()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> {
                     assertThat(error.getErrorCode()).isEqualTo(ErrorCode.STORAGE_UPLOAD_FAILED);
                     assertThat(error.getMessage()).isEqualTo("文件读取失败");
@@ -164,7 +164,7 @@ class FileStorageServiceTests {
         for (RuntimeException failure : failures) {
             TrackingInputStream stream = new TrackingInputStream(new byte[]{1});
             upload = (request, body) -> { throw failure; };
-            assertThatThrownBy(() -> service.uploadResume(fileWithStream(stream, new byte[]{1})))
+            assertThatThrownBy(() -> service.uploadFile(fileWithStream(stream, new byte[]{1}), "resumes", "text/plain"))
                     .isInstanceOfSatisfying(BusinessException.class, error -> {
                         assertThat(error.getErrorCode()).isEqualTo(ErrorCode.STORAGE_UPLOAD_FAILED);
                         assertThat(error.getMessage()).isEqualTo("文件存储失败");

@@ -9,8 +9,7 @@ import com.scnu.interview_guide.modules.resume.dto.ResumeListItemDTO;
 import com.scnu.interview_guide.modules.resume.service.ResumeDeleteService;
 import com.scnu.interview_guide.modules.resume.service.ResumeHistoryService;
 import com.scnu.interview_guide.modules.resume.service.ResumeUploadService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -32,7 +31,7 @@ import java.nio.charset.StandardCharsets;
 @RestController
 @RequestMapping("/api/resumes")
 @RequiredArgsConstructor
-@Tag(name = "简历管理", description = "简历上传、分析与管理")
+
 public class ResumeController {
 
     private final ResumeUploadService uploadService;
@@ -46,7 +45,6 @@ public class ResumeController {
      * @return 上传结果，包含简历信息和存储信息
      */
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "上传简历", description = "上传简历文件并提取文本内容，支持 PDF、Word、TXT 格式")
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
     public Result<Map<String, Object>> upload(@AuthenticationPrincipal AccountPrincipal account,
@@ -72,7 +70,6 @@ public class ResumeController {
      * 获取所有简历列表
      */
     @GetMapping
-    @Operation(summary = "获取当前账号的简历列表")
     public Result<List<ResumeListItemDTO>> getAllResumes(@AuthenticationPrincipal AccountPrincipal account) {
         List<ResumeListItemDTO> resumes = historyService.getAllResumes(account.id());
         return Result.success(resumes);
@@ -80,7 +77,6 @@ public class ResumeController {
 
     /** 返回供聊天发送时选择的本人文件。 */
     @GetMapping("/files")
-    @Operation(summary = "获取当前账号上传的简历文件")
     public Result<List<ResumeFileDTO>> listFiles(@AuthenticationPrincipal AccountPrincipal account) {
         return Result.success(historyService.listFiles(account.id()));
     }
@@ -89,7 +85,6 @@ public class ResumeController {
      * 获取简历详情
      */
     @GetMapping("/{id}/detail")
-    @Operation(summary = "获取简历详情", description = "获取指定简历的详细信息")
     public Result<ResumeDetailDTO> getResumeDetail(@AuthenticationPrincipal AccountPrincipal account,
                                                     @PathVariable Long id) {
         ResumeDetailDTO detail = historyService.getResumeDetail(account.id(), id);
@@ -98,7 +93,6 @@ public class ResumeController {
 
     /** 导出数据库中最新的简历分析报告，不重新调用模型。 */
     @GetMapping("/{id}/export")
-    @Operation(summary = "导出简历分析报告 PDF")
     public ResponseEntity<byte[]> exportAnalysisPdf(@AuthenticationPrincipal AccountPrincipal account,
                                                      @PathVariable Long id) {
         var result = historyService.exportAnalysisPdf(account.id(), id);
@@ -109,21 +103,8 @@ public class ResumeController {
                 .body(result.pdfBytes());
     }
 
-    /**
-     * 健康检查接口
-     */
-    @GetMapping("/health")
-    @Operation(summary = "健康检查", description = "检查简历服务是否正常运行")
-    public Result<Map<String, String>> health() {
-        return Result.success(Map.of(
-            "status", "UP",
-            "service", "AI Interview Platform - Resume Service"
-        ));
-    }
-
     /** 重新分析简历，供失败后的手动重试使用。 */
     @PostMapping("/{id}/reanalyze")
-    @Operation(summary = "重新分析简历")
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 2)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 2)
     public Result<Void> reanalyze(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id) {
@@ -138,7 +119,6 @@ public class ResumeController {
      * @return 删除结果
      */
     @DeleteMapping("/{id}")
-    @Operation(summary = "删除简历", description = "删除指定ID的简历及其存储文件")
     public Result<Void> deleteResume(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id) {
         log.info("收到删除简历请求: id={}", id);
         deleteService.deleteResume(account.id(), id);

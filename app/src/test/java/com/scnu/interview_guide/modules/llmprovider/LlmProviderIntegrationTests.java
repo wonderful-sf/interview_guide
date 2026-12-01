@@ -238,7 +238,6 @@ class LlmProviderIntegrationTests {
                 0, "事务问题", "MYSQL", "MySQL", "事务", "题库标准答案", List.of("原子性"), "按要点评分", "来源");
         var session = interviews.createFromQuestions(List.of(question), "knowledge-base", "mid", 9999L, "MySQL");
         try {
-            jdbc.update("UPDATE interview_sessions SET llm_provider='old-selection' WHERE session_id=?", session.getSessionId());
             var report = evaluation.evaluateInterview(session.getSessionId(), "", List.of(question), "knowledge-base");
             assertThat(requests.getLast().path("model").asText()).isEqualTo("evaluation-model");
             assertThat(report.referenceAnswers().getFirst().referenceAnswer()).isEqualTo("题库标准答案");
@@ -251,9 +250,8 @@ class LlmProviderIntegrationTests {
         long id = indexedDocument();
         generationProperties.setEnabled(true);
         generationConsumer.start();
-        var request = new com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.GenerateRequest("mid", 1, 0, 1, "old-selection");
-        var submitted = generationSubmission.submit(id, request);
-        assertThat(submitted.questionGenConfig().llmProvider()).isNull();
+        var request = new com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.GenerateRequest("mid", 1, 0, 1);
+        generationSubmission.submit(id, request);
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
         while (!generationSubmission.getStatus(id).questionGenStatus().equals("COMPLETED") && System.nanoTime() < until) Thread.sleep(50);
         assertThat(generationSubmission.getStatus(id).questionGenStatus()).isEqualTo("COMPLETED");
@@ -365,7 +363,6 @@ class LlmProviderIntegrationTests {
         document.setFileSize(12L);
         document.setContentType("text/plain");
         document.setStorageKey("test");
-        document.setStorageUrl("http://test.invalid");
         document.setDocumentText(DOCUMENT_TEXT);
         document.setTextLength(DOCUMENT_TEXT.length());
         documents.save(document);

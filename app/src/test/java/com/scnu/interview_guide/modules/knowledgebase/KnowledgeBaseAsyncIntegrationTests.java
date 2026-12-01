@@ -296,8 +296,7 @@ class KnowledgeBaseAsyncIntegrationTests {
     private long saved() {
         var entity = new KnowledgeBaseEntity();
         entity.setFileHash(UUID.randomUUID().toString()); entity.setName("异步测试"); entity.setOriginalFilename("async.txt");
-        entity.setFileSize(100L); entity.setContentType("text/plain"); entity.setStorageKey("test/missing");
-        entity.setStorageUrl("http://test.invalid"); entity.setDocumentText("Java事务保证数据一致性。"); entity.setTextLength(14);
+        entity.setFileSize(100L); entity.setContentType("text/plain"); entity.setStorageKey("test/missing"); entity.setDocumentText("Java事务保证数据一致性。"); entity.setTextLength(14);
         persistence.save(entity); ids.add(entity.getId()); return entity.getId();
     }
     private JsonNode upload(String text) throws Exception {

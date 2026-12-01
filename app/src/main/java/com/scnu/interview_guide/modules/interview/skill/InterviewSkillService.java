@@ -139,10 +139,7 @@ public class InterviewSkillService {
      * 遍历 customCategories，尝试在 categoryRefIndex 中匹配参考文件。
      */
     public SkillDTO buildCustomSkill(List<CategoryDTO> customCategories, String jdText) {
-        List<SkillCategoryDTO> categories = normalizeCategories(customCategories).stream()
-            .map(cat -> new SkillCategoryDTO(cat.key(), cat.label(), cat.priority(),
-                    cat.ref(), Boolean.TRUE.equals(cat.shared())))
-            .toList();
+        List<CategoryDTO> categories = normalizeCategories(customCategories);
 
         long matchedCount = categories.stream().filter(c -> c.ref() != null && !c.ref().isBlank()).count();
         log.info("构建自定义 Skill: {} 个分类, {} 个匹配到参考文件", categories.size(), matchedCount);
@@ -235,12 +232,12 @@ public class InterviewSkillService {
     }
 
     /** 按保底、核心和普通优先级分配主问题数量。 */
-    public Map<String, Integer> calculateAllocation(List<SkillCategoryDTO> categories, int totalQuestions) {
-        List<SkillCategoryDTO> alwaysOneCats = new ArrayList<>();
-        List<SkillCategoryDTO> coreCats = new ArrayList<>();
-        List<SkillCategoryDTO> normalCats = new ArrayList<>();
+    public Map<String, Integer> calculateAllocation(List<CategoryDTO> categories, int totalQuestions) {
+        List<CategoryDTO> alwaysOneCats = new ArrayList<>();
+        List<CategoryDTO> coreCats = new ArrayList<>();
+        List<CategoryDTO> normalCats = new ArrayList<>();
 
-        for (SkillCategoryDTO cat : categories) {
+        for (CategoryDTO cat : categories) {
             switch (cat.priority()) {
                 case "ALWAYS_ONE" -> alwaysOneCats.add(cat);
                 case "CORE" -> coreCats.add(cat);
@@ -252,7 +249,7 @@ public class InterviewSkillService {
         int remaining = totalQuestions;
 
         // Phase 1: ALWAYS_ONE 保底各 1 题
-        for (SkillCategoryDTO cat : alwaysOneCats) {
+        for (CategoryDTO cat : alwaysOneCats) {
             if (remaining > 0) {
                 allocation.put(cat.key(), 1);
                 remaining--;
@@ -260,13 +257,13 @@ public class InterviewSkillService {
         }
 
         // Phase 2: 先给所有类目各 1 题（CORE 优先），保证覆盖率
-        for (SkillCategoryDTO cat : coreCats) {
+        for (CategoryDTO cat : coreCats) {
             if (remaining > 0) {
                 allocation.put(cat.key(), 1);
                 remaining--;
             }
         }
-        for (SkillCategoryDTO cat : normalCats) {
+        for (CategoryDTO cat : normalCats) {
             if (remaining > 0) {
                 allocation.put(cat.key(), 1);
                 remaining--;
@@ -275,12 +272,12 @@ public class InterviewSkillService {
 
         // Phase 3: 剩余名额按 CORE 优先轮转分配
         while (remaining > 0) {
-            for (SkillCategoryDTO cat : coreCats) {
+            for (CategoryDTO cat : coreCats) {
                 if (remaining <= 0) break;
                 allocation.merge(cat.key(), 1, Integer::sum);
                 remaining--;
             }
-            for (SkillCategoryDTO cat : normalCats) {
+            for (CategoryDTO cat : normalCats) {
                 if (remaining <= 0) break;
                 allocation.merge(cat.key(), 1, Integer::sum);
                 remaining--;
@@ -289,10 +286,10 @@ public class InterviewSkillService {
         }
 
         // 确保所有类目都出现在 allocation 中
-        for (SkillCategoryDTO cat : coreCats) {
+        for (CategoryDTO cat : coreCats) {
             allocation.putIfAbsent(cat.key(), 0);
         }
-        for (SkillCategoryDTO cat : normalCats) {
+        for (CategoryDTO cat : normalCats) {
             allocation.putIfAbsent(cat.key(), 0);
         }
 
@@ -301,9 +298,9 @@ public class InterviewSkillService {
     }
 
     /** 将配额转换为出题提示词中的表格。 */
-    public String buildAllocationDescription(Map<String, Integer> allocation, List<SkillCategoryDTO> categories) {
+    public String buildAllocationDescription(Map<String, Integer> allocation, List<CategoryDTO> categories) {
         StringBuilder sb = new StringBuilder();
-        for (SkillCategoryDTO cat : categories) {
+        for (CategoryDTO cat : categories) {
             int count = allocation.getOrDefault(cat.key(), 0);
             if (count > 0) {
                 sb.append("| ").append(cat.label()).append(" | ").append(count).append(" 题 | ").append(cat.priority()).append(" |\n");
@@ -352,11 +349,11 @@ public class InterviewSkillService {
 
     /** 按大小上限拼接各分类参考内容。 */
     private String buildReferenceSectionInternal(SkillDTO skill,
-                                                 Predicate<SkillCategoryDTO> categoryFilter,
+                                                 Predicate<CategoryDTO> categoryFilter,
                                                  int maxChars) {
         StringBuilder sb = new StringBuilder();
 
-        for (SkillCategoryDTO category : skill.categories()) {
+        for (CategoryDTO category : skill.categories()) {
             if (!categoryFilter.test(category)) {
                 continue;
             }
@@ -578,10 +575,10 @@ public class InterviewSkillService {
             ? new DisplayDTO(disp.getIcon(), disp.getGradient(), disp.getIconBg(), disp.getIconColor())
             : null;
 
-        List<SkillCategoryDTO> categories = def.getCategories() == null
+        List<CategoryDTO> categories = def.getCategories() == null
             ? List.of()
             : def.getCategories().stream()
-                .map(c -> new SkillCategoryDTO(
+                .map(c -> new CategoryDTO(
                     c.getKey(),
                     c.getLabel(),
                     c.getPriority(),
@@ -603,19 +600,12 @@ public class InterviewSkillService {
     }
 
     public record SkillDTO(String id, String name, String description,
-                           List<SkillCategoryDTO> categories,
+                           List<CategoryDTO> categories,
                            boolean isPreset, String sourceJd, String persona, DisplayDTO display) {}
 
     public record DisplayDTO(String icon, String gradient, String iconBg, String iconColor) {}
 
-    /**
-     * 预设 Skill 分类（可携带 references 绑定信息）
-     */
-    public record SkillCategoryDTO(String key, String label, String priority, String ref, boolean shared) {}
-
-    /**
-     * JD 解析返回分类（可携带 LLM 匹配的 ref/shared 信息，后端会按本地 categoryRefIndex 纠正）
-     */
+    /** 预设和自定义方向共用的分类。 */
     public record CategoryDTO(String key, String label, String priority,
                                String ref, Boolean shared) {}
 

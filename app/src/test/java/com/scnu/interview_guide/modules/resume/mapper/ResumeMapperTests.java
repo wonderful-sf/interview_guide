@@ -64,7 +64,6 @@ class ResumeMapperTests {
         entity.setFileSize(original.getSize());
         entity.setContentType("text/plain");
         entity.setStorageKey("test/resume.txt");
-        entity.setStorageUrl("test/resume.txt");
         entity.setResumeText("测试简历正文");
         entity.setUploadedAt(now);
         entity.setLastAccessedAt(now);

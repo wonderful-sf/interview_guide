@@ -43,7 +43,7 @@ public class KnowledgeBaseUploadService {
         if (existing.isPresent()) return result(persistence.handleDuplicate(existing.get().getId()), true);
 
         String text = parseService.parseContent(file);
-        String key = storage.uploadKnowledgeBase(file);
+        String key = storage.uploadFile(file, "knowledgebase", file.getContentType());
         KnowledgeBaseEntity entity = new KnowledgeBaseEntity();
         try {
             entity.setFileHash(hash);
@@ -53,7 +53,6 @@ public class KnowledgeBaseUploadService {
             entity.setFileSize(file.getSize());
             entity.setContentType(contentType);
             entity.setStorageKey(key);
-            entity.setStorageUrl(storage.getFileUrl(key));
             entity.setDocumentText(text);
             entity.setTextLength(text.length());
             persistence.save(entity);
@@ -75,7 +74,7 @@ public class KnowledgeBaseUploadService {
     /** 数据库保存失败后只清理本次新上传对象，清理失败不覆盖原始异常。 */
     private void compensate(String key, RuntimeException original) {
         try {
-            storage.deleteKnowledgeBase(key);
+            storage.deleteFile(key);
         } catch (RuntimeException cleanupError) {
             original.addSuppressed(cleanupError);
             log.error("知识库上传补偿失败，需按存储键清理: key={}", key, cleanupError);
@@ -93,7 +92,7 @@ public class KnowledgeBaseUploadService {
                         "category", entity.getCategory() == null ? "" : entity.getCategory(),
                         "fileSize", entity.getFileSize(), "vectorStatus", entity.getVectorStatus(),
                         "textLength", entity.getTextLength()),
-                "storage", Map.of("fileKey", entity.getStorageKey(), "fileUrl", entity.getStorageUrl()),
+                "storage", Map.of("fileKey", entity.getStorageKey()),
                 "duplicate", duplicate, "enqueueAccepted", accepted,
                 "message", duplicate ? "检测到重复文件，已返回现有文档和处理状态"
                         : "NOT_INDEXED".equals(entity.getVectorStatus()) ? "文档已保存；未开启后台向量化"

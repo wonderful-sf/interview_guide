@@ -84,11 +84,6 @@ public class LlmProviderConfigService {
         vectorQueue.publishRebuild(result.tasks());
     }
 
-    /** 沿用刷新入口，确认配置服务可访问。 */
-    public void reloadProviders() {
-        getDefaultProvider();
-    }
-
     /** 测试管理员选中的文字模型。 */
     public TestResult testProvider(String id) {
         return pythonAi.probeProvider(chatPath(id) + "/test", TestResult.class);

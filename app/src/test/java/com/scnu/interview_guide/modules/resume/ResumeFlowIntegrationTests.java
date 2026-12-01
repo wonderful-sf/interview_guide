@@ -60,8 +60,7 @@ class ResumeFlowIntegrationTests {
     @BeforeEach
     void setup() {
         reset(grading, storage);
-        when(storage.uploadResume(any())).thenAnswer(call -> "test/" + UUID.randomUUID());
-        when(storage.getFileUrl(anyString())).thenReturn("https://example.com/test-resume");
+        when(storage.uploadFile(any(), eq("resumes"), anyString())).thenAnswer(call -> "test/" + UUID.randomUUID());
         when(grading.analyzeResume(anyString(), anyString())).thenReturn(analysis());
         properties.setEnabled(true);
         consumer.start();
@@ -90,7 +89,7 @@ class ResumeFlowIntegrationTests {
         JsonNode duplicate = upload(content).path("data");
         assertThat(duplicate.path("duplicate").asBoolean()).isTrue();
         assertThat(duplicate.path("resume").path("analyzeStatus").asText()).isEqualTo("COMPLETED");
-        verify(storage, times(1)).uploadResume(any());
+        verify(storage, times(1)).uploadFile(any(), eq("resumes"), anyString());
         verify(grading, times(1)).analyzeResume(anyString(), anyString());
         var exported = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
                         + "/api/resumes/" + id + "/export")).GET().build(), HttpResponse.BodyHandlers.ofByteArray());

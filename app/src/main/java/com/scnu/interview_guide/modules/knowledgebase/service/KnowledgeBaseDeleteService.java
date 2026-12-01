@@ -17,7 +17,7 @@ public class KnowledgeBaseDeleteService {
     public void deleteKnowledgeBase(Long id) {
         String key = persistence.deleteRecord(id);
         try {
-            storage.deleteKnowledgeBase(key);
+            storage.deleteFile(key);
         } catch (RuntimeException error) {
             log.warn("知识库记录已删除，原文件清理失败，需按存储键补偿: id={}, key={}",
                     id, key, error);

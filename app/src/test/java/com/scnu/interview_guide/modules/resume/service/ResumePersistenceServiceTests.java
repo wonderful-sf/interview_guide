@@ -71,7 +71,7 @@ class ResumePersistenceServiceTests {
         LocalDateTime before = LocalDateTime.now().minusSeconds(1);
 
         ResumeEntity saved = persistenceService.saveResume(12L, uploaded, "Java 简历正文",
-                "resumes/test.txt", "https://example.com/resumes/test.txt");
+                "resumes/test.txt");
 
         assertThat(saved.getId()).isPositive();
         assertThat(saved.getFileHash()).isEqualTo(fileHashService.calculateHash(uploaded));
@@ -79,7 +79,6 @@ class ResumePersistenceServiceTests {
         assertThat(saved.getFileSize()).isEqualTo(uploaded.getSize());
         assertThat(saved.getContentType()).isEqualTo("text/plain");
         assertThat(saved.getStorageKey()).isEqualTo("resumes/test.txt");
-        assertThat(saved.getStorageUrl()).isEqualTo("https://example.com/resumes/test.txt");
         assertThat(saved.getResumeText()).isEqualTo("Java 简历正文");
         assertThat(saved.getAccessCount()).isEqualTo(1);
         assertThat(saved.getUploadedAt()).isBetween(before, LocalDateTime.now());
@@ -104,9 +103,9 @@ class ResumePersistenceServiceTests {
     @DisplayName("数据库拒绝同一账号的重复文件哈希")
     void duplicateSaveIsRejectedByAccountHashIndex() {
         MockMultipartFile uploaded = file("resume.txt", "相同内容");
-        persistenceService.saveResume(12L, uploaded, "相同内容", "test/first", "test/first");
+        persistenceService.saveResume(12L, uploaded, "相同内容", "test/first");
 
-        assertThatThrownBy(() -> persistenceService.saveResume(12L, uploaded, "相同内容", "test/second", "test/second"))
+        assertThatThrownBy(() -> persistenceService.saveResume(12L, uploaded, "相同内容", "test/second"))
                 .isInstanceOf(DuplicateKeyException.class);
     }
 
@@ -251,7 +250,7 @@ class ResumePersistenceServiceTests {
     }
 
     private ResumeEntity saveForAnalysis() {
-        return persistenceService.saveResume(12L, file("analysis.txt", "test analysis"), "正文", "test/key", "test/url");
+        return persistenceService.saveResume(12L, file("analysis.txt", "test analysis"), "正文", "test/key");
     }
 
     private ResumeAnalysisResponse analysis() {

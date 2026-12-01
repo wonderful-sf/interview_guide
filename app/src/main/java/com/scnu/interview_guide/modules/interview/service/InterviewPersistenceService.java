@@ -95,7 +95,7 @@ public class InterviewPersistenceService {
     @Transactional
     public InterviewSessionEntity createFromQuestions(List<InterviewQuestionDTO> questions,String skillId,
             String difficulty,Long knowledgeBaseId,String category) {
-        var request=new CreateInterviewRequest("",questions.size(),null,null,null,skillId,difficulty,null,null,null);
+        var request=new CreateInterviewRequest("",questions.size(),null,null,skillId,difficulty,null,null,null);
         return insertSession(request,"",questions,knowledgeBaseId,category);
     }
 

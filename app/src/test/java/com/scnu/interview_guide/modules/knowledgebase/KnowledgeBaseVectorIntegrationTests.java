@@ -842,11 +842,11 @@ class KnowledgeBaseVectorIntegrationTests {
         var kb=saved("核心概念案例");vectorize(kb.getId());bank.createQuestion(kb.getId(),manual("旧方向","旧题保留",QuestionStatus.ACTIVE));
         questionProperties.setEnabled(true);redis.delete(KB_QUESTION_GEN_STREAM_KEY);questionConsumer.start();CHAT_STATUS.set(500);
         try {
-            generationApi.submit(kb.getId(),new GenerateRequest("mid",1,0,1,null));awaitQuestion(kb.getId(),"FAILED");
+            generationApi.submit(kb.getId(),new GenerateRequest("mid",1,0,1));awaitQuestion(kb.getId(),"FAILED");
             assertThat(CHAT_CALLS.get()).isEqualTo(4);assertThat(questionState.getStatus(kb.getId()).error()).doesNotContain("secret");
             assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).extracting(QuestionDTO::question).containsExactly("旧题保留");
             CHAT_STATUS.set(200);CHAT_ANSWER.set(JSON.writeValueAsString(Map.of("questions",List.of(generated("重做题目")))));
-            generationApi.submit(kb.getId(),new GenerateRequest("mid",1,0,1,null));awaitQuestion(kb.getId(),"COMPLETED");
+            generationApi.submit(kb.getId(),new GenerateRequest("mid",1,0,1));awaitQuestion(kb.getId(),"COMPLETED");
             assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).extracting(QuestionDTO::question).containsExactly("重做题目");
         } finally {questionConsumer.stop();questionProperties.setEnabled(false);redis.delete(KB_QUESTION_GEN_STREAM_KEY);}
     }
@@ -856,7 +856,7 @@ class KnowledgeBaseVectorIntegrationTests {
         while(!expected.equals(questionState.getStatus(id).questionGenStatus()) && System.nanoTime()<until) Thread.sleep(50);
         assertThat(questionState.getStatus(id).questionGenStatus()).isEqualTo(expected);
     }
-    private GenerationConfig config(int count) {return new GenerationConfig("mid",count,1,1,null);}
+    private GenerationConfig config(int count) {return new GenerationConfig("mid",count,1,1);}
     private SaveQuestionRequest manual(String category,String question,QuestionStatus status) {
         return new SaveQuestionRequest("mid",null,category,question,null,null,List.of(),null,List.of(),null,status);
     }
@@ -916,7 +916,7 @@ class KnowledgeBaseVectorIntegrationTests {
         var entity = new KnowledgeBaseEntity();
         entity.setName("向量测试"); entity.setOriginalFilename("vector-test.txt");
         entity.setFileHash(UUID.randomUUID().toString()); entity.setFileSize(100L); entity.setContentType("text/plain");
-        entity.setStorageKey("test/" + UUID.randomUUID()); entity.setStorageUrl("http://test.invalid/file");
+        entity.setStorageKey("test/" + UUID.randomUUID());
         entity.setDocumentText(text); entity.setTextLength(text.length());
         persistence.save(entity); ids.add(entity.getId());
         return entity;

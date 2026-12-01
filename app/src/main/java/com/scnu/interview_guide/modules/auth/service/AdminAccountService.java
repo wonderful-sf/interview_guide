@@ -79,7 +79,7 @@ public class AdminAccountService {
                 @Override
                 public void afterCommit() {
                     try {
-                        storage.deleteAvatar(avatarKey);
+                        storage.deleteFile(avatarKey);
                     } catch (RuntimeException error) {
                         log.warn("账号已删除，头像文件清理失败，需按存储键补偿: id={}, key={}",
                                 accountId, avatarKey, error);

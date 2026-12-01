@@ -10,7 +10,9 @@ import com.scnu.interview_guide.modules.interviewschedule.entity.InterviewSchedu
 import com.scnu.interview_guide.modules.interviewschedule.enums.InterviewStatus;
 import com.scnu.interview_guide.modules.interviewschedule.mapper.InterviewScheduleMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class InterviewScheduleService {
 
@@ -99,6 +102,8 @@ public class InterviewScheduleService {
         return toDTO(entity);
 
     }
+    /** 每小时将已超过开始时间的待面试日程标记为取消。 */
+    @Scheduled(cron = "0 0 * * * ?")
     @Transactional
     public int updateExpiredInterviews() {
         LocalDateTime now = LocalDateTime.now();
@@ -111,7 +116,9 @@ public class InterviewScheduleService {
                 .set(InterviewScheduleEntity::getStatus, InterviewStatus.CANCELLED)
                 .set(InterviewScheduleEntity::getUpdatedAt, now);
 
-        return interviewScheduleMapper.update(null, update);
+        int updated = interviewScheduleMapper.update(null, update);
+        if (updated > 0) log.info("已将 {} 条过期面试标记为已取消", updated);
+        return updated;
     }
     private InterviewScheduleDTO toDTO(InterviewScheduleEntity entity) {
         InterviewScheduleDTO dto = new InterviewScheduleDTO();

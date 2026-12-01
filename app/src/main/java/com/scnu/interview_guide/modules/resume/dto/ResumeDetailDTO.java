@@ -13,7 +13,6 @@ public record ResumeDetailDTO(
     String filename,
     Long fileSize,
     String contentType,
-    String storageUrl,
     LocalDateTime uploadedAt,
     Integer accessCount,
     String resumeText,

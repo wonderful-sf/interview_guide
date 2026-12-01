@@ -9,12 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
-import java.time.format.ResolverStyle;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 面试邀约解析服务，提取日程信息
@@ -25,13 +20,6 @@ import java.util.Set;
 public class InterviewParseService {
 
     private final PythonAiClient pythonAi;
-
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter
-            .ofPattern("uuuu-MM-dd H:mm").withResolverStyle(ResolverStyle.STRICT);
-    private static final Map<String, Integer> CHINESE_NUMBERS = Map.of(
-            "一", 1, "二", 2, "三", 3, "四", 4, "五", 5,
-            "六", 6, "七", 7, "八", 8, "九", 9, "十", 10);
-    private static final Set<String> INTERVIEW_TYPES = Set.of("ONSITE", "VIDEO", "PHONE");
 
     /**
      * 使用 AI 提取并校验面试邀约信息，返回待确认字段，不保存日程
@@ -64,10 +52,10 @@ public class InterviewParseService {
             CreateInterviewRequest request = new CreateInterviewRequest();
             request.setCompanyName(trim(dto.companyName()));
             request.setPosition(trim(dto.position()));
-            request.setInterviewTime(parseDateTime(dto.interviewTime()));
+            request.setInterviewTime(dto.interviewTime());
             request.setInterviewType(trim(dto.interviewType()));
             request.setMeetingLink(trim(dto.meetingLink()));
-            if (dto.roundNumber() != null) request.setRoundNumber(parseRoundNumber(dto.roundNumber()));
+            if (dto.roundNumber() != null) request.setRoundNumber(dto.roundNumber());
             request.setInterviewer(trim(dto.interviewer()));
             request.setNotes(trim(dto.notes()));
             return request;
@@ -85,42 +73,11 @@ public class InterviewParseService {
         return value == null ? null : value.trim();
     }
 
-    /**
-     * 解析 ISO 时间或平台常见日期格式，非法日期交由后续必填校验判定失败
-     */
-    private LocalDateTime parseDateTime(String value) {
-        if (value == null || value.isBlank()) return null;
-        String normalized = value.trim().replace('/', '-');
-        try {
-            if (normalized.contains("T")) return LocalDateTime.parse(normalized);
-            return LocalDateTime.parse(normalized.replaceAll("\\s+", " "), DATE_TIME_FORMATTER);
-        } catch (DateTimeParseException error) {
-            return null;
-        }
-    }
-
-    /**
-     * 将中文或数字轮次转换为 1 到 10，无法识别时沿用默认第一轮
-     */
-    private int parseRoundNumber(String value) {
-        Integer chinese = CHINESE_NUMBERS.get(value.trim());
-        if (chinese != null) return chinese;
-        try {
-            int round = Integer.parseInt(value.trim());
-            return round >= 1 && round <= 10 ? round : 1;
-        } catch (NumberFormatException error) {
-            return 1;
-        }
-    }
-
-    /**
-     * 确认公司、岗位和时间齐全，且可选面试形式属于现有枚举范围
-     */
+    /** 确认上游返回了创建日程所需的字段。 */
     private boolean isValidResult(CreateInterviewRequest request) {
         return request != null
                 && request.getCompanyName() != null && !request.getCompanyName().isBlank()
                 && request.getPosition() != null && !request.getPosition().isBlank()
-                && request.getInterviewTime() != null
-                && (request.getInterviewType() == null || INTERVIEW_TYPES.contains(request.getInterviewType()));
+                && request.getInterviewTime() != null;
     }
 }

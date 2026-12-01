@@ -43,12 +43,11 @@ public class ResumePersistenceService {
      * @param file 上传的简历文件
      * @param resumeText 解析后的简历正文
      * @param storageKey 文件存储标识
-     * @param storageUrl 文件访问地址
      * @return 保存成功并回填主键的简历实体
      */
     @Transactional
     public ResumeEntity saveResume(Long accountId, MultipartFile file, String resumeText,
-                                   String storageKey, String storageUrl) {
+                                   String storageKey) {
         ResumeEntity resume = new ResumeEntity();
         resume.setAccountId(accountId);
         resume.setFileHash(fileHashService.calculateHash(file));
@@ -56,7 +55,6 @@ public class ResumePersistenceService {
         resume.setFileSize(file.getSize());
         resume.setContentType(file.getContentType());
         resume.setStorageKey(storageKey);
-        resume.setStorageUrl(storageUrl);
         resume.setResumeText(resumeText);
 
         LocalDateTime now = LocalDateTime.now();

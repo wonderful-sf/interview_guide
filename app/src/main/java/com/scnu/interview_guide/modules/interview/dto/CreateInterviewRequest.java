@@ -10,7 +10,6 @@ public record CreateInterviewRequest(
         @Min(3) @Max(20) int questionCount,
         Long resumeId,
         Boolean forceCreate,
-        String llmProvider,
         @NotBlank String skillId,
         String difficulty,
         List<CategoryDTO> customCategories,

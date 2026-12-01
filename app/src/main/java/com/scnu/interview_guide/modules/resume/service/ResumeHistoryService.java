@@ -125,7 +125,6 @@ public class ResumeHistoryService {
             resume.getOriginalFilename(),
             resume.getFileSize(),
             resume.getContentType(),
-            resume.getStorageUrl(),
             resume.getUploadedAt(),
             resume.getAccessCount(),
             resume.getResumeText(),

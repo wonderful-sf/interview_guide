@@ -101,7 +101,7 @@ public class ProfileService {
 
         AccountEntity account = requireAccount(principal.id());
         String previousKey = account.getAvatarKey();
-        String newKey = storage.uploadAvatar(file, contentType);
+        String newKey = storage.uploadFile(file, "avatars", contentType);
         account.setAvatarKey(newKey);
         account.setAvatarContentType(contentType);
         account.setAvatarVersion(account.getAvatarVersion() + 1);
@@ -112,7 +112,7 @@ public class ProfileService {
             }
         } catch (RuntimeException saveError) {
             try {
-                storage.deleteAvatar(newKey);
+                storage.deleteFile(newKey);
             } catch (RuntimeException cleanupError) {
                 saveError.addSuppressed(cleanupError);
                 log.error("保存头像信息失败后的新文件清理失败", cleanupError);
@@ -183,7 +183,7 @@ public class ProfileService {
     private void deletePreviousAvatar(String fileKey) {
         if (fileKey == null) return;
         try {
-            storage.deleteAvatar(fileKey);
+            storage.deleteFile(fileKey);
         } catch (RuntimeException error) {
             log.error("头像替换后的旧文件清理失败", error);
         }
