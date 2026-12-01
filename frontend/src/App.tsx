@@ -1,11 +1,11 @@
-import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
 import AuthPage from './pages/AuthPage';
 import { AuthProvider, ROLE_HOME, useAuth } from './auth/AuthContext';
 import type { Role } from './api/auth';
 import { useEffect, useState, Suspense, lazy } from 'react';
 import { historyApi, type InterviewDetail } from './api/history';
-import type { Difficulty } from './components/UnifiedInterviewModal';
+import type { Difficulty } from './hooks/useInterviewConfig';
 import type { CategoryDTO } from './api/skill';
 import { Loader2 } from 'lucide-react';
 import { ROUTE_PATTERNS, ROUTES } from './constants/routes';
@@ -298,12 +298,6 @@ function App() {
                 {/* 模拟面试 */}
                 <Route path="interview/:resumeId" element={<InterviewWrapper />} />
 
-                {/* 语音面试 */}
-                <Route path="voice-interview" element={<VoiceUnavailablePage />} />
-
-                {/* 语音面试评估报告 */}
-                <Route path="voice-interview/:sessionId/evaluation" element={<VoiceUnavailablePage />} />
-
                 {/* 知识库面试 */}
                 <Route path="knowledgebase-interview/:knowledgeBaseId/interviews" element={<KnowledgeBaseInterviewHistoryWrapper />} />
                 <Route path="knowledgebase-interview/:knowledgeBaseId/interviews/:sessionId" element={<InterviewDetailPageWrapper />} />
@@ -495,16 +489,6 @@ function KnowledgeBaseUploadPageWrapper() {
   };
 
   return <KnowledgeBaseUploadPage onBack={handleBack} />;
-}
-
-function VoiceUnavailablePage() {
-  return (
-    <div className="max-w-xl mx-auto py-16 text-center">
-      <h1 className="text-2xl font-bold text-slate-800 dark:text-white">语音模块暂未开放</h1>
-      <p className="mt-3 text-slate-500">当前版本支持文字面试、简历分析和知识库问答。</p>
-      <Link to="/interview-hub" className="inline-block mt-6 text-primary-600">前往文字面试</Link>
-    </div>
-  );
 }
 
 export default App;

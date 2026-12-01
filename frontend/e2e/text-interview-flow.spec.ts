@@ -6,10 +6,6 @@ let ids: string[] = [];
 test.beforeAll(async ({ playwright }) => {
   api = await playwright.request.newContext({ baseURL: 'http://127.0.0.1:18089' });
 });
-test.beforeEach(async ({ page }) => {
-  // 语音模块尚未重写；文字面试、简历与 Skills 请求全部经过真实后端。
-  await page.route('**/api/voice-interview/**', route => route.fulfill({ json: { code: 200, data: [], message: '成功' } }));
-});
 test.afterEach(async () => {
   for (const id of ids) await api.delete(`/api/interview/sessions/${id}`);
   ids = [];

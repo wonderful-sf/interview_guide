@@ -1,29 +1,18 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  X, Sparkles, FileText, Mic,
+  X, Sparkles,
   FileStack, ChevronDown, ChevronUp, Loader2
 } from 'lucide-react';
-import { useInterviewConfig, CUSTOM_SKILL_ID, DIFFICULTY_OPTIONS, type InterviewMode, type Difficulty } from '../hooks/useInterviewConfig';
+import { useInterviewConfig, CUSTOM_SKILL_ID, DIFFICULTY_OPTIONS, type Difficulty } from '../hooks/useInterviewConfig';
 import { getSkillIcon } from '../utils/skillIcons';
 
-// Re-export for backward compatibility
-export type { InterviewMode, Difficulty };
-export { DIFFICULTY_OPTIONS };
-
 export interface UnifiedInterviewConfig {
-  mode: InterviewMode;
   skillId: string;
   skillName: string;
   difficulty: Difficulty;
   resumeId?: number;
-  resumeText?: string;
-  llmProvider: string;
   questionCount: number;
-  techEnabled: boolean;
-  projectEnabled: boolean;
-  hrEnabled: boolean;
-  plannedDuration: number;
   customJdText?: string;
   customCategories?: import('../api/skill').CategoryDTO[];
 }
@@ -32,9 +21,7 @@ interface UnifiedInterviewModalProps {
   isOpen: boolean;
   onClose: () => void;
   onStart: (config: UnifiedInterviewConfig) => void;
-  defaultMode?: InterviewMode;
   defaultResumeId?: number;
-  hideModeSwitch?: boolean;
   title?: string;
   subtitle?: string;
   startButtonText?: string;
@@ -44,18 +31,15 @@ export default function UnifiedInterviewModal({
   isOpen,
   onClose,
   onStart,
-  defaultMode = 'text',
   defaultResumeId,
-  hideModeSwitch = false,
   title = '开始模拟面试',
-  subtitle = '选择面试模式和主题，快速开始',
+  subtitle = '选择面试方向，快速开始',
   startButtonText = '开始面试',
 }: UnifiedInterviewModalProps) {
-  const config = useInterviewConfig({ defaultMode, defaultResumeId, autoLoad: false });
+  const config = useInterviewConfig({ defaultResumeId, autoLoad: false });
 
   useEffect(() => {
     if (isOpen) {
-      config.setMode(defaultMode);
       if (defaultResumeId != null) {
         config.setResumeId(defaultResumeId);
         config.setShowMore(true);
@@ -64,7 +48,7 @@ export default function UnifiedInterviewModal({
       config.loadResumes();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, defaultMode, defaultResumeId]);
+  }, [isOpen, defaultResumeId]);
 
   const handleStart = () => {
     const selectedSkill = config.selectedSkill;
@@ -74,17 +58,11 @@ export default function UnifiedInterviewModal({
     }
 
     onStart({
-      mode: config.mode,
       skillId: config.skillId,
       skillName: selectedSkill?.name || '自定义',
       difficulty: config.difficulty,
       resumeId: config.resumeId,
-      llmProvider: config.llmProvider,
       questionCount: config.questionCount,
-      techEnabled: true,
-      projectEnabled: true,
-      hrEnabled: true,
-      plannedDuration: config.plannedDuration,
       customJdText: config.isCustomSkill ? config.parsedCustomJdText : undefined,
       customCategories: config.isCustomSkill ? config.customCategories : undefined,
     });
@@ -138,60 +116,6 @@ export default function UnifiedInterviewModal({
 
               {/* Content */}
               <div className="px-6 py-5 space-y-5">
-                {!hideModeSwitch && (
-                  <div>
-                    <label className="flex items-center gap-2 mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                      面试模式
-                    </label>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {([
-                        {
-                          value: 'text' as InterviewMode,
-                          label: '文字面试',
-                          icon: FileText,
-                          desc: '推荐：更稳定，更适合系统化练习',
-                          recommended: true,
-                        },
-                        {
-                          value: 'voice' as InterviewMode,
-                          label: '语音面试',
-                          icon: Mic,
-                          desc: '本版本暂未开放',
-                          recommended: false,
-                        },
-                      ]).map(opt => {
-                        const Icon = opt.icon;
-                        const selected = config.mode === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            disabled={opt.value === 'voice'}
-                            onClick={() => config.setMode(opt.value)}
-                            className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all duration-200 text-left disabled:opacity-50 disabled:cursor-not-allowed
-                              ${selected
-                                ? 'border-primary-500 bg-primary-50/80 dark:bg-primary-900/20'
-                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600'
-                              }`}
-                          >
-                            <Icon className={`w-5 h-5 flex-shrink-0 ${selected ? 'text-primary-500' : 'text-slate-400'}`} />
-                            <div className="min-w-0">
-                              <p className={`font-semibold text-sm flex items-center gap-2 ${selected ? 'text-primary-700 dark:text-primary-300' : 'text-slate-900 dark:text-white'}`}>
-                                <span>{opt.label}</span>
-                                {opt.recommended && (
-                                  <span className="px-1.5 py-0.5 rounded-full text-[0.625rem] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
-                                    推荐
-                                  </span>
-                                )}
-                              </p>
-                              <p className="text-[0.6875rem] text-slate-500 dark:text-slate-400">{opt.desc}</p>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 {/* 面试方向 */}
                 <div>
                   <label className="flex items-center gap-2 mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
@@ -388,54 +312,27 @@ export default function UnifiedInterviewModal({
                       </div>
 
                       {/* 文字面试 - 题目数 */}
-                      {config.mode === 'text' && (
-                        <div>
-                          <label className="flex items-center gap-2 mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                            题目数量
-                          </label>
-                          <div className="flex gap-2">
-                            {[6, 8, 10, 12].map(n => (
-                              <button
-                                key={n}
-                                onClick={() => config.setQuestionCount(n)}
-                                className={`flex-1 py-2 rounded-lg text-sm font-medium transition-all
-                                  ${config.questionCount === n
-                                    ? 'bg-primary-500 text-white shadow-sm'
-                                    : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600'
-                                  }`}
-                              >
-                                {n} 题
-                              </button>
-                            ))}
-                          </div>
+                      <div>
+                        <label className="flex items-center gap-2 mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                          题目数量
+                        </label>
+                        <div className="flex gap-2">
+                          {[6, 8, 10, 12].map(n => (
+                            <button
+                              key={n}
+                              onClick={() => config.setQuestionCount(n)}
+                              className={`flex-1 py-2 rounded-lg text-sm font-medium transition-all
+                                ${config.questionCount === n
+                                  ? 'bg-primary-500 text-white shadow-sm'
+                                  : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600'
+                                }`}
+                            >
+                              {n} 题
+                            </button>
+                          ))}
                         </div>
-                      )}
+                      </div>
 
-                      {/* 语音面试 - 时长 */}
-                      {config.mode === 'voice' && (
-                        <div className="bg-slate-50/80 dark:bg-slate-900/50 rounded-xl p-4 border border-slate-200 dark:border-slate-700">
-                          <div className="flex items-center justify-between mb-3">
-                            <p className="font-semibold text-sm text-slate-900 dark:text-white">计划面试时长</p>
-                            <div className="text-2xl font-bold tabular-nums text-primary-600 dark:text-primary-400">
-                              {config.plannedDuration}
-                              <span className="text-xs font-normal text-slate-400 ml-0.5">min</span>
-                            </div>
-                          </div>
-                          <input
-                            type="range"
-                            min="15"
-                            max="60"
-                            step="5"
-                            value={config.plannedDuration}
-                            onChange={e => config.setPlannedDuration(parseInt(e.target.value))}
-                            className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer
-                              [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4
-                              [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:rounded-full
-                              [&::-webkit-slider-thumb]:bg-primary-500 [&::-webkit-slider-thumb]:cursor-pointer
-                              [&::-webkit-slider-thumb]:shadow-md [&::-webkit-slider-thumb]:shadow-primary-500/30"
-                          />
-                        </div>
-                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>

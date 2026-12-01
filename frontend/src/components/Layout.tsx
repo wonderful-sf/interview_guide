@@ -80,7 +80,6 @@ export default function Layout() {
   const {theme, toggleTheme} = useTheme();
   const navigate = useNavigate();
   const [interviewModalPreset, setInterviewModalPreset] = useState<{
-    defaultMode: 'text' | 'voice';
     defaultResumeId?: number;
     title: string;
     subtitle: string;
@@ -89,7 +88,6 @@ export default function Layout() {
 
   const openInterviewModalWithResume = (resumeId: number) => {
     setInterviewModalPreset({
-      defaultMode: 'text',
       defaultResumeId: resumeId,
       title: '开始模拟面试',
       subtitle: '配置面试参数，开始练习',
@@ -99,35 +97,13 @@ export default function Layout() {
 
   const handleInterviewStart = (config: UnifiedInterviewConfig) => {
     setInterviewModalPreset(null);
-    if (config.mode === 'text') {
-      navigate(ROUTES.interviewCreate(crypto.randomUUID()), {
-        state: {
-          resumeId: config.resumeId,
-          interviewConfig: {
-            skillId: config.skillId,
-            difficulty: config.difficulty,
-            questionCount: config.questionCount,
-          },
-        },
-      });
-      return;
-    }
-
-    const params = new URLSearchParams({
-      skillId: config.skillId,
-      difficulty: config.difficulty,
-    });
-    navigate(`/voice-interview?${params.toString()}`, {
+    navigate(ROUTES.interviewCreate(crypto.randomUUID()), {
       state: {
-        voiceConfig: {
+        resumeId: config.resumeId,
+        interviewConfig: {
           skillId: config.skillId,
           difficulty: config.difficulty,
-          techEnabled: true,
-          projectEnabled: true,
-          hrEnabled: true,
-          plannedDuration: config.plannedDuration,
-          resumeId: config.resumeId,
-          llmProvider: config.llmProvider,
+          questionCount: config.questionCount,
         },
       },
     });
@@ -205,8 +181,7 @@ export default function Layout() {
     if (path === '/interview-hub') {
       return currentPath === '/interview-hub'
         || currentPath === ROUTES.interview
-        || currentPath.startsWith('/interview/')
-        || currentPath.startsWith('/voice-interview');
+        || currentPath.startsWith('/interview/');
     }
     if (path === ROUTES.knowledgebase) {
       return currentPath === ROUTES.knowledgebase || currentPath === ROUTES.knowledgebaseUpload;
@@ -358,11 +333,9 @@ export default function Layout() {
         isOpen={interviewModalPreset !== null}
         onClose={() => setInterviewModalPreset(null)}
         onStart={handleInterviewStart}
-        defaultMode={interviewModalPreset?.defaultMode || 'text'}
         defaultResumeId={interviewModalPreset?.defaultResumeId}
-        hideModeSwitch={interviewModalPreset?.defaultResumeId == null}
         title={interviewModalPreset?.title || '开始模拟面试'}
-        subtitle={interviewModalPreset?.subtitle || '选择面试模式和主题，快速开始'}
+        subtitle={interviewModalPreset?.subtitle || '选择面试方向，快速开始'}
         startButtonText={interviewModalPreset?.startButtonText || '开始面试'}
       />}
     </div>

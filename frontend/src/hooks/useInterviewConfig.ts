@@ -3,7 +3,6 @@ import { skillApi, type SkillDTO, type CategoryDTO } from '../api/skill';
 import { historyApi, type ResumeListItem } from '../api/history';
 import { getSkillIcon } from '../utils/skillIcons';
 
-export type InterviewMode = 'text' | 'voice';
 export type Difficulty = 'junior' | 'mid' | 'senior';
 
 export const DIFFICULTY_OPTIONS: { value: Difficulty; label: string; desc: string }[] = [
@@ -14,37 +13,14 @@ export const DIFFICULTY_OPTIONS: { value: Difficulty; label: string; desc: strin
 
 export const CUSTOM_SKILL_ID = 'custom';
 export const DEFAULT_SKILL_ID = 'java-backend';
-export const DEFAULT_LLM_PROVIDER = '';
 export const MIN_JD_LENGTH = 50;
 
-export interface InterviewConfigState {
-  mode: InterviewMode;
-  skillId: string;
-  difficulty: Difficulty;
-  skills: SkillDTO[];
-  loadingSkills: boolean;
-  showMore: boolean;
-  resumeId: number | undefined;
-  resumes: ResumeListItem[];
-  llmProvider: string;
-  questionCount: number;
-  plannedDuration: number;
-  customJdText: string;
-  parsedCustomJdText: string;
-  customCategories: CategoryDTO[];
-  parsingJd: boolean;
-  jdNeedsReparse: boolean;
-  isCustomStartDisabled: boolean;
-}
-
 export function useInterviewConfig(options?: {
-  defaultMode?: InterviewMode;
   defaultResumeId?: number;
   autoLoad?: boolean;
 }) {
-  const { defaultMode = 'text', defaultResumeId, autoLoad = true } = options ?? {};
+  const { defaultResumeId, autoLoad = true } = options ?? {};
 
-  const [mode, setMode] = useState<InterviewMode>(defaultMode);
   const [skillId, setSkillId] = useState(DEFAULT_SKILL_ID);
   const [difficulty, setDifficulty] = useState<Difficulty>('mid');
   const [skills, setSkills] = useState<SkillDTO[]>([]);
@@ -53,8 +29,6 @@ export function useInterviewConfig(options?: {
   const [resumeId, setResumeId] = useState<number | undefined>(undefined);
   const [resumes, setResumes] = useState<ResumeListItem[]>([]);
   const [questionCount, setQuestionCount] = useState<number>(6);
-  const [plannedDuration, setPlannedDuration] = useState(30);
-  const [llmProvider, setLlmProvider] = useState(DEFAULT_LLM_PROVIDER);
   const [customJdText, setCustomJdText] = useState('');
   const [parsedCustomJdText, setParsedCustomJdText] = useState('');
   const [customCategories, setCustomCategories] = useState<CategoryDTO[]>([]);
@@ -107,7 +81,6 @@ export function useInterviewConfig(options?: {
 
   useEffect(() => {
     if (autoLoad) {
-      setMode(defaultMode);
       if (defaultResumeId != null) {
         setResumeId(defaultResumeId);
         setShowMore(true);
@@ -116,11 +89,10 @@ export function useInterviewConfig(options?: {
       loadResumes();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLoad, defaultMode, defaultResumeId]);
+  }, [autoLoad, defaultResumeId]);
 
   return {
     // State
-    mode, setMode,
     skillId, setSkillId,
     difficulty, setDifficulty,
     skills, setSkills,
@@ -129,8 +101,6 @@ export function useInterviewConfig(options?: {
     resumeId, setResumeId,
     resumes,
     questionCount, setQuestionCount,
-    plannedDuration, setPlannedDuration,
-    llmProvider, setLlmProvider,
     customJdText, setCustomJdText,
     parsedCustomJdText,
     customCategories,

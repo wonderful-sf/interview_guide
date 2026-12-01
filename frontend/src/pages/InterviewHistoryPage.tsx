@@ -4,7 +4,6 @@ import {AnimatePresence, motion} from 'framer-motion';
 import {CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {historyApi} from '../api/history';
 import {interviewApi, type TextSessionMeta} from '../api/interview';
-import {voiceInterviewApi} from '../api/voiceInterview';
 import {formatDate, formatDateOnly} from '../utils/date';
 import {getScoreProgressColor} from '../utils/score';
 import {
@@ -13,12 +12,8 @@ import {
   isCompletedStatus,
   isEvaluateCompleted,
 } from './interviewHistoryStats.ts';
-import {
-  getVoiceEvaluationPresentation,
-  shouldRefreshVoiceEvaluationPresentation,
-} from './voiceEvaluationStatus.ts';
 import {skillApi, type SkillDTO} from '../api/skill';
-import {getTemplateName} from '../utils/voiceInterview';
+import {getTemplateName} from '../utils/interview';
 import DeleteConfirmDialog from '../components/DeleteConfirmDialog';
 import {
   AlertCircle,
@@ -29,7 +24,6 @@ import {
   FileText,
   Filter,
   Loader2,
-  Mic,
   PlayCircle,
   RefreshCw,
   RotateCcw,
@@ -40,7 +34,6 @@ import {
   Users,
 } from 'lucide-react';
 
-type InterviewType = 'all' | 'text' | 'voice';
 type TimeRange = 'all' | '7d' | '30d' | '90d';
 type CompletionFilter = 'all' | 'inProgress' | 'completed';
 
@@ -62,26 +55,18 @@ const ALL_DIRECTIONS_VALUE = '__all_directions__';
 
 interface UnifiedInterviewItem {
   id: string;
-  type: 'text' | 'voice';
   sourceType?: string | null;
   title: string;
   sessionId: string;
   status: string;
   evaluateStatus?: string;
   evaluateError?: string;
-  evaluateStatusUpdatedAt?: string;
   overallScore: number | null;
   totalQuestions?: number;
-  actualDuration?: number;
   createdAt: string;
   resumeId?: number;
   knowledgeBaseId?: number;
   interviewCategory?: string | null;
-  voiceSessionId?: number;
-}
-
-function isLiveStatus(status: string): boolean {
-  return status === 'IN_PROGRESS' || status === 'PAUSED';
 }
 
 function isEvaluating(item: UnifiedInterviewItem): boolean {
@@ -92,22 +77,8 @@ function isEvaluateFailed(item: UnifiedInterviewItem): boolean {
   return item.evaluateStatus === 'FAILED';
 }
 
-function getItemEvaluationPresentation(item: UnifiedInterviewItem) {
-  return getVoiceEvaluationPresentation({
-    status: item.evaluateStatus,
-    statusUpdatedAt: item.evaluateStatusUpdatedAt,
-  });
-}
-
-function isVoiceEvaluationRetryable(item: UnifiedInterviewItem): boolean {
-  return item.type === 'voice' && getItemEvaluationPresentation(item).retryable;
-}
-
 function StatusIcon({ item }: { item: UnifiedInterviewItem }) {
   if (isEvaluateFailed(item)) return <AlertCircle className="w-4 h-4 text-red-500 dark:text-red-400"/>;
-  if (isVoiceEvaluationRetryable(item)) {
-    return <AlertCircle className="w-4 h-4 text-amber-500 dark:text-amber-400"/>;
-  }
   if (isEvaluating(item)) return <RefreshCw className="w-4 h-4 text-blue-500 dark:text-blue-400 animate-spin"/>;
   if (isEvaluateCompleted(item)) return <CheckCircle className="w-4 h-4 text-green-500 dark:text-green-400"/>;
   if (item.status === 'IN_PROGRESS') return <PlayCircle className="w-4 h-4 text-blue-500 dark:text-blue-400"/>;
@@ -116,22 +87,12 @@ function StatusIcon({ item }: { item: UnifiedInterviewItem }) {
 
 function getStatusText(item: UnifiedInterviewItem): string {
   if (isEvaluateFailed(item)) return '评估失败';
-  if (item.type === 'voice' && item.evaluateStatus) {
-    return getItemEvaluationPresentation(item).label;
-  }
   if (isEvaluating(item)) return item.evaluateStatus === 'PROCESSING' ? '评估中' : '等待评估';
   if (isEvaluateCompleted(item)) return '已完成';
   if (item.status === 'IN_PROGRESS') return '进行中';
   if (item.status === 'PAUSED') return '已暂停';
   if (isCompletedStatus(item.status)) return '已提交';
   return '已创建';
-}
-
-function formatDuration(seconds?: number): string {
-  if (!seconds) return '-';
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}分${secs}秒`;
 }
 
 function StatCard({
@@ -177,14 +138,6 @@ function TypeBadge({ item }: { item: UnifiedInterviewItem }) {
       </span>
     );
   }
-  if (item.type === 'voice') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 rounded-full text-xs font-medium">
-        <Mic className="w-3 h-3" />
-        语音
-      </span>
-    );
-  }
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full text-xs font-medium">
       <FileText className="w-3 h-3" />
@@ -208,7 +161,6 @@ function itemsEqual(a: UnifiedInterviewItem[], b: UnifiedInterviewItem[]): boole
     const ai = a[i], bi = b[i];
     if (ai.id !== bi.id || ai.status !== bi.status ||
         ai.evaluateStatus !== bi.evaluateStatus
-        || ai.evaluateStatusUpdatedAt !== bi.evaluateStatusUpdatedAt
         || ai.overallScore !== bi.overallScore) return false;
   }
   return true;
@@ -227,14 +179,12 @@ export default function InterviewHistoryPage({
   const [items, setItems] = useState<UnifiedInterviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState<InterviewType>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [timeFilter, setTimeFilter] = useState<TimeRange>('all');
   const [completionFilter, setCompletionFilter] = useState<CompletionFilter>('all');
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [deleteItem, setDeleteItem] = useState<UnifiedInterviewItem | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
-  const [retryingVoiceSessionId, setRetryingVoiceSessionId] = useState<number | null>(null);
   const pollingRef = useRef<number | null>(null);
   const skillsRef = useRef<SkillDTO[]>([]);
   const skillsLoadedRef = useRef(false);
@@ -265,8 +215,7 @@ export default function InterviewHistoryPage({
       all.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
       setItems(prev => {
-        const hasActiveEvaluation = all.some(item =>
-          shouldRefreshVoiceEvaluationPresentation(item.evaluateStatus));
+        const hasActiveEvaluation = all.some(isEvaluating);
         if (isPolling && itemsEqual(prev, all) && !hasActiveEvaluation) return prev;
         return all;
       });
@@ -283,7 +232,6 @@ export default function InterviewHistoryPage({
       const sessions = await interviewApi.listSessions();
       return sessions.map((session: TextSessionMeta) => ({
         id: session.sessionId,
-        type: 'text' as const,
         sourceType: session.sourceType,
         title: session.sourceType === 'KNOWLEDGE_BASE'
           ? `${getTemplateName(session.skillId, skills)} · 知识库面试`
@@ -328,16 +276,7 @@ export default function InterviewHistoryPage({
   }, [items, loadAll]);
 
   const handleRowClick = (item: UnifiedInterviewItem) => {
-    if (item.type === 'text') {
-      onViewInterview(item.sessionId, item.resumeId);
-    } else if (item.voiceSessionId) {
-      const isLive = isLiveStatus(item.status);
-      if (isLive) {
-        navigate('/voice-interview', { state: { voiceSessionId: item.voiceSessionId } });
-      } else {
-        navigate(`/voice-interview/${item.voiceSessionId}/evaluation`);
-      }
-    }
+    onViewInterview(item.sessionId, item.resumeId);
   };
 
   const handleDeleteClick = (item: UnifiedInterviewItem, e: React.MouseEvent) => {
@@ -349,11 +288,7 @@ export default function InterviewHistoryPage({
     if (!deleteItem) return;
     setDeletingSessionId(deleteItem.sessionId);
     try {
-      if (deleteItem.type === 'voice' && deleteItem.voiceSessionId) {
-        await voiceInterviewApi.deleteSession(deleteItem.voiceSessionId);
-      } else {
-        await historyApi.deleteInterview(deleteItem.sessionId);
-      }
+      await historyApi.deleteInterview(deleteItem.sessionId);
       await loadAll();
       setDeleteItem(null);
     } catch (err) {
@@ -383,27 +318,8 @@ export default function InterviewHistoryPage({
     }
   };
 
-  const handleRetryVoiceEvaluation = async (
-    item: UnifiedInterviewItem,
-    e: React.MouseEvent,
-  ) => {
-    e.stopPropagation();
-    if (!item.voiceSessionId) return;
-
-    setRetryingVoiceSessionId(item.voiceSessionId);
-    try {
-      await voiceInterviewApi.generateEvaluation(item.voiceSessionId);
-      await loadAll(true);
-    } catch {
-      alert('重新生成评估失败，请稍后再试');
-    } finally {
-      setRetryingVoiceSessionId(null);
-    }
-  };
-
   // Filter + search（知识库视图额外支持方向 / 时间范围 / 完成状态筛选，条件之间为 AND 关系）
   const filtered = useMemo(() => items.filter(item => {
-    if (typeFilter !== 'all' && item.type !== typeFilter) return false;
     if (searchTerm && !item.title.toLowerCase().includes(searchTerm.toLowerCase())) return false;
     if (isKnowledgeBaseView) {
       if (categoryFilter === ALL_DIRECTIONS_VALUE && item.interviewCategory) return false;
@@ -422,7 +338,7 @@ export default function InterviewHistoryPage({
       }
     }
     return true;
-  }), [items, typeFilter, searchTerm, isKnowledgeBaseView, categoryFilter, timeFilter, completionFilter]);
+  }), [items, searchTerm, isKnowledgeBaseView, categoryFilter, timeFilter, completionFilter]);
 
   const categoryOptions = useMemo(() => {
     const values = new Set<string>();
@@ -596,26 +512,6 @@ export default function InterviewHistoryPage({
         </motion.div>
       )}
 
-      {/* Type filter tabs */}
-      {!isKnowledgeBaseView && <div className="flex items-center gap-2 mb-6">
-        {([
-          { key: 'all', label: '全部' },
-          { key: 'text', label: '文字面试' },
-        ] as const).map(tab => (
-          <button
-            key={tab.key}
-            onClick={() => setTypeFilter(tab.key)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              typeFilter === tab.key
-                ? 'bg-primary-500 text-white'
-                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-600'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>}
-
       {/* Loading */}
       {loading && (
         <div className="flex items-center justify-center py-20">
@@ -694,15 +590,11 @@ export default function InterviewHistoryPage({
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
-                        {item.type === 'text' ? (
-                          <FileText className="w-5 h-5 text-slate-400" />
-                        ) : (
-                          <Mic className="w-5 h-5 text-purple-400" />
-                        )}
+                        <FileText className="w-5 h-5 text-slate-400" />
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="font-medium text-slate-800 dark:text-white">{item.title}</p>
-                            {isKnowledgeBaseView && item.type === 'text' && (
+                            {isKnowledgeBaseView && (
                               <span
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded text-xs font-medium"
                                 title="面试方向"
@@ -735,8 +627,6 @@ export default function InterviewHistoryPage({
                           </div>
                           <span className="font-bold text-slate-800 dark:text-white">{item.overallScore}</span>
                         </div>
-                      ) : isVoiceEvaluationRetryable(item) ? (
-                        <span className="text-amber-600 dark:text-amber-400 text-sm">可重新生成</span>
                       ) : isEvaluating(item) ? (
                         <span className="text-blue-500 dark:text-blue-400 text-sm">生成中...</span>
                       ) : isEvaluateFailed(item) ? (
@@ -746,13 +636,9 @@ export default function InterviewHistoryPage({
                       )}
                     </td>
                     <td className="px-6 py-4">
-                      {item.type === 'text' && item.totalQuestions != null ? (
+                      {item.totalQuestions != null ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg text-sm">
                           {item.totalQuestions} 题
-                        </span>
-                      ) : item.type === 'voice' ? (
-                        <span className="text-sm text-slate-500 dark:text-slate-400">
-                          {formatDuration(item.actualDuration)}
                         </span>
                       ) : (
                         <span className="text-slate-400">-</span>
@@ -763,7 +649,7 @@ export default function InterviewHistoryPage({
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-1">
-                        {item.type === 'text' && !isCompletedStatus(item.status) && !isEvaluateCompleted(item) && onContinueInterview && (
+                        {!isCompletedStatus(item.status) && !isEvaluateCompleted(item) && onContinueInterview && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -781,16 +667,7 @@ export default function InterviewHistoryPage({
                             <PlayCircle className="w-4 h-4" />
                           </button>
                         )}
-                        {item.type === 'voice' && isLiveStatus(item.status) && item.voiceSessionId && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); navigate('/voice-interview', { state: { voiceSessionId: item.voiceSessionId } }); }}
-                            className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
-                            title="继续面试"
-                          >
-                            <PlayCircle className="w-4 h-4" />
-                          </button>
-                        )}
-                        {isEvaluateCompleted(item) && item.type === 'text' && (
+                        {isEvaluateCompleted(item) && (
                           <button
                             onClick={(e) => handleExport(item.sessionId, e)}
                             disabled={exporting === item.sessionId}
@@ -804,27 +681,13 @@ export default function InterviewHistoryPage({
                             )}
                           </button>
                         )}
-                        {isEvaluateCompleted(item) && item.type === 'text' && item.resumeId && onRestartInterview && (
+                        {isEvaluateCompleted(item) && item.resumeId && onRestartInterview && (
                           <button
                             onClick={(e) => { e.stopPropagation(); onRestartInterview(item.resumeId!); }}
                             className="p-2 text-slate-400 hover:text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 rounded-lg transition-colors"
                             title="重新面试"
                           >
                             <RotateCcw className="w-4 h-4" />
-                          </button>
-                        )}
-                        {isVoiceEvaluationRetryable(item) && item.voiceSessionId && (
-                          <button
-                            onClick={(e) => handleRetryVoiceEvaluation(item, e)}
-                            disabled={retryingVoiceSessionId === item.voiceSessionId}
-                            className="p-2 text-amber-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30 rounded-lg transition-colors disabled:opacity-50"
-                            title="重新生成评估"
-                          >
-                            {retryingVoiceSessionId === item.voiceSessionId ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <RefreshCw className="w-4 h-4" />
-                            )}
                           </button>
                         )}
                         <button

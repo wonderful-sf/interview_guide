@@ -4,7 +4,6 @@ test('严格容量、抽题、刷新恢复、全部答题、评估回跳、知�
   const tag = `kb-interview-browser-${Date.now()}`;
   let kbId: number | undefined;
   let sessionId: string | undefined;
-  await page.route('**/api/voice-interview/**', route => route.fulfill({ json: { code: 200, data: [], message: '成功' } }));
   try {
     const upload = await (await adminApi.post('/api/knowledgebase/upload', {
       multipart: { file: { name: `${tag}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`题库面试笔记。${tag}`) }, name: tag },
