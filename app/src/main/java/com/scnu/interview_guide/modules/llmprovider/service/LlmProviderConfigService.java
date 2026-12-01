@@ -4,7 +4,6 @@ import com.scnu.interview_guide.common.ai.EmbeddingAccess;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
-import com.scnu.interview_guide.infrastructure.ai.PythonAiProperties;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorEnqueueService;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorTaskService.Task;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorizationProperties;
@@ -16,7 +15,6 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
 
 import java.util.List;
 
@@ -25,7 +23,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class LlmProviderConfigService {
     private final PythonAiClient pythonAi;
-    private final PythonAiProperties properties;
     private final EmbeddingAccess access;
     private final KnowledgeBaseVectorEnqueueService vectorQueue;
     private final KnowledgeBaseVectorizationProperties vectorization;
@@ -33,7 +30,6 @@ public class LlmProviderConfigService {
     /** Java 完成 Flyway 后请求 Python 导入首次部署的环境配置。 */
     @EventListener(ApplicationReadyEvent.class)
     public void seedEnvironment() {
-        if (!StringUtils.hasText(properties.getServiceToken())) return;
         try {
             pythonAi.providerRequest(HttpMethod.POST, "/seed", null, Void.class);
         } catch (BusinessException error) {

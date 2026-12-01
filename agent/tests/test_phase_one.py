@@ -1,5 +1,4 @@
 import json
-import os
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,7 +13,6 @@ from app.modules.providers import repository
 
 FIXTURE = Path(__file__).resolve().parents[2] / "contracts/ai/examples/resume-analysis-response.json"
 SCORE = json.loads(FIXTURE.read_text(encoding="utf-8"))
-TOKEN = "test-service-token"
 PROVIDER_KEY = "test-provider-key"
 INVITATION = {
     "companyName": "测试公司", "position": "后端工程师", "interviewTime": "2026-12-01T14:00:00",
@@ -99,7 +97,6 @@ class PhaseOneTests(unittest.TestCase):
         cls.provider.server_close()
 
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, {"HIREU_AI_SERVICE_TOKEN": TOKEN}))
         self.enterContext(patch.object(repository, "default_chat", lambda: self.connection(self.model)))
         self.enterContext(patch.object(repository, "selected_chat", self.connection))
         self.client = self.enterContext(TestClient(app))
@@ -114,7 +111,7 @@ class PhaseOneTests(unittest.TestCase):
     def post(self, path, model="connected", **values):
         self.model = model
         return self.client.post(path, headers={
-            "Authorization": f"Bearer {TOKEN}", "X-Request-Id": "phase-one-test",
+            "X-Request-Id": "phase-one-test",
         }, json={
             "timeoutMs": 2000,
             **values,
@@ -124,11 +121,12 @@ class PhaseOneTests(unittest.TestCase):
         return self.post("/internal/v1/ai/resume-analysis", model, resumeText="合成简历 {Java}",
                          attemptId="synthetic-attempt", **values)
 
-    def test_requires_internal_token(self):
+    def test_internal_endpoint_accepts_requests_without_authorization(self):
         self.assertEqual(self.client.get("/health").json(), {"status": "UP"})
-        response = self.client.post("/internal/v1/providers/chat/model-b/test", json={})
-        self.assertEqual(response.status_code, 401)
-        self.assertFalse(self.provider.requests)
+        self.model = "model-b"
+        response = self.client.post("/internal/v1/providers/chat/model-b/test", json={"timeoutMs": 2000})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["success"])
 
     def test_request_validation_does_not_echo_payload(self):
         for configuration in (PROVIDER_KEY, {"baseUrl": f"malformed-{PROVIDER_KEY}", "apiKey": PROVIDER_KEY}):

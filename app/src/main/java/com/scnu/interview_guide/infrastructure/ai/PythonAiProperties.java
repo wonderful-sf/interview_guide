@@ -13,7 +13,6 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "app.ai.python")
 public class PythonAiProperties {
     private String baseUrl = "http://127.0.0.1:8001";
-    private String serviceToken = "";
     private Duration connectTimeout = Duration.ofSeconds(3);
     private Duration modelTestTimeout = Duration.ofSeconds(10);
     private Duration resumeAnalysisTimeout = Duration.ofSeconds(180);

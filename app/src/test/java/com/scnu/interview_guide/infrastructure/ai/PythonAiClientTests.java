@@ -14,6 +14,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,7 +34,6 @@ class PythonAiClientTests {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var properties = new PythonAiProperties();
         properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
-        properties.setServiceToken("test-service-token");
         client = new PythonAiClient(properties);
         server.start();
     }
@@ -43,12 +44,12 @@ class PythonAiClientTests {
     }
 
     @Test
-    void postsAuthorizedScoringRequestAndReadsSharedSample() throws IOException {
+    void postsScoringRequestWithoutAuthorizationAndReadsSharedSample() throws IOException {
         String sample = Files.readString(Path.of("..", "contracts", "ai", "examples", "resume-analysis-response.json"));
         server.createContext("/internal/v1/ai/resume-analysis", exchange -> reply(exchange, 200, sample));
         var result = client.analyzeResume("合成正文", "test-attempt");
 
-        assertThat(recordedAuthorization.get()).isEqualTo("Bearer test-service-token");
+        assertThat(recordedAuthorization.get()).isNull();
         assertThat(recordedRequestId.get()).isNotBlank();
         assertThat(recordedBody.get().path("resumeText").asText()).isEqualTo("合成正文");
         assertThat(recordedBody.get().path("attemptId").asText()).isEqualTo("test-attempt");
@@ -59,9 +60,35 @@ class PythonAiClientTests {
     }
 
     @Test
+    void readsEmbeddingAvailabilityWithoutAuthorization() {
+        server.createContext("/internal/v1/providers/embedding/availability",
+                exchange -> reply(exchange, 200, "{\"available\":true}"));
+
+        assertThat(client.embeddingConfigured()).isTrue();
+        assertThat(recordedAuthorization.get()).isNull();
+        assertThat(recordedRequestId.get()).isNotBlank();
+    }
+
+    @Test
+    void streamsKnowledgeAnswerWithoutAuthorization() {
+        server.createContext("/internal/v1/ai/knowledge-answer-stream", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            reply(exchange, 200, "data: {\"event\":\"chunk\",\"text\":\"回答\"}\n\n"
+                    + "data: {\"event\":\"done\"}\n\n");
+        });
+
+        var chunks = client.streamKnowledgeAnswer(Map.of("question", "测试问题"))
+                .collectList().block(Duration.ofSeconds(5));
+
+        assertThat(chunks).containsExactly("回答");
+        assertThat(recordedAuthorization.get()).isNull();
+        assertThat(recordedRequestId.get()).isNotBlank();
+    }
+
+    @Test
     void rejectsFailureWithoutPropagatingUpstreamBody() {
         server.createContext("/internal/v1/providers/chat/test-id/test",
-                exchange -> reply(exchange, 401, "{\"detail\":\"private upstream body\"}"));
+                exchange -> reply(exchange, 503, "{\"detail\":\"private upstream body\"}"));
 
         assertThatThrownBy(() -> client.probeProvider("/chat/test-id/test", Object.class))
                 .isInstanceOf(BusinessException.class)
@@ -71,11 +98,14 @@ class PythonAiClientTests {
 
     private void reply(HttpExchange exchange, int status, String content) throws IOException {
         try (exchange) {
-            recordedBody.set(json.readTree(exchange.getRequestBody()));
+            byte[] requestBody = exchange.getRequestBody().readAllBytes();
+            recordedBody.set(requestBody.length == 0 ? null : json.readTree(requestBody));
             recordedAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             recordedRequestId.set(exchange.getRequestHeaders().getFirst("X-Request-Id"));
             byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            if (!exchange.getResponseHeaders().containsKey("Content-Type")) {
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+            }
             exchange.sendResponseHeaders(status, bytes.length);
             exchange.getResponseBody().write(bytes);
         }

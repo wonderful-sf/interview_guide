@@ -97,7 +97,6 @@ class LlmProviderIntegrationTests {
         r.add("app.ai.providers-enabled", () -> true);
         r.add("app.embedding.enabled", () -> false);
         r.add("app.ai.python.base-url", () -> System.getProperty("test.python-ai-url", "http://127.0.0.1:18102"));
-        r.add("app.ai.python.service-token", () -> System.getProperty("test.python-ai-token", "migration-test-token"));
     }
     @LocalServerPort int port;
     @Autowired LlmProviderConfigService config;

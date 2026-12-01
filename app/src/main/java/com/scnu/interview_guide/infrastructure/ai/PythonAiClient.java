@@ -10,7 +10,6 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.client.reactive.JdkClientHttpConnector;
 import org.springframework.stereotype.Component;
 import org.springframework.util.Assert;
-import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -76,7 +75,6 @@ public class PythonAiClient {
             var request = new GenerationRequest(timeout.toMillis(), input);
             return streams.post().uri("/internal/v1/ai/knowledge-answer-stream")
                     .header("X-Request-Id", requestId)
-                    .headers(headers -> headers.setBearerAuth(properties.getServiceToken()))
                     .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
                     .bodyValue(request).retrieve()
                     .onStatus(status -> !status.is2xxSuccessful(),
@@ -133,7 +131,6 @@ public class PythonAiClient {
 
     /** 判断后台向量任务是否有可用的模型设置。 */
     public boolean embeddingConfigured() {
-        if (!StringUtils.hasText(properties.getServiceToken())) return false;
         try {
             return providerRequest(HttpMethod.GET, "/embedding/availability", null, EmbeddingAvailability.class).available();
         } catch (BusinessException error) {
@@ -158,8 +155,7 @@ public class PythonAiClient {
         String requestId = UUID.randomUUID().toString();
         try {
             var request = client.method(method).uri(path)
-                    .header("X-Request-Id", requestId)
-                    .headers(headers -> headers.setBearerAuth(properties.getServiceToken()));
+                    .header("X-Request-Id", requestId);
             if (payload != null) request.contentType(MediaType.APPLICATION_JSON).body(payload);
             T result = request.retrieve()
                     .onStatus(status -> !status.is2xxSuccessful(), (ignored, response) -> {

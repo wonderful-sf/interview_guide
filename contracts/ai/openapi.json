@@ -28,6 +28,52 @@
         "title": "AnswerInput",
         "type": "object"
       },
+      "AssistantInput": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryTurn"
+            },
+            "maxItems": 5,
+            "title": "History",
+            "type": "array"
+          },
+          "question": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "CANDIDATE",
+              "HR"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "question",
+          "history"
+        ],
+        "title": "AssistantInput",
+        "type": "object"
+      },
+      "AssistantReply": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AssistantReply",
+        "type": "object"
+      },
       "BankQuestion": {
         "properties": {
           "category": {
@@ -431,6 +477,25 @@
         "title": "GenerationRequest[AnswerInput]",
         "type": "object"
       },
+      "GenerationRequest_AssistantInput_": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/AssistantInput"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "input"
+        ],
+        "title": "GenerationRequest[AssistantInput]",
+        "type": "object"
+      },
       "GenerationRequest_EvaluationInput_": {
         "additionalProperties": false,
         "properties": {
@@ -584,6 +649,27 @@
           "content"
         ],
         "title": "HistoryMessage",
+        "type": "object"
+      },
+      "HistoryTurn": {
+        "properties": {
+          "answer": {
+            "minLength": 1,
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "HistoryTurn",
         "type": "object"
       },
       "InterviewCategory": {
@@ -1482,6 +1568,12 @@
       },
       "SplitRequest": {
         "properties": {
+          "chunkOverlap": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Chunkoverlap",
+            "type": "integer"
+          },
           "chunkSize": {
             "exclusiveMinimum": 0.0,
             "title": "Chunksize",
@@ -1491,10 +1583,6 @@
             "pattern": "^[1-9][0-9]*$",
             "title": "Kbid",
             "type": "string"
-          },
-          "keepSeparator": {
-            "title": "Keepseparator",
-            "type": "boolean"
           },
           "maxNumChunks": {
             "exclusiveMinimum": 0.0,
@@ -1506,30 +1594,12 @@
             "title": "Minchunklengthtoembed",
             "type": "integer"
           },
-          "minChunkSizeChars": {
-            "exclusiveMinimum": 0.0,
-            "title": "Minchunksizechars",
-            "type": "integer"
-          },
-          "punctuationMarks": {
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Punctuationmarks",
-            "type": "array"
-          },
           "sourceFilename": {
             "title": "Sourcefilename",
             "type": "string"
           },
           "sourceName": {
             "title": "Sourcename",
-            "type": "string"
-          },
-          "strategyVersion": {
-            "minLength": 1,
-            "title": "Strategyversion",
             "type": "string"
           },
           "text": {
@@ -1544,12 +1614,8 @@
           "sourceFilename",
           "text",
           "chunkSize",
-          "minChunkSizeChars",
           "minChunkLengthToEmbed",
-          "maxNumChunks",
-          "keepSeparator",
-          "punctuationMarks",
-          "strategyVersion"
+          "maxNumChunks"
         ],
         "title": "SplitRequest",
         "type": "object"
@@ -1779,12 +1845,6 @@
         "title": "VectorQuery",
         "type": "object"
       }
-    },
-    "securitySchemes": {
-      "HTTPBearer": {
-        "scheme": "bearer",
-        "type": "http"
-      }
     }
   },
   "info": {
@@ -1807,6 +1867,74 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/internal/v1/ai/assistant-reply": {
+      "post": {
+        "operationId": "reply_internal_v1_ai_assistant_reply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRequest_AssistantInput_"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantReply"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Reply"
       }
     },
     "/internal/v1/ai/interview-evaluation": {
@@ -1833,16 +1961,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -1851,7 +1969,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -1861,7 +1979,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -1871,7 +1989,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -1881,14 +1999,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Evaluation"
       }
     },
@@ -1916,16 +2029,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -1934,7 +2037,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -1944,7 +2047,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -1954,7 +2057,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -1964,14 +2067,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Invite"
       }
     },
@@ -1999,16 +2097,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2017,7 +2105,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2027,7 +2115,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2037,7 +2125,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2047,14 +2135,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Jd"
       }
     },
@@ -2082,16 +2165,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2100,7 +2173,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2110,7 +2183,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2120,7 +2193,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2130,14 +2203,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Questions"
       }
     },
@@ -2165,16 +2233,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2183,7 +2241,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2193,7 +2251,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2203,7 +2261,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2213,14 +2271,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Summary"
       }
     },
@@ -2248,16 +2301,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2266,7 +2309,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2276,7 +2319,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2286,7 +2329,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2296,14 +2339,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Answer"
       }
     },
@@ -2331,16 +2369,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2349,7 +2377,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2359,7 +2387,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2369,7 +2397,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2379,14 +2407,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Answer Stream"
       }
     },
@@ -2414,16 +2437,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2432,7 +2445,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2442,7 +2455,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2452,7 +2465,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2462,14 +2475,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Questions"
       }
     },
@@ -2497,16 +2505,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2515,7 +2513,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2525,7 +2523,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2535,7 +2533,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2545,14 +2543,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Rewrite"
       }
     },
@@ -2580,16 +2573,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2598,7 +2581,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2608,7 +2591,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2618,7 +2601,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2628,14 +2611,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Split"
       }
     },
@@ -2663,16 +2641,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2681,7 +2649,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2691,7 +2659,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2701,7 +2669,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2711,14 +2679,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Search"
       }
     },
@@ -2746,16 +2709,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2764,7 +2717,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2774,7 +2727,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2784,7 +2737,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2794,14 +2747,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Write Batch"
       }
     },
@@ -2829,16 +2777,6 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2847,7 +2785,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2857,7 +2795,7 @@
                 }
               }
             },
-            "description": "AI \u670d\u52a1\u6267\u884c\u5931\u8d25"
+            "description": "AI 服务执行失败"
           },
           "502": {
             "content": {
@@ -2867,7 +2805,7 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u6216\u7ed3\u679c\u6821\u9a8c\u5931\u8d25"
+            "description": "模型调用或结果校验失败"
           },
           "504": {
             "content": {
@@ -2877,14 +2815,9 @@
                 }
               }
             },
-            "description": "\u6a21\u578b\u8c03\u7528\u8d85\u65f6"
+            "description": "模型调用超时"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Analyze"
       }
     },
@@ -2911,16 +2844,6 @@
               }
             },
             "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
           },
           "404": {
             "content": {
@@ -2950,7 +2873,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -2963,11 +2886,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "List Chat"
       },
       "post": {
@@ -2996,16 +2914,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3034,7 +2942,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3047,11 +2955,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Create Chat"
       }
     },
@@ -3084,16 +2987,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3122,7 +3015,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3135,11 +3028,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Delete Chat"
       },
       "get": {
@@ -3177,16 +3065,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3215,7 +3093,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3228,11 +3106,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Chat"
       },
       "put": {
@@ -3273,16 +3146,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3311,7 +3174,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3324,11 +3187,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Update Chat"
       }
     },
@@ -3378,16 +3236,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3416,7 +3264,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3429,11 +3277,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Test Saved Chat"
       }
     },
@@ -3461,16 +3304,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3499,7 +3332,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3512,11 +3345,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Default Chat"
       },
       "put": {
@@ -3545,16 +3373,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3583,7 +3401,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3596,11 +3414,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Set Default Chat"
       }
     },
@@ -3628,16 +3441,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3666,7 +3469,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3679,11 +3482,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Embedding"
       },
       "put": {
@@ -3719,16 +3517,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3757,7 +3545,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3770,11 +3558,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Update Embedding"
       }
     },
@@ -3802,16 +3585,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3840,7 +3613,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3853,11 +3626,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Embedding Availability"
       }
     },
@@ -3895,16 +3663,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -3933,7 +3691,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -3946,11 +3704,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Test Saved Embedding"
       }
     },
@@ -3971,16 +3724,6 @@
             },
             "description": "Bad Request"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "\u5185\u90e8\u8ba4\u8bc1\u5931\u8d25"
-          },
           "404": {
             "content": {
               "application/json": {
@@ -4009,7 +3752,7 @@
                 }
               }
             },
-            "description": "\u8bf7\u6c42\u5b57\u6bb5\u65e0\u6548"
+            "description": "请求字段无效"
           },
           "500": {
             "content": {
@@ -4022,11 +3765,6 @@
             "description": "Internal Server Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Seed"
       }
     }

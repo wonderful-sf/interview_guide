@@ -195,7 +195,6 @@ class KnowledgeBaseVectorIntegrationTests {
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
         registry.add("app.ai.python.base-url", () -> System.getProperty("test.python-ai-url", "http://127.0.0.1:18102"));
-        registry.add("app.ai.python.service-token", () -> System.getProperty("test.python-ai-token", "migration-test-token"));
     }
 
     @BeforeAll
