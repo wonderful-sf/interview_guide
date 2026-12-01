@@ -132,7 +132,6 @@ export const ragChatApi = {
       onMessage,
       onComplete,
       onError,
-      parseMode: 'event',
       trimDataPrefixSpace: false,
       unescapeEscapedNewlines: true,
       dataJoiner: '',

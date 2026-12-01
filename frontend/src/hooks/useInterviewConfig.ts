@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { skillApi, type SkillDTO, type CategoryDTO } from '../api/skill';
 import { historyApi, type ResumeListItem } from '../api/history';
-import { getSkillIcon } from '../utils/skillIcons';
 
 export type Difficulty = 'junior' | 'mid' | 'senior';
 
@@ -112,8 +111,5 @@ export function useInterviewConfig(options?: {
     loadSkills,
     loadResumes,
     handleParseJd,
-    // Helpers
-    getSkillIcon,
-    get selectedSkill() { return skills.find(s => s.id === skillId); },
   };
 }

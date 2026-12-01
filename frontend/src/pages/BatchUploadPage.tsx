@@ -1,24 +1,44 @@
 import { AlertCircle, ArrowLeft, Upload } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
-import BatchUploadDropzone from './BatchUploadDropzone';
-import BatchUploadList from './BatchUploadList';
-import { useBatchUpload } from '../../hooks/useBatchUpload';
-import { MAX_BATCH_FILES, MAX_CONCURRENT_UPLOADS } from '../../utils/batchUpload';
-import type { BatchUploadAdapter, FileUploadPolicy } from '../../types/batchUpload';
+import BatchUploadDropzone from '../components/batch-upload/BatchUploadDropzone';
+import BatchUploadList from '../components/batch-upload/BatchUploadList';
+import { knowledgeBaseUploadAdapter, resumeUploadAdapter } from '../api/batchUpload';
+import { ROUTES } from '../constants/routes';
+import { useBatchUpload } from '../hooks/useBatchUpload';
+import { KNOWLEDGE_BASE_FILE_POLICY, MAX_BATCH_FILES, MAX_CONCURRENT_UPLOADS, RESUME_FILE_POLICY } from '../utils/batchUpload';
+import type { BatchUploadAdapter, FileUploadPolicy } from '../types/batchUpload';
 
-interface BatchUploadPageProps {
+const uploadPages: Record<'resume' | 'knowledgeBase', {
   entityLabel: string;
   policy: FileUploadPolicy;
   adapter: BatchUploadAdapter;
   customNamePlaceholder?: string;
   backLabel: string;
-  onBack: () => void;
+  backPath: string;
   description?: string;
-}
+}> = {
+  resume: {
+    entityLabel: '简历',
+    policy: RESUME_FILE_POLICY,
+    adapter: resumeUploadAdapter,
+    backLabel: '返回简历库',
+    backPath: ROUTES.resumeHistory,
+  },
+  knowledgeBase: {
+    entityLabel: '知识库',
+    policy: KNOWLEDGE_BASE_FILE_POLICY,
+    adapter: knowledgeBaseUploadAdapter,
+    customNamePlaceholder: '知识库名称（可选，默认使用文件名）',
+    backLabel: '返回知识库',
+    backPath: ROUTES.knowledgebase,
+    description: '单批最多10个文件，同时上传2个。上传后保存原文件并解析正文，开启 Embedding 时自动排队向量化；可离开页面稍后查看结果。',
+  },
+};
 
-export default function BatchUploadPage({
-  entityLabel, policy, adapter, customNamePlaceholder, backLabel, onBack, description,
-}: BatchUploadPageProps) {
+export default function BatchUploadPage({ kind }: { kind: keyof typeof uploadPages }) {
+  const navigate = useNavigate();
+  const { entityLabel, policy, adapter, customNamePlaceholder, backLabel, backPath, description } = uploadPages[kind];
   const batchUpload = useBatchUpload(adapter, policy);
   const processLabel = adapter.processLabel;
 
@@ -66,7 +86,7 @@ export default function BatchUploadPage({
       <div className="mt-8 flex flex-wrap justify-center gap-4">
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => navigate(backPath)}
           disabled={batchUpload.hasUploadActivity}
           className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-6 py-3 font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
         >

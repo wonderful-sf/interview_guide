@@ -1,15 +1,12 @@
 import { API_BASE_URL, getErrorMessage, getResultError, parseResultPayload } from './request';
 import { CSRF_HEADER, csrfFor, notifySessionExpired } from './sessionCredentials';
 
-type SseParseMode = 'line' | 'event';
-
 interface StreamSseOptions {
   url: string;
   init: RequestInit;
   onMessage: (chunk: string) => void;
   onComplete: () => void;
   onError: (error: Error) => void;
-  parseMode?: SseParseMode;
   trimDataPrefixSpace?: boolean;
   unescapeEscapedNewlines?: boolean;
   dataJoiner?: string;
@@ -156,28 +153,6 @@ function emitContent(content: string, options: StreamSseOptions): void {
   options.onMessage(output);
 }
 
-function processLine(line: string, options: StreamSseOptions): void {
-  const content = readDataLine(normalizeLine(line), options.trimDataPrefixSpace ?? true);
-  if (content !== null) {
-    emitContent(content, options);
-  }
-}
-
-function flushLineBuffer(buffer: string, done: boolean, options: StreamSseOptions): string {
-  const lines = buffer.split('\n');
-  const remaining = done ? '' : lines.pop() ?? '';
-
-  for (const line of lines) {
-    processLine(line, options);
-  }
-
-  if (done && remaining) {
-    processLine(remaining, options);
-  }
-
-  return remaining;
-}
-
 function processEventBlock(block: string, options: StreamSseOptions): void {
   if (!block.trim()) {
     return;
@@ -233,12 +208,6 @@ function flushEventBuffer(buffer: string, done: boolean, options: StreamSseOptio
   return remaining;
 }
 
-function flushBuffer(buffer: string, done: boolean, options: StreamSseOptions): string {
-  return options.parseMode === 'event'
-    ? flushEventBuffer(buffer, done, options)
-    : flushLineBuffer(buffer, done, options);
-}
-
 async function readStream(response: Response, options: StreamSseOptions): Promise<void> {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -254,12 +223,12 @@ async function readStream(response: Response, options: StreamSseOptions): Promis
 
       if (done) {
         buffer += decoder.decode();
-        flushBuffer(buffer, true, options);
+        flushEventBuffer(buffer, true, options);
         return;
       }
 
       buffer += decoder.decode(value, { stream: true });
-      buffer = flushBuffer(buffer, false, options);
+      buffer = flushEventBuffer(buffer, false, options);
     }
   } finally {
     // 错误事件或解析失败时关闭响应，防止仍在后台接收上游内容。

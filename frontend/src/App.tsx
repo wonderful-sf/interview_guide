@@ -11,13 +11,12 @@ import { Loader2 } from 'lucide-react';
 import { ROUTE_PATTERNS, ROUTES } from './constants/routes';
 
 // Lazy load components
-const UploadPage = lazy(() => import('./pages/UploadPage'));
+const BatchUploadPage = lazy(() => import('./pages/BatchUploadPage'));
 const HistoryList = lazy(() => import('./pages/HistoryPage'));
 const ResumeDetailPage = lazy(() => import('./pages/ResumeDetailPage'));
 const Interview = lazy(() => import('./pages/InterviewPage'));
 const InterviewHistoryPage = lazy(() => import('./pages/InterviewHistoryPage'));
 const KnowledgeBaseQueryPage = lazy(() => import('./pages/KnowledgeBaseQueryPage'));
-const KnowledgeBaseUploadPage = lazy(() => import('./pages/KnowledgeBaseUploadPage'));
 const KnowledgeBaseManagePage = lazy(() => import('./pages/KnowledgeBaseManagePage'));
 const KnowledgeBaseInterviewPage = lazy(() => import('./pages/KnowledgeBaseInterviewLandingPage'));
 const KnowledgeBaseInterviewQuestionsPage = lazy(() => import('./pages/KnowledgeBaseInterviewQuestionsPage'));
@@ -41,13 +40,6 @@ const Loading = () => (
     <div className="w-10 h-10 border-3 border-slate-200 border-t-primary-500 rounded-full animate-spin" />
   </div>
 );
-
-// 上传页面包装器
-function UploadPageWrapper() {
-  const navigate = useNavigate();
-
-  return <UploadPage onBack={() => navigate(ROUTES.resumeHistory)} />;
-}
 
 // 历史记录列表包装器
 function HistoryListWrapper() {
@@ -102,8 +94,7 @@ interface InterviewEntryState {
 
 // 模拟面试包装器
 function InterviewWrapper() {
-  const { resumeId, requestId, activeSessionId } = useParams<{
-    resumeId: string;
+  const { requestId, activeSessionId } = useParams<{
     requestId: string;
     activeSessionId: string;
   }>();
@@ -112,7 +103,7 @@ function InterviewWrapper() {
   const entryState = (location.state as InterviewEntryState | undefined) ?? {};
   const [resumeText, setResumeText] = useState<string>('');
   const [loading, setLoading] = useState(true);
-  const effectiveResumeId = resumeId ? parseInt(resumeId, 10) : entryState.resumeId;
+  const effectiveResumeId = entryState.resumeId;
 
   useEffect(() => {
     // 优先从location state获取resumeText
@@ -257,14 +248,14 @@ function App() {
                 <Route path="admin" element={<AdminAccountsPage />} />
                 <Route path={ROUTES.adminModels} element={<SettingsPage />} />
                 <Route path="settings" element={<Navigate to={ROUTES.adminModels} replace />} />
-                <Route path={ROUTES.knowledgebaseUpload} element={<KnowledgeBaseUploadPageWrapper />} />
+                <Route path={ROUTES.knowledgebaseUpload} element={<BatchUploadPage key="knowledgeBase" kind="knowledgeBase" />} />
               </Route>
             </Route>
             <Route element={<RequireRole role="CANDIDATE" />}>
               <Route element={<Layout />}>
 
                 {/* 上传页面 */}
-                <Route path="upload" element={<UploadPageWrapper />} />
+                <Route path="upload" element={<BatchUploadPage key="resume" kind="resume" />} />
 
                 {/* 历史记录列表（简历库） */}
                 <Route path="history" element={<HistoryListWrapper />} />
@@ -294,9 +285,6 @@ function App() {
 
                 {/* 进行中的文本面试，刷新时按会话 ID 恢复 */}
                 <Route path={ROUTE_PATTERNS.interviewSession} element={<InterviewWrapper />} />
-
-                {/* 模拟面试 */}
-                <Route path="interview/:resumeId" element={<InterviewWrapper />} />
 
                 {/* 知识库面试 */}
                 <Route path="knowledgebase-interview/:knowledgeBaseId/interviews" element={<KnowledgeBaseInterviewHistoryWrapper />} />
@@ -478,17 +466,6 @@ function KnowledgeBaseQueryPageWrapper() {
       onUpload={canManage ? () => navigate(ROUTES.knowledgebaseUpload) : undefined}
     />
   );
-}
-
-// 知识库上传页面包装器
-function KnowledgeBaseUploadPageWrapper() {
-  const navigate = useNavigate();
-
-  const handleBack = () => {
-    navigate('/knowledgebase');
-  };
-
-  return <KnowledgeBaseUploadPage onBack={handleBack} />;
 }
 
 export default App;

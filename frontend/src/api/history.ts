@@ -14,7 +14,6 @@ export interface ResumeListItem {
   interviewCount: number;
   analyzeStatus?: AnalyzeStatus;
   analyzeError?: string;
-  storageUrl?: string;
 }
 
 export interface ResumeStats {
@@ -71,7 +70,6 @@ export interface ResumeDetail {
   filename: string;
   fileSize: number;
   contentType: string;
-  storageUrl: string;
   uploadedAt: string;
   accessCount: number;
   resumeText: string;

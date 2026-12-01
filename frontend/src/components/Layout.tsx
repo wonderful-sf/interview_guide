@@ -104,6 +104,8 @@ export default function Layout() {
           skillId: config.skillId,
           difficulty: config.difficulty,
           questionCount: config.questionCount,
+          jdText: config.customJdText,
+          customCategories: config.customCategories,
         },
       },
     });

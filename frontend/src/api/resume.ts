@@ -20,10 +20,4 @@ export const resumeApi = {
     return request.upload<UploadResponse>('/api/resumes/upload', formData);
   },
 
-  /**
-   * 健康检查
-   */
-  async healthCheck(): Promise<{ status: string; service: string }> {
-    return request.get('/api/resumes/health');
-  },
 };

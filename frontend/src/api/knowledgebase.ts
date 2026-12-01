@@ -46,7 +46,6 @@ export interface UploadKnowledgeBaseResponse {
   };
   storage: {
     fileKey: string;
-    fileUrl: string;
   };
   /** 是否投递任务；NOT_INDEXED + false 表示仅保存文档，没有创建任务。 */
   enqueueAccepted: boolean;
@@ -99,7 +98,6 @@ export interface GenerateKnowledgeBaseQuestionsRequest {
   questionCount: number;
   followUpCount?: number;
   categoryLimit?: number;
-  llmProvider?: string;
 }
 
 export interface QuestionGenerationConfig {
@@ -107,7 +105,6 @@ export interface QuestionGenerationConfig {
   questionCount: number;
   followUpCount: number;
   categoryLimit: number;
-  llmProvider: string | null;
 }
 
 export interface QuestionGenStatusResponse {
@@ -154,7 +151,6 @@ export interface CreateKnowledgeBaseInterviewRequest {
   difficulty?: string;
   mainQuestionCount: number;
   followUpCount: number;
-  llmProvider?: string;
 }
 
 export interface InterviewCategoryCapacity {
@@ -410,7 +406,6 @@ export const knowledgeBaseApi = {
       onMessage,
       onComplete,
       onError,
-      parseMode: 'event',
       trimDataPrefixSpace: true,
       unescapeEscapedNewlines: true,
     });

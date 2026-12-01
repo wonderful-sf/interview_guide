@@ -96,7 +96,7 @@ test('RAG stream completes normally after split UTF8 and multiline data', async 
     } }), { headers: { 'Content-Type': 'text/event-stream' } });
     try {
       await streamSse({ url: '/test', init: {}, onMessage: text => chunks.push(text),
-        onComplete: () => completed++, onError: error => { throw error; }, parseMode: 'event' });
+        onComplete: () => completed++, onError: error => { throw error; } });
       return { chunks, completed };
     } finally { window.fetch = original; }
   });
