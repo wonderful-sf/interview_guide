@@ -86,6 +86,15 @@ public class AuthConfig {
                             .requestMatchers("/api/hr/resumes/**").hasRole("HR")
                             .requestMatchers("/api/candidate/resume/**").hasRole("CANDIDATE")
                             .requestMatchers("/api/resumes", "/api/resumes/**").hasRole("CANDIDATE")
+                            .requestMatchers(HttpMethod.POST, "/api/hireu/conversations/from-job/{jobId}",
+                                    "/api/hireu/conversations/{id}/resume/respond",
+                                    "/api/hireu/conversations/{id}/resume/send").hasRole("CANDIDATE")
+                            .requestMatchers(HttpMethod.POST, "/api/hireu/conversations/from-resume/{candidateId}",
+                                    "/api/hireu/conversations/{id}/resume/request").hasRole("HR")
+                            .requestMatchers(HttpMethod.GET, "/api/hireu/conversations/{id}/resume/file",
+                                    "/api/hireu/conversations/{id}/resume.pdf").hasRole("HR")
+                            .requestMatchers(HttpMethod.HEAD, "/api/hireu/conversations/{id}/resume/file",
+                                    "/api/hireu/conversations/{id}/resume.pdf").hasRole("HR")
                             .requestMatchers("/api/hireu/conversations/**").hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers("/api/assistant/sessions", "/api/assistant/sessions/**")
                             .hasAnyRole("HR", "CANDIDATE")

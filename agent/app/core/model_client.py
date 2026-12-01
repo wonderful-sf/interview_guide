@@ -3,23 +3,25 @@ from typing import Annotated, Literal
 
 from fastapi import Request
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
+from pydantic import AfterValidator, AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, UrlConstraints
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+def endpoint_root(value: AnyHttpUrl) -> AnyHttpUrl:
+    if any(getattr(value, part) is not None for part in ("username", "password", "query", "fragment")):
+        raise ValueError("Model base URL must contain only the endpoint root")
+    return value
+
+
+ModelBaseUrl = Annotated[AnyHttpUrl, UrlConstraints(max_length=1000), AfterValidator(endpoint_root)]
+
+
 class EndpointConnection(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
-    base_url: AnyHttpUrl = Field(alias="baseUrl", max_length=1000)
+    base_url: ModelBaseUrl = Field(alias="baseUrl")
     model: NonBlank = Field(max_length=200)
     api_key: SecretStr = Field(alias="apiKey", min_length=1)
-
-    @field_validator("base_url")
-    @classmethod
-    def validate_base_url(cls, value: AnyHttpUrl) -> AnyHttpUrl:
-        if any(getattr(value, part) is not None for part in ("username", "password", "query", "fragment")):
-            raise ValueError("Model base URL must contain only the endpoint root")
-        return value
 
 
 class ModelConnection(EndpointConnection):

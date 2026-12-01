@@ -1,6 +1,5 @@
 from contextlib import contextmanager
 from os import environ
-from urllib.parse import urlsplit
 
 import psycopg
 from pydantic import ValidationError
@@ -54,22 +53,6 @@ def _required(value: str | None, label: str) -> str:
     if value is None or not value.strip():
         raise ProviderFailure(400, f"{label}不能为空")
     return value.strip()
-
-
-def _url(value: str) -> str:
-    url = _required(value, "Base URL").rstrip("/")
-    try:
-        parsed = urlsplit(url)
-        if (
-            parsed.scheme in ("http", "https") and parsed.hostname
-            and parsed.username is None and parsed.password is None
-            and "?" not in url and "#" not in url and not any(char.isspace() for char in url)
-        ):
-            parsed.port  # Validate a supplied port.
-            return url
-    except ValueError:
-        pass
-    raise ProviderFailure(400, "Base URL 须使用 HTTP 或 HTTPS 地址，且仅填写接口根路径")
 
 
 def _chat_row(connection, provider_id: str):
@@ -153,7 +136,7 @@ def _insert_chat(connection, request: ProviderCreate) -> None:
     connection.execute(
         """INSERT INTO llm_providers (id, base_url, api_key_nonce, api_key_ciphertext, model, temperature)
            VALUES (%s, %s, %s, %s, %s, %s)""",
-        (request.id, _url(request.baseUrl), nonce, ciphertext, _required(request.model, "文字模型"), temperature),
+        (request.id, str(request.baseUrl).rstrip("/"), nonce, ciphertext, _required(request.model, "文字模型"), temperature),
     )
 
 
@@ -174,7 +157,7 @@ def seed_environment() -> None:
             embedding = _environment_embedding()
             if embedding:
                 _save_embedding_row(
-                    connection, _url(str(embedding.base_url)), embedding.model,
+                    connection, str(embedding.base_url).rstrip("/"), embedding.model,
                     *_protect_key(connection, embedding.api_key.get_secret_value()),
                 )
 
@@ -215,7 +198,7 @@ def update_provider(provider_id: str, request: ProviderUpdate) -> None:
         connection.execute(
             """UPDATE llm_providers SET base_url = %s, model = %s, temperature = %s,
                       api_key_nonce = %s, api_key_ciphertext = %s WHERE id = %s""",
-            (_url(request.baseUrl) if request.baseUrl is not None else before["base_url"],
+            (str(request.baseUrl).rstrip("/") if request.baseUrl is not None else before["base_url"],
              _required(request.model, "文字模型") if request.model is not None else before["model"],
              request.temperature if request.temperature is not None else before["temperature"],
              nonce, ciphertext, provider_id),
@@ -315,7 +298,7 @@ def save_embedding(request: EmbeddingUpdate) -> list[RebuildTask]:
             nonce, ciphertext = before["api_key_nonce"], before["api_key_ciphertext"]
         else:
             nonce, ciphertext = _protect_key(connection, api_key)
-        url, model = _url(request.baseUrl), _required(request.model, "向量模型")
+        url, model = str(request.baseUrl).rstrip("/"), _required(request.model, "向量模型")
         _save_embedding_row(connection, url, model, nonce, ciphertext)
         if before and (before["base_url"], before["model"]) == (url, model):
             return []

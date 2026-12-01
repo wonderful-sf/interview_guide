@@ -41,8 +41,7 @@ public class HireUJobService {
     private final ObjectMapper json;
 
     /** 按岗位名称、描述或技术标签搜索，并可按单个技术标签筛选。 */
-    public List<JobView> searchPublished(AccountPrincipal candidate, String query, String skillTag) {
-        requireRole(candidate, AccountRole.CANDIDATE);
+    public List<JobView> searchPublished(String query, String skillTag) {
         String text = StringUtils.hasText(query) ? query.trim() : null;
         String selectedTag = StringUtils.hasText(skillTag) ? skillTag.trim() : null;
         LambdaQueryWrapper<HireUJobEntity> filter = Wrappers.<HireUJobEntity>lambdaQuery()
@@ -59,14 +58,12 @@ public class HireUJobService {
     }
 
     /** 返回招聘广场中已发布岗位使用的技术标签。 */
-    public List<String> listPublishedSkillTags(AccountPrincipal candidate) {
-        requireRole(candidate, AccountRole.CANDIDATE);
+    public List<String> listPublishedSkillTags() {
         return jobs.findPublishedSkillTags();
     }
 
     /** 获取求职者可见的岗位详情。 */
-    public JobView getPublished(AccountPrincipal candidate, Long id) {
-        requireRole(candidate, AccountRole.CANDIDATE);
+    public JobView getPublished(Long id) {
         HireUJobEntity job = jobs.selectById(id);
         if (job == null || job.getDeletedAt() != null || job.getStatus() != JobStatus.PUBLISHED) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在或已关闭");
@@ -78,7 +75,6 @@ public class HireUJobService {
 
     /** 获取当前 HR 发布的岗位。 */
     public List<JobView> listMine(AccountPrincipal hr) {
-        requireRole(hr, AccountRole.HR);
         List<HireUJobEntity> mine = jobs.selectList(Wrappers.<HireUJobEntity>lambdaQuery()
                 .eq(HireUJobEntity::getHrAccountId, hr.id())
                 .isNull(HireUJobEntity::getDeletedAt)
@@ -89,7 +85,6 @@ public class HireUJobService {
     /** 创建并立即发布岗位，岗位归当前 HR 账号所有。 */
     @Transactional
     public JobView create(AccountPrincipal hr, JobRequest request) {
-        requireRole(hr, AccountRole.HR);
         validateSalary(request);
         HireUJobEntity job = new HireUJobEntity();
         copy(request, job);
@@ -107,7 +102,6 @@ public class HireUJobService {
     /** 修改当前 HR 自己发布的岗位。 */
     @Transactional
     public JobView update(AccountPrincipal hr, Long id, JobRequest request) {
-        requireRole(hr, AccountRole.HR);
         validateSalary(request);
         HireUJobEntity job = findOwnedJob(hr.id(), id);
         copy(request, job);
@@ -121,7 +115,6 @@ public class HireUJobService {
     /** 开放或关闭当前 HR 自己发布的岗位。 */
     @Transactional
     public JobView setStatus(AccountPrincipal hr, Long id, JobStatus status) {
-        requireRole(hr, AccountRole.HR);
         HireUJobEntity job = findOwnedJob(hr.id(), id);
         job.setStatus(status);
         job.setUpdatedAt(LocalDateTime.now());
@@ -134,7 +127,6 @@ public class HireUJobService {
     /** 撤下当前 HR 的岗位，保留已有会话所需的岗位记录。 */
     @Transactional
     public void delete(AccountPrincipal hr, Long id) {
-        requireRole(hr, AccountRole.HR);
         LocalDateTime now = LocalDateTime.now();
         if (jobs.update(null, Wrappers.<HireUJobEntity>lambdaUpdate()
                 .eq(HireUJobEntity::getId, id)
@@ -231,11 +223,5 @@ public class HireUJobService {
             unique.putIfAbsent(tag.toLowerCase(Locale.ROOT), tag);
         }
         return new ArrayList<>(unique.values());
-    }
-
-    private void requireRole(AccountPrincipal principal, AccountRole role) {
-        if (principal == null || principal.role() != role) {
-            throw new BusinessException(ErrorCode.FORBIDDEN, "当前身份无权访问该岗位");
-        }
     }
 }

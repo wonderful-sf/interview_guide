@@ -78,7 +78,7 @@ class OnlineResumeServiceTests {
         resume.setPublicResume(false);
         when(resumes.selectOne(any())).thenReturn(resume);
 
-        assertThatThrownBy(() -> service.getPublicForHr(new AccountPrincipal(5L, AccountRole.HR, 0), 12L))
+        assertThatThrownBy(() -> service.getPublicForHr(12L))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("在线简历不存在或未公开");
     }

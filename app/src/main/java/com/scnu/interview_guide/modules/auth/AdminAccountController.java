@@ -20,14 +20,13 @@ public class AdminAccountController {
     private final AdminAccountService accounts;
 
     @GetMapping
-    public Result<List<AdminAccountView>> list(@AuthenticationPrincipal AccountPrincipal actor) {
-        return Result.success(accounts.listAccounts(actor));
+    public Result<List<AdminAccountView>> list() {
+        return Result.success(accounts.listAccounts());
     }
 
     @PostMapping
-    public Result<AdminAccountView> create(@AuthenticationPrincipal AccountPrincipal actor,
-                                           @Valid @RequestBody CreateAdminRequest request) {
-        return Result.success(accounts.createAdmin(actor, request));
+    public Result<AdminAccountView> create(@Valid @RequestBody CreateAdminRequest request) {
+        return Result.success(accounts.createAdmin(request));
     }
 
     @PatchMapping("/{id}/enabled")

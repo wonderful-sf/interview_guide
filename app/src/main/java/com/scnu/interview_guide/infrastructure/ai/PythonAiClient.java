@@ -179,7 +179,12 @@ public class PythonAiClient {
                     .onStatus(status -> !status.is2xxSuccessful(), (ignored, response) -> {
                         byte[] body = response.getBody().readNBytes(ERROR_BODY_LIMIT);
                         var failure = upstreamFailure(requestId, path, response.getStatusCode().value(), body);
-                        if (providerRequest) throw providerFailure(body);
+                        if (providerRequest) {
+                            if (response.getStatusCode().value() == 422) {
+                                throw new BusinessException(ErrorCode.BAD_REQUEST, "模型配置字段无效，请检查 Base URL 和模型参数");
+                            }
+                            throw providerFailure(body);
+                        }
                         throw failure;
                     })
                     .body(resultType);

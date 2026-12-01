@@ -7,7 +7,6 @@ import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.modules.auth.dto.AdminAccountView;
 import com.scnu.interview_guide.modules.auth.dto.CreateAdminRequest;
 import com.scnu.interview_guide.modules.auth.entity.AccountEntity;
-import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
 import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import lombok.RequiredArgsConstructor;
@@ -29,23 +28,20 @@ public class AdminAccountService {
     private final FileStorageService storage;
 
     /** 返回平台账号列表，不包含任何密码字段。 */
-    public List<AdminAccountView> listAccounts(AccountPrincipal actor) {
-        requireAdmin(actor);
+    public List<AdminAccountView> listAccounts() {
         return mapper.selectList(Wrappers.<AccountEntity>lambdaQuery().orderByDesc(AccountEntity::getId))
                 .stream().map(this::toView).toList();
     }
 
     /** 由当前管理员创建一个独立的平台管理员账号。 */
     @Transactional
-    public AdminAccountView createAdmin(AccountPrincipal actor, CreateAdminRequest request) {
-        requireAdmin(actor);
+    public AdminAccountView createAdmin(CreateAdminRequest request) {
         return toView(accounts.createAdmin(request));
     }
 
     /** 启用或停用账号；当前管理员不能停用自己。 */
     @Transactional
     public AdminAccountView setEnabled(AccountPrincipal actor, Long accountId, boolean enabled) {
-        requireAdmin(actor);
         if (!enabled && actor.id().equals(accountId)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "不能停用当前管理员账号");
         }
@@ -66,7 +62,6 @@ public class AdminAccountService {
     /** 删除其他平台账号及其所属岗位，提交后清理账号头像。 */
     @Transactional
     public void deleteAccount(AccountPrincipal actor, Long accountId) {
-        requireAdmin(actor);
         if (actor.id().equals(accountId)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "不能删除当前管理员账号");
         }
@@ -91,12 +86,6 @@ public class AdminAccountService {
                     }
                 }
             });
-        }
-    }
-
-    private void requireAdmin(AccountPrincipal actor) {
-        if (actor == null || actor.role() != AccountRole.ADMIN) {
-            throw new BusinessException(ErrorCode.FORBIDDEN, "仅平台管理员可以管理账号");
         }
     }
 

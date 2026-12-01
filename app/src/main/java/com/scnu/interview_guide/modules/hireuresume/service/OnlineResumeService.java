@@ -32,7 +32,6 @@ public class OnlineResumeService {
 
     /** 获取当前求职者的在线简历；首次进入时返回空表单。 */
     public OnlineResumeView getMine(AccountPrincipal candidate) {
-        requireRole(candidate, AccountRole.CANDIDATE);
         OnlineResumeEntity resume = findByCandidate(candidate.id());
         return resume == null ? empty(candidate.id()) : toView(resume, requireCandidate(candidate.id()));
     }
@@ -40,7 +39,6 @@ public class OnlineResumeService {
     /** 保存在线简历；填写至少一项求职意向后默认公开。 */
     @Transactional
     public OnlineResumeView save(AccountPrincipal candidate, OnlineResumeRequest request) {
-        requireRole(candidate, AccountRole.CANDIDATE);
         List<String> intentions = normalizeTags(request.jobIntentions(), 20);
         if (intentions.isEmpty()) throw bad("请至少填写一个求职意向");
         validatePeriods(request);
@@ -69,8 +67,7 @@ public class OnlineResumeService {
     }
 
     /** 搜索已公开且填写了求职意向的在线简历。 */
-    public List<OnlineResumeView> searchForHr(AccountPrincipal hr, String query, String tag) {
-        requireRole(hr, AccountRole.HR);
+    public List<OnlineResumeView> searchForHr(String query, String tag) {
         String keyword = StringUtils.hasText(query) ? query.trim() : null;
         String selectedTag = StringUtils.hasText(tag) ? tag.trim() : null;
         LambdaQueryWrapper<OnlineResumeEntity> filter = Wrappers.<OnlineResumeEntity>lambdaQuery()
@@ -90,8 +87,7 @@ public class OnlineResumeService {
     }
 
     /** 获取 HR 可见的求职者在线简历，不返回联系方式。 */
-    public OnlineResumeView getPublicForHr(AccountPrincipal hr, Long candidateId) {
-        requireRole(hr, AccountRole.HR);
+    public OnlineResumeView getPublicForHr(Long candidateId) {
         OnlineResumeEntity resume = findByCandidate(candidateId);
         if (resume == null || !resume.isPublicResume() || activeCandidate(candidateId) == null
                 || readTags(resume.getJobIntentions()).isEmpty()) {
@@ -101,8 +97,7 @@ public class OnlineResumeService {
     }
 
     /** 在聊天页面展示仍公开的在线简历；联系方式始终由沟通服务单独授权。 */
-    public OnlineResumeView getVisibleForConversation(AccountPrincipal hr, Long candidateId) {
-        requireRole(hr, AccountRole.HR);
+    public OnlineResumeView getVisibleForConversation(Long candidateId) {
         OnlineResumeEntity resume = findByCandidate(candidateId);
         if (resume == null || !resume.isPublicResume() || activeCandidate(candidateId) == null
                 || readTags(resume.getJobIntentions()).isEmpty()) return null;
@@ -182,10 +177,6 @@ public class OnlineResumeService {
 
     private boolean invalidPeriod(java.time.LocalDate start, java.time.LocalDate end) {
         return start != null && end != null && end.isBefore(start);
-    }
-
-    private void requireRole(AccountPrincipal account, AccountRole role) {
-        if (account == null || account.role() != role) throw new BusinessException(ErrorCode.FORBIDDEN, "当前身份不能访问该简历");
     }
 
     private static BusinessException bad(String message) {

@@ -52,17 +52,6 @@ class HireUJobServiceTests {
     }
 
     @Test
-    void candidateCannotCreateHrOwnedJob() {
-        var candidate = new AccountPrincipal(3L, AccountRole.CANDIDATE, 0);
-
-        assertThatThrownBy(() -> service.create(candidate, request()))
-                .isInstanceOf(BusinessException.class)
-                .hasMessage("当前身份无权访问该岗位");
-
-        verify(jobs, never()).insert(any(HireUJobEntity.class));
-    }
-
-    @Test
     void hrCannotUpdateJobOwnedByAnotherAccount() {
         var hr = new AccountPrincipal(5L, AccountRole.HR, 0);
         when(jobs.selectOne(any())).thenReturn(null);
@@ -84,18 +73,6 @@ class HireUJobServiceTests {
         verify(jobs).update(isNull(), argThat(update ->
                 update.getSqlSet().contains("deleted_at=") && update.getSqlSet().contains("status=")));
         verify(jobs, never()).delete(any());
-    }
-
-    @Test
-    void candidateCannotDeleteHrOwnedJob() {
-        var candidate = new AccountPrincipal(3L, AccountRole.CANDIDATE, 0);
-
-        assertThatThrownBy(() -> service.delete(candidate, 99L))
-                .isInstanceOf(BusinessException.class)
-                .hasMessage("当前身份无权访问该岗位");
-
-        verify(jobs, never()).delete(any());
-        verify(jobs, never()).update(isNull(), any());
     }
 
     @Test

@@ -2,6 +2,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
+from app.core.model_client import ModelBaseUrl
+
 ProviderId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 
 
@@ -19,7 +21,7 @@ class ProviderList(BaseModel):
 
 
 class ProviderUpdate(BaseModel):
-    baseUrl: str | None = Field(default=None, max_length=1000)
+    baseUrl: ModelBaseUrl | None = None
     apiKey: SecretStr | None = None
     model: str | None = Field(default=None, max_length=200)
     temperature: float | None = Field(default=None, ge=0, le=2)
@@ -27,7 +29,7 @@ class ProviderUpdate(BaseModel):
 
 class ProviderCreate(BaseModel):
     id: ProviderId
-    baseUrl: str = Field(max_length=1000)
+    baseUrl: ModelBaseUrl
     apiKey: SecretStr
     model: str = Field(max_length=200)
     temperature: float | None = Field(default=None, ge=0, le=2)
@@ -49,7 +51,7 @@ class EmbeddingConfigResult(BaseModel):
 
 
 class EmbeddingUpdate(BaseModel):
-    baseUrl: str = Field(max_length=1000)
+    baseUrl: ModelBaseUrl
     model: str = Field(max_length=200)
     apiKey: SecretStr | None = None
     rebuild: bool

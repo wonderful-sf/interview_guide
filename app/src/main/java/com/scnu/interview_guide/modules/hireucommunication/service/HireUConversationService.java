@@ -66,7 +66,6 @@ public class HireUConversationService {
     /** 求职者从已发布岗位发起沟通，并将个人招呼语作为第一条消息。 */
     @Transactional
     public Long startForCandidate(AccountPrincipal candidate, Long jobId) {
-        requireRole(candidate, AccountRole.CANDIDATE);
         HireUJobEntity job = requirePublishedJob(jobId);
         AccountEntity hr = requireActiveHr(job.getHrAccountId());
         HireUConversationEntity existing = findByCandidateJob(candidate.id(), jobId);
@@ -84,9 +83,8 @@ public class HireUConversationService {
     /** HR 从公开简历发起沟通，必须选择自己已发布的岗位。 */
     @Transactional
     public Long startForHr(AccountPrincipal hr, Long candidateId, Long jobId) {
-        requireRole(hr, AccountRole.HR);
         requireActiveCandidate(candidateId);
-        resumes.getPublicForHr(hr, candidateId);
+        resumes.getPublicForHr(candidateId);
         HireUJobEntity job = requirePublishedJob(jobId);
         if (!Objects.equals(job.getHrAccountId(), hr.id())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "请选择自己发布的岗位");
@@ -106,7 +104,6 @@ public class HireUConversationService {
     /** 返回当前 HR 或求职者最近的会话，包含已结束会话。 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<ConversationListItem> list(AccountPrincipal principal) {
-        requireCommunicationRole(principal);
         LambdaQueryWrapper<HireUConversationEntity> filter = Wrappers.lambdaQuery();
         if (principal.role() == AccountRole.HR) filter.eq(HireUConversationEntity::getHrAccountId, principal.id());
         else filter.eq(HireUConversationEntity::getCandidateAccountId, principal.id());
@@ -200,7 +197,6 @@ public class HireUConversationService {
     /** HR 在完成双向沟通后申请求职者发送简历文件。 */
     @Transactional
     public ConversationView requestResume(AccountPrincipal hr, Long id) {
-        requireRole(hr, AccountRole.HR);
         HireUConversationEntity conversation = requireConversation(hr, id, true);
         requireActionAvailable(hr, conversation, conversation.getResumeStatus());
         conversation.setResumeStatus("PENDING");
@@ -255,7 +251,6 @@ public class HireUConversationService {
     }
 
     private HireUConversationEntity requireResumeSend(AccountPrincipal candidate, Long id, boolean responding, boolean lock) {
-        requireRole(candidate, AccountRole.CANDIDATE);
         HireUConversationEntity conversation = requireConversation(candidate, id, lock);
         if (responding) {
             requirePendingResponse(candidate, conversation, conversation.getResumeStatus(), conversation.getResumeRequestedBy());
@@ -267,7 +262,6 @@ public class HireUConversationService {
 
     /** 仅对话所属 HR 可下载，兼容历史对话中已分享的在线简历。 */
     public SharedResumeDownload downloadSharedResume(AccountPrincipal hr, Long id) {
-        requireRole(hr, AccountRole.HR);
         HireUConversationEntity conversation = requireConversation(hr, id, false);
         if (!"SHARED".equals(conversation.getResumeStatus()) || !actionsUnlocked(conversation)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "求职者尚未发送简历");
@@ -310,7 +304,6 @@ public class HireUConversationService {
     }
 
     private HireUConversationEntity requireConversation(AccountPrincipal principal, Long id, boolean lock) {
-        requireCommunicationRole(principal);
         LambdaQueryWrapper<HireUConversationEntity> filter = Wrappers.<HireUConversationEntity>lambdaQuery()
                 .eq(HireUConversationEntity::getId, id)
                 .and(query -> query.eq(HireUConversationEntity::getCandidateAccountId, principal.id())
@@ -355,16 +348,6 @@ public class HireUConversationService {
         AccountEntity account = accounts.selectById(id);
         if (account == null || !account.isEnabled()) throw new BusinessException(ErrorCode.NOT_FOUND, "账号不可用");
         return account;
-    }
-
-    private void requireCommunicationRole(AccountPrincipal principal) {
-        if (principal == null || (principal.role() != AccountRole.CANDIDATE && principal.role() != AccountRole.HR)) {
-            throw new BusinessException(ErrorCode.FORBIDDEN, "当前身份不能访问沟通");
-        }
-    }
-
-    private void requireRole(AccountPrincipal principal, AccountRole role) {
-        if (principal == null || principal.role() != role) throw new BusinessException(ErrorCode.FORBIDDEN, "当前身份不能执行此操作");
     }
 
     private void requireActive(HireUConversationEntity conversation) {
@@ -455,7 +438,7 @@ public class HireUConversationService {
                         message.getMessageType(), message.getContent(), message.getCreatedAt())).toList();
         ContactView contacts = "SHARED".equals(conversation.getContactStatus()) && candidate != null && owner != null
                 ? new ContactView(candidate.getPhone(), candidate.getWechat(), owner.getPhone(), owner.getWechat()) : null;
-        OnlineResumeView resume = hr ? resumes.getVisibleForConversation(principal, conversation.getCandidateAccountId()) : null;
+        OnlineResumeView resume = hr ? resumes.getVisibleForConversation(conversation.getCandidateAccountId()) : null;
         HireUMessageEntity latestSpoken = latestTextWhileAwaitingReply(conversation);
         return new ConversationView(conversation.getId(), conversation.getStatus(), peerId,
                 hr ? AccountRole.CANDIDATE.name() : AccountRole.HR.name(),

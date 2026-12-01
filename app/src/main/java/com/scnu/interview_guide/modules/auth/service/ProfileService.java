@@ -47,12 +47,8 @@ public class ProfileService {
     /** 修改资料；省略可选字段时保留原值，传入空字符串时清空。 */
     @Transactional
     public ProfileView updateProfile(AccountPrincipal principal, ProfileUpdateRequest request) {
-        AccountPolicy.validateUsername(request.username());
         String username = AccountPolicy.normalizeUsername(request.username());
         String nickname = request.nickname().trim();
-        if (nickname.isEmpty() || nickname.length() > 64) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "昵称长度须为 1–64 个字符");
-        }
 
         try {
             AccountEntity account = requireAccount(principal.id());
