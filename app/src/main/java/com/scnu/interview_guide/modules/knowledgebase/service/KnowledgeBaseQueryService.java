@@ -50,7 +50,7 @@ public class KnowledgeBaseQueryService {
         long start = System.nanoTime();
         String result = "error";
         try {
-            var context = prepare(request, List.of());
+            var context = prepare(request, List.of(), false);
             String answer = NO_RESULT_RESPONSE;
             if (!context.documents().isEmpty()) {
                 long generationStart = System.nanoTime();
@@ -80,12 +80,21 @@ public class KnowledgeBaseQueryService {
 
     /** 惰性执行范围检索，再透传真实模型增量；取消订阅会传递到上游HTTP流。 */
     public Flux<String> answerQuestionStream(QueryRequest request, List<RagMessage> history) {
+        return answerQuestionStream(request, history, false);
+    }
+
+    /** 会话已在落消息前校验范围，直接进入检索。 */
+    Flux<String> answerQuestionStreamForValidatedScope(QueryRequest request, List<RagMessage> history) {
+        return answerQuestionStream(request, history, true);
+    }
+
+    private Flux<String> answerQuestionStream(QueryRequest request, List<RagMessage> history, boolean scopeValidated) {
         return Flux.defer(() -> {
             long start = System.nanoTime();
             var result = new AtomicReference<>("cancel");
             return Flux.defer(() -> {
                 List<RagMessage> recentHistory = recentHistory(history);
-                var context = prepare(request, recentHistory);
+                var context = prepare(request, recentHistory, scopeValidated);
                 if (context.documents().isEmpty()) return Flux.just(NO_RESULT_RESPONSE);
                 long generationStart = System.nanoTime();
                 var raw = pythonAi.streamKnowledgeAnswer(answerInput(
@@ -140,13 +149,7 @@ public class KnowledgeBaseQueryService {
     }
 
     /** 复用同步/流式请求的校验、范围检索、名称和短事务计数。 */
-    private QueryContext prepare(QueryRequest request, List<RagMessage> history) {
-        if (request == null || request.question() == null || request.question().isBlank()
-                || request.question().length() > 20000
-                || request.knowledgeBaseIds() == null || request.knowledgeBaseIds().isEmpty()
-                || request.knowledgeBaseIds().stream().anyMatch(id -> id == null || id <= 0)) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择知识库并填写不超过20000字符的问题");
-        }
+    private QueryContext prepare(QueryRequest request, List<RagMessage> history, boolean scopeValidated) {
         var vectorService = vectorProvider.getIfAvailable();
         if (vectorService == null) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "知识库问答需要先启用Embedding配置");
@@ -157,7 +160,7 @@ public class KnowledgeBaseQueryService {
             // 校验先于模型请求；所有候选共用同一向量空间，不能在两路之间切换模型。
             var documents = modelAccess.read(() -> {
                 checkInterrupted();
-                vectorService.validateScope(ids);
+                if (!scopeValidated) vectorService.validateScope(ids);
                 String rewritten = rewriteQuestion(question, history);
                 checkInterrupted();
                 return retrieve(vectorService, ids, question, rewritten);

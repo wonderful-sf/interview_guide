@@ -97,11 +97,14 @@ def _read_hits(options: VectorQuery, vector: list[float], version: int) -> Vecto
         ).fetchone()["vector_space_version"]
         if current != version:
             raise HTTPException(status_code=409, detail="向量模型已切换，请重试检索")
-        # 只查选中知识库的正式分块。余弦距离越小越相似，分数为 1 减去距离。
+        # 检索时排除已删除或正在重建的文档与尚未激活的分块。
         rows = connection.execute(
             """SELECT id, content AS text, metadata, 1 - (embedding <=> %s::public.vector) AS score
                FROM vector_store
-               WHERE metadata->>'kb_id' = ANY(%s)
+               WHERE metadata->>'kb_id' IN (
+                   SELECT id::text FROM public.knowledge_bases
+                   WHERE id = ANY(%s) AND vector_status = 'COMPLETED'
+               )
                  AND NOT (metadata ? 'kb_vector_job_id')
                  AND (embedding <=> %s::public.vector) <= %s
                ORDER BY embedding <=> %s::public.vector

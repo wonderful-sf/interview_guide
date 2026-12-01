@@ -113,7 +113,8 @@ public class RagChatSessionService {
         return Flux.usingWhen(
                 Mono.fromCallable(() -> prepareTurn(accountId, id, question))
                         .doOnNext(turn -> activeTurns.put(turn.sessionId(), turn)).subscribeOn(Schedulers.boundedElastic()),
-                turn -> queryService.answerQuestionStream(new QueryRequest(turn.ids(), turn.question()), turn.history())
+                turn -> queryService.answerQuestionStreamForValidatedScope(
+                                new QueryRequest(turn.ids(), turn.question()), turn.history())
                         .doOnNext(turn.content()::append)
                         .takeUntilOther(turn.cancelSignal().asMono())
                         // 整轮最长180秒，不因不断收到分块而无限延长。
@@ -138,9 +139,6 @@ public class RagChatSessionService {
 
     /** 先锁会话再分配连续序号，历史只取当前轮之前最近五个成功问答对。 */
     private Turn prepareTurn(Long accountId, Long id, String question) {
-        if (question == null || question.isBlank() || question.length() > 20000) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "请填写不超过20000字符的问题");
-        }
         return transactions.execute(status -> {
             var session = required(accountId, id); ensureIdle(id);
             List<Long> ids = validKnowledgeBases(sessions.knowledgeBaseIds(id));
@@ -192,9 +190,9 @@ public class RagChatSessionService {
         }
     }
 
-    /** 只接受非空、正数且已向量化的文档，去重保留选择顺序。 */
+    /** 确认会话至少关联一个已向量化的文档，并去重保留选择顺序。 */
     private List<Long> validKnowledgeBases(List<Long> selected) {
-        if (selected == null || selected.isEmpty() || selected.stream().anyMatch(id -> id == null || id <= 0)) {
+        if (selected.isEmpty()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择已完成向量化的知识库");
         }
         var ids = selected.stream().distinct().toList();

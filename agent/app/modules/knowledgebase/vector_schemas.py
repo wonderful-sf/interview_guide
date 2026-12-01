@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, JsonValue, StringConstraints, model_valid
 from app.core.model_client import NonBlank, TimedCall
 
 KnowledgeId = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]*$")]
+SearchKnowledgeId = Annotated[int, Field(gt=0, le=2**63 - 1)]
 
 
 class SplitRequest(BaseModel):
@@ -49,6 +50,6 @@ class StoredChunks(BaseModel):
 
 class VectorQuery(TimedCall):
     query: NonBlank
-    kbIds: list[KnowledgeId] = Field(min_length=1)
+    kbIds: list[SearchKnowledgeId] = Field(min_length=1)
     topK: int = Field(gt=0)
     minScore: float = Field(ge=0, le=1)

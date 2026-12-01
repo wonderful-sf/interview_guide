@@ -15,9 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /** 向量入库与相似度检索；模型调用不占用数据库事务。 */
 @Slf4j
@@ -38,56 +36,29 @@ public class KnowledgeBaseVectorService {
 
     /**
      * 将问题向量化并检索选中知识库的正式分块，返回正文、来源 metadata 和相似度分数。
-     * 空范围或未完成文档会被拒绝，不允许无过滤检索临时数据；未命中返回空列表。
+     * Python 在检索时只读取指定范围内仍处于完成状态的正式分块。
      */
     public List<VectorChunk> similaritySearch(String query, List<Long> knowledgeBaseIds, int topK, double minScore) {
         return modelAccess.read(() -> searchInternal(query,knowledgeBaseIds,topK,minScore));
     }
 
     /** 同一次检索持有模型读锁，避免查询向量生成后默认模型和正式向量被切换。 */
-    private List<VectorChunk> searchInternal(String query,List<Long> knowledgeBaseIds,int topK,double minScore) {
-        if (query == null || query.isBlank() || knowledgeBaseIds == null || knowledgeBaseIds.isEmpty()
-                || knowledgeBaseIds.stream().anyMatch(id -> id == null || id <= 0)
-                || topK < 1 || !Double.isFinite(minScore) || minScore < 0 || minScore > 1) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "问题、知识库范围或检索参数无效");
-        }
-        List<Long> ids = knowledgeBaseIds.stream().distinct().toList();
+    private List<VectorChunk> searchInternal(String query, List<Long> ids, int topK, double minScore) {
         try {
-            if (completedIds(ids).size() != ids.size()) {
-                throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择存在且已完成向量化的知识库");
-            }
-            var hits = pythonAi.searchKnowledgeVectors(query.trim(), ids.stream().map(Object::toString).toList(),
-                    topK, minScore);
-            if (hits == null || hits.isEmpty()) return List.of();
-
-            // 模型等待期间可能删除或重新向量化，返回前重新检查，避免交出已失效文档的旧分块。
-            Set<String> ready = completedIds(ids);
-            return hits.stream()
-                    .filter(doc -> ready.contains(doc.metadata().get("kb_id")))
-                    .filter(doc -> !doc.metadata().containsKey("kb_vector_job_id"))
-                    .limit(topK).toList();
-        } catch (BusinessException error) {
-            throw error;
+            return pythonAi.searchKnowledgeVectors(query.trim(), ids.stream().map(Object::toString).toList(), topK, minScore);
         } catch (RuntimeException error) {
             log.warn("知识库向量检索失败: kbCount={}", ids.size(), error);
             throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED, "向量检索失败，请稍后重试");
         }
     }
 
-    /** 只读取选中文档的完成状态与编号，不加载大段正文，也不更新访问或提问次数。 */
+    /** 在发起模型请求前确认选中文档均已完成向量化。 */
     public void validateScope(List<Long> ids) {
-        if (completedIds(ids).size() != ids.size()) {
+        if (ids.isEmpty() || knowledgeBaseMapper.selectCount(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
+                .in(KnowledgeBaseEntity::getId, ids)
+                .eq(KnowledgeBaseEntity::getVectorStatus, "COMPLETED")) != ids.size()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择存在且已完成向量化的知识库");
         }
-    }
-
-    /** 只查询完成编号，供改写前校验及检索后复核。 */
-    private Set<String> completedIds(List<Long> ids) {
-        return knowledgeBaseMapper.selectList(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
-                        .select(KnowledgeBaseEntity::getId)
-                        .in(KnowledgeBaseEntity::getId, ids)
-                        .eq(KnowledgeBaseEntity::getVectorStatus, "COMPLETED"))
-                .stream().map(entity -> entity.getId().toString()).collect(Collectors.toSet());
     }
 
     /** 为已保存文档生成向量；全部批次成功才替换旧结果，返回实际分块数。 */

@@ -13,7 +13,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -61,15 +60,11 @@ class KnowledgeBaseQueryTests {
         when(lists.getKnowledgeBaseNames(List.of(1L))).thenReturn(List.of("笔记"));
     }
 
-    @Test void invalidDirectCallsAndDisabledEmbeddingFailBeforeSideEffects() throws Exception {
+    @Test void disabledEmbeddingFailsBeforeSideEffects() throws Exception {
         var service = service(false, "should not be used");
-        for (QueryRequest request : Arrays.asList(null, new QueryRequest(null, "事务"),
-                new QueryRequest(List.of(), "事务"), new QueryRequest(Arrays.asList(1L, null), "事务"),
-                new QueryRequest(List.of(0L), "事务"), new QueryRequest(List.of(1L), null),
-                new QueryRequest(List.of(1L), " \n"), new QueryRequest(List.of(1L), "事务"))) {
-            assertThatThrownBy(() -> service.queryKnowledgeBase(request)).isInstanceOfSatisfying(BusinessException.class,
-                    error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST));
-        }
+        assertThatThrownBy(() -> service.queryKnowledgeBase(new QueryRequest(List.of(1L), "事务")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST));
         verifyNoInteractions(vectors, lists, persistence); assertThat(calls.get()).isZero();
     }
 
@@ -92,8 +87,8 @@ class KnowledgeBaseQueryTests {
         var service = service(true, "should not be used");
         assertThat(service.queryKnowledgeBase(new QueryRequest(List.of(1L), "事务")).answer()).contains("未检索到相关信息");
         assertThat(calls.get()).isZero();
-        when(vectors.similaritySearch("事务", List.of(1L), 20, .25))
-                .thenThrow(new BusinessException(ErrorCode.BAD_REQUEST, "请选择已完成文档"));
+        doThrow(new BusinessException(ErrorCode.BAD_REQUEST, "请选择已完成文档"))
+                .when(vectors).validateScope(List.of(1L));
         assertThatThrownBy(() -> service.queryKnowledgeBase(new QueryRequest(List.of(1L), "事务")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST));

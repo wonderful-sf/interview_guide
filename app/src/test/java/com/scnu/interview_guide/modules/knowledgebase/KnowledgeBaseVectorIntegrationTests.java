@@ -398,15 +398,15 @@ class KnowledgeBaseVectorIntegrationTests {
     }
 
     @Test
-    void unfinishedOrMissingKnowledgeBasesRejectSearchWithoutModelCall() {
+    void unfinishedOrMissingKnowledgeBasesFailScopeValidationWithoutModelCall() {
         var entity = saved("Java事务保证数据一致性。");
         for (String status : List.of("NOT_INDEXED", "PENDING", "PROCESSING", "FAILED")) {
             jdbc.update("UPDATE knowledge_bases SET vector_status=? WHERE id=?", status, entity.getId());
-            assertThatThrownBy(() -> service.similaritySearch("事务", List.of(entity.getId()), 8, .28))
+            assertThatThrownBy(() -> service.validateScope(List.of(entity.getId())))
                     .isInstanceOfSatisfying(BusinessException.class,
                             error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST));
         }
-        assertThatThrownBy(() -> service.similaritySearch("事务", List.of(Long.MAX_VALUE), 8, .28))
+        assertThatThrownBy(() -> service.validateScope(List.of(Long.MAX_VALUE)))
                 .isInstanceOf(BusinessException.class);
         assertThat(CALLS.get()).isZero();
     }
