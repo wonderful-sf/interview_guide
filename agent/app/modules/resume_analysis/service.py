@@ -1,21 +1,15 @@
-from asyncio import timeout
 from pathlib import Path
 
-from langchain_core.output_parsers import PydanticOutputParser
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_openai import ChatOpenAI
+from fastapi import Request
 
-from app.modules.resume_analysis.schemas import ResumeAnalysisResult
+from app.core.generation import structured_result
+from app.modules.resume_analysis.schemas import ResumeAnalysisRequest, ResumeAnalysisResult
 
 PROMPTS = Path(__file__).with_name("prompts")
-OUTPUT = PydanticOutputParser(pydantic_object=ResumeAnalysisResult)
-PROMPT = ChatPromptTemplate.from_messages([
-    ("system", (PROMPTS / "resume-analysis-system.st").read_text(encoding="utf-8")),
-    ("human", (PROMPTS / "resume-analysis-user.st").read_text(encoding="utf-8") + "\n\n{format_instructions}"),
-]).partial(format_instructions=OUTPUT.get_format_instructions())
+SYSTEM = (PROMPTS / "resume-analysis-system.st").read_text(encoding="utf-8")
+USER = (PROMPTS / "resume-analysis-user.st").read_text(encoding="utf-8")
 
 
-async def analyze_resume(model: ChatOpenAI, resume_text: str, timeout_seconds: float) -> ResumeAnalysisResult:
-    chain = PROMPT | model | OUTPUT
-    async with timeout(timeout_seconds):
-        return await chain.ainvoke({"resumeText": resume_text})
+async def analyze_resume(request: Request, options: ResumeAnalysisRequest) -> ResumeAnalysisResult:
+    user = USER.format(resumeText=options.resume_text)
+    return await structured_result(request, options, SYSTEM, user, ResumeAnalysisResult)

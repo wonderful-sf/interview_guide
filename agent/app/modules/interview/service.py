@@ -25,12 +25,7 @@ QUESTION_TEMPLATES = {
 }
 EVALUATION_SYSTEM = (PROMPTS / "interview-evaluation-system.st").read_text(encoding="utf-8")
 EVALUATION_USER = (PROMPTS / "interview-evaluation-user.st").read_text(encoding="utf-8")
-SKILL_ONLY = """
-# 通用面试模式
-请出该方向的标准面试题，直接考察技术能力。
-不要以“你在简历中提到”或“你在项目中”暗示存在简历。
-"""
-SUMMARY_SYSTEM = "基于逐题评价总结面试表现，不编造经历，给出整体反馈、优势和改进方向。"
+SUMMARY_SYSTEM = (PROMPTS / "interview-summary-system.st").read_text(encoding="utf-8")
 
 
 async def parse_jd(request: Request, options: GenerationRequest[JdInput]) -> JdCategories:
@@ -43,8 +38,6 @@ async def generate_questions(
 ) -> InterviewQuestions:
     context = options.input
     system, user = QUESTION_TEMPLATES[context.source]
-    if context.source == "skill":
-        system += SKILL_ONLY
     return await structured_result(
         request, options, system + context.persona, user.format_map(context.model_dump()), InterviewQuestions
     )

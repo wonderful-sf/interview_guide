@@ -1,9 +1,10 @@
 from asyncio import timeout
+from contextlib import asynccontextmanager
 from typing import Generic, TypeVar
 
 from fastapi import HTTPException, Request
 from langchain_core.exceptions import OutputParserException
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import PydanticOutputParser
 from openai import APITimeoutError, OpenAIError
 from pydantic import BaseModel
@@ -24,6 +25,28 @@ class GenerationRequest(TimedCall, Generic[Input]):
     input: Input
 
 
+@asynccontextmanager
+async def generation_timeout(options: TimedCall):
+    try:
+        async with timeout(options.timeout_seconds):
+            yield
+    except (TimeoutError, APITimeoutError) as error:
+        log.exception("Model generation timed out")
+        raise HTTPException(status_code=504, detail="模型调用超时") from error
+    except OutputParserException as error:
+        log.exception("Model returned invalid structured output")
+        raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from error
+    except OpenAIError as error:
+        log.exception("Model generation failed")
+        raise HTTPException(status_code=502, detail="模型调用失败") from error
+
+
+async def complete_text(request: Request, options: TimedCall, messages: list[BaseMessage]) -> str:
+    async with generation_timeout(options):
+        model = await chat_model(request, options)
+        return (await model.ainvoke(messages)).text
+
+
 async def structured_result(
     request: Request,
     options: TimedCall,
@@ -36,16 +59,6 @@ async def structured_result(
         SystemMessage(content=system + "\n\n" + DATA_INSTRUCTION),
         HumanMessage(content=user + "\n\n" + parser.get_format_instructions()),
     ]
-    try:
-        async with timeout(options.timeout_seconds):
-            model = await chat_model(request, options)
-            return await (model | parser).ainvoke(messages)
-    except (TimeoutError, APITimeoutError) as error:
-        log.exception("Structured generation failed")
-        raise HTTPException(status_code=504, detail="模型调用超时") from error
-    except OutputParserException as error:
-        log.exception("Structured generation failed")
-        raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from error
-    except OpenAIError as error:
-        log.exception("Structured generation failed")
-        raise HTTPException(status_code=502, detail="模型调用失败") from error
+    async with generation_timeout(options):
+        model = await chat_model(request, options)
+        return await (model | parser).ainvoke(messages)

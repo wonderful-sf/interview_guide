@@ -30,6 +30,9 @@ EVAL = {
 }
 INTERVIEW_RESULTS = {
     "invite": INVITATION, "jd": JD, "questions": QUESTIONS, "evaluation": EVAL, "summary": SUMMARY,
+    "invite-invalid-date": {**INVITATION, "interviewTime": "2026/12/01 14:00"},
+    "invite-invalid-round": {**INVITATION, "roundNumber": "二"},
+    "invite-out-of-range": {**INVITATION, "roundNumber": 11},
     "evaluation-invalid": {**EVAL, "questionEvaluations": [{**EVAL["questionEvaluations"][0], "score": 101}]},
 }
 
@@ -165,7 +168,7 @@ class PhaseOneTests(unittest.TestCase):
         for model in ("invalid-score", "missing-score"):
             result = self.score(model)
             self.assertEqual(result.status_code, 502)
-            self.assertEqual(result.json(), {"detail": "模型返回的评分格式无效"})
+            self.assertEqual(result.json(), {"detail": "模型返回的结构化结果无效"})
 
     def test_score_times_out_with_one_model_call(self):
         result = self.score("slow", timeoutMs=350)
@@ -194,6 +197,13 @@ class PhaseOneTests(unittest.TestCase):
                 self.assertIn(expected_prompt, self.provider.requests[-1][2]["messages"][1]["content"])
         self.assertEqual(self.post("/internal/v1/ai/interview-evaluation", "evaluation-invalid",
             input=cases[-2][1]).status_code, 502)
+
+    def test_invitation_rejects_invalid_date_and_round_at_model_boundary(self):
+        for model in ("invite-invalid-date", "invite-invalid-round", "invite-out-of-range"):
+            with self.subTest(model=model):
+                result = self.post("/internal/v1/ai/interview-invite", model,
+                    input={"referenceDate": "2026-11-30", "inviteText": "明天下午面试"})
+                self.assertEqual(result.status_code, 502)
 
     def test_assistant_passes_role_and_ordered_history_to_the_chat_model(self):
         path = "/internal/v1/ai/assistant-reply"
