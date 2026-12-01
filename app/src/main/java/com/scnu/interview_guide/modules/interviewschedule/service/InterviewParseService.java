@@ -1,7 +1,5 @@
 package com.scnu.interview_guide.modules.interviewschedule.service;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
-import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interviewschedule.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interviewschedule.dto.InterviewParseDTO;
@@ -27,7 +25,6 @@ import java.util.Set;
 public class InterviewParseService {
 
     private final PythonAiClient pythonAi;
-    private final PromptSanitizer promptSanitizer;
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter
             .ofPattern("uuuu-MM-dd H:mm").withResolverStyle(ResolverStyle.STRICT);
@@ -56,11 +53,8 @@ public class InterviewParseService {
      */
     private CreateInterviewRequest parseWithAI(String rawText) {
         try {
-            String safeText = promptSanitizer.sanitize(rawText);
-            String boundedText = PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n"
-                    + promptSanitizer.wrapWithDelimiters("parse-input", safeText);
             InterviewParseDTO dto = pythonAi.generate("interview-invite",
-                    Map.of("referenceDate", LocalDate.now().toString(), "inviteText", boundedText),
+                    Map.of("referenceDate", LocalDate.now().toString(), "inviteText", rawText),
                     InterviewParseDTO.class);
             if (dto == null) {
                 log.warn("AI 解析返回内容为空");

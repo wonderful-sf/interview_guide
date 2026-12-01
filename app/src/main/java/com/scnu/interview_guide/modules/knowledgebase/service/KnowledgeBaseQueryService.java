@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.knowledgebase.service;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.ai.EmbeddingAccess;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
@@ -29,20 +28,18 @@ public class KnowledgeBaseQueryService {
     private final KnowledgeBaseListService listService;
     private final KnowledgeBasePersistenceService persistence;
     private final PythonAiClient pythonAi;
-    private final PromptSanitizer sanitizer;
     private final KnowledgeBaseQueryProperties properties;
     private final RagMetrics metrics;
     private final EmbeddingAccess modelAccess;
 
     public KnowledgeBaseQueryService(ObjectProvider<KnowledgeBaseVectorService> vectorProvider,
             KnowledgeBaseListService listService, KnowledgeBasePersistenceService persistence,
-            PythonAiClient pythonAi, PromptSanitizer sanitizer,
+            PythonAiClient pythonAi,
             KnowledgeBaseQueryProperties properties, RagMetrics metrics, EmbeddingAccess modelAccess) {
         this.vectorProvider = vectorProvider;
         this.listService = listService;
         this.persistence = persistence;
         this.pythonAi = pythonAi;
-        this.sanitizer = sanitizer;
         this.properties = properties;
         this.metrics = metrics;
         this.modelAccess = modelAccess;
@@ -87,12 +84,12 @@ public class KnowledgeBaseQueryService {
             long start = System.nanoTime();
             var result = new AtomicReference<>("cancel");
             return Flux.defer(() -> {
-                List<RagMessage> safeHistory = safeHistory(history);
-                var context = prepare(request, safeHistory);
+                List<RagMessage> recentHistory = recentHistory(history);
+                var context = prepare(request, recentHistory);
                 if (context.documents().isEmpty()) return Flux.just(NO_RESULT_RESPONSE);
                 long generationStart = System.nanoTime();
                 var raw = pythonAi.streamKnowledgeAnswer(answerInput(
-                        context.documents(), request.question().trim(), safeHistory));
+                        context.documents(), request.question().trim(), recentHistory));
                 return normalizeStream(raw, RagSources.footer(context.documents()))
                         .doOnNext(chunk -> { if (NO_RESULT_RESPONSE.equals(chunk)) result.set("reject"); })
                         .doOnComplete(() -> result.compareAndSet("cancel", "success"))
@@ -177,13 +174,13 @@ public class KnowledgeBaseQueryService {
     }
 
     /** 历史开关与窗口对改写和回答同时生效，只接受用户/助手角色。 */
-    private List<RagMessage> safeHistory(List<RagMessage> history) {
+    private List<RagMessage> recentHistory(List<RagMessage> history) {
         if (!properties.getHistory().isEnabled() || history == null) return List.of();
         var supported = history.stream().filter(Objects::nonNull)
                 .filter(message -> "user".equals(message.role()) || "assistant".equals(message.role()))
                 .filter(message -> message.content() != null && !message.content().isBlank()).toList();
         return supported.stream().skip(Math.max(0, supported.size() - properties.getHistory().getMaxMessages()))
-                .map(message -> new RagMessage(message.role(), sanitizer.sanitize(message.content()))).toList();
+                .toList();
     }
 
     /** 改写仅用于召回；空回复和异常回退原问题，最终回答仍使用用户原问句。 */
@@ -201,8 +198,8 @@ public class KnowledgeBaseQueryService {
                 if ("assistant".equals(message.role()) && text.length() > 200) text = text.substring(0, 200) + "...";
                 context.append("user".equals(message.role()) ? "用户: " : "助手: ").append(text).append('\n');
             }
-            var input = Map.of("question", sanitizer.wrapWithDelimiters("rewrite-question", sanitizer.sanitize(question)),
-                    "history", sanitizer.wrapWithDelimiters("rewrite-history", context.toString()));
+            var input = Map.of("question", question,
+                    "history", context.toString());
             String rewritten = pythonAi.generate("knowledge-rewrite", input, TextResult.class).text();
             if (rewritten == null || rewritten.isBlank()) {
                 metrics.recordRewriteFallback("blank");
@@ -270,11 +267,11 @@ public class KnowledgeBaseQueryService {
         if (Thread.currentThread().isInterrupted()) throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED, "查询已中断");
     }
 
-    /** 将文档和问题作为带随机边界的数据填入user模板。 */
+    /** 将文档、问题和历史原文交给 Python 组装消息。 */
     private Map<String, ?> answerInput(List<VectorChunk> documents, String question, List<RagMessage> history) {
         return Map.of(
-                "context", sanitizer.wrapWithDelimiters("rag-context", sanitizer.sanitize(RagSources.context(documents))),
-                "question", sanitizer.wrapWithDelimiters("rag-question", sanitizer.sanitize(question)),
+                "context", RagSources.context(documents),
+                "question", question,
                 "history", history);
     }
 

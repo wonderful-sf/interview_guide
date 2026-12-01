@@ -6,7 +6,6 @@ from uuid import uuid4
 import psycopg
 from fastapi import HTTPException, Request
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 from psycopg.types.json import Jsonb
 
@@ -49,10 +48,9 @@ def split_document(options: SplitRequest) -> VectorChunks:
 async def embed(
     request: Request, options: TimedCall, texts: list[str], connection: EmbeddingConnection | None = None
 ) -> list[list[float]]:
-    # 文档分块和用户问题共用向量化入口，正文不写入 LangSmith 跟踪。
-    with tracing_context(enabled=False):
-        model = await embedding_model(request, options, connection)
-        embeddings = await model.aembed_documents(texts)
+    # 文档分块和用户问题共用向量化入口。
+    model = await embedding_model(request, options, connection)
+    embeddings = await model.aembed_documents(texts)
     if len(embeddings) != len(texts) or any(
         len(vector) != model.dimensions or not all(map(math.isfinite, vector)) for vector in embeddings
     ):

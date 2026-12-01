@@ -3,7 +3,6 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 from pydantic import BaseModel, Field
 
@@ -46,10 +45,9 @@ async def reply(options: GenerationRequest[AssistantInput], request: Request) ->
     messages.append(HumanMessage(content=context.question))
 
     try:
-        with tracing_context(enabled=False):
-            async with timeout(options.timeout_seconds):
-                model = await chat_model(request, options)
-                answer = (await model.ainvoke(messages)).text.strip()
+        async with timeout(options.timeout_seconds):
+            model = await chat_model(request, options)
+            answer = (await model.ainvoke(messages)).text.strip()
     except (TimeoutError, APITimeoutError) as error:
         log.exception("Assistant reply failed")
         raise HTTPException(status_code=504, detail="模型调用超时") from error

@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.interviewschedule;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.GlobalExceptionHandler;
 import com.scnu.interview_guide.modules.interviewschedule.service.InterviewParseService;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,8 +21,7 @@ class InterviewParseControllerTests {
     @BeforeEach
     void setUp() {
         modelReply = "{}";
-        InterviewParseService parser = new InterviewParseService(responses((operation, input) -> modelReply),
-                new PromptSanitizer());
+        InterviewParseService parser = new InterviewParseService(responses((operation, input) -> modelReply));
         // 不提供日程持久化服务，确保解析路径可以独立工作，不触发创建。
         mvc = MockMvcBuilders.standaloneSetup(new InterviewScheduleController(null, parser))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();

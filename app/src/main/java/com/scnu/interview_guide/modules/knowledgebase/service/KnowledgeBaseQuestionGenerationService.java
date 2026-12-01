@@ -1,7 +1,6 @@
 package com.scnu.interview_guide.modules.knowledgebase.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.scnu.interview_guide.common.ai.*;
 import com.scnu.interview_guide.common.exception.*;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.*;
@@ -29,7 +28,6 @@ public class KnowledgeBaseQuestionGenerationService {
     private final ObjectProvider<KnowledgeBaseVectorService> vectorProvider;
     private final PythonAiClient pythonAi;
     private final ObjectMapper json;
-    private final PromptSanitizer sanitizer;
 
     /** 只执行当前代次；失败抛给Stream重试，旧结果没有覆盖新任务的权限。 */
     public void executeGeneration(Task task) {
@@ -42,10 +40,10 @@ public class KnowledgeBaseQuestionGenerationService {
                     .select(KnowledgeBaseQuestionEntity::getQuestion).eq(KnowledgeBaseQuestionEntity::getKnowledgeBaseId,kb.getId())
                     .eq(KnowledgeBaseQuestionEntity::getDifficulty,config.difficulty()).orderByDesc(KnowledgeBaseQuestionEntity::getUpdatedAt).last("LIMIT 20"))
                     .stream().map(KnowledgeBaseQuestionEntity::getQuestion).collect(Collectors.joining("\n"));
-            var input=Map.of("knowledgeBaseName",data(kb.getName()),"difficulty",config.difficulty(),
+            var input=Map.of("knowledgeBaseName",kb.getName(),"difficulty",config.difficulty(),
                     "questionCount",config.questionCount(),"followUpCount",config.followUpCount(),"categoryLimit",config.categoryLimit(),
-                    "existingCategories",data(questions.categories(kb.getId()).stream().limit(10).map(CategoryCount::category).collect(Collectors.joining("、"))),
-                    "existingQuestions",data(existing),"context",data(context));
+                    "existingCategories",questions.categories(kb.getId()).stream().limit(10).map(CategoryCount::category).collect(Collectors.joining("、")),
+                    "existingQuestions",existing,"context",context);
             if(!state.renew(task)) return;
             var generated=pythonAi.generate("knowledge-questions", input, GeneratedQuestions.class);
             if(generated==null || generated.questions()==null || generated.questions().isEmpty()) throw failed();
@@ -90,8 +88,6 @@ public class KnowledgeBaseQuestionGenerationService {
         if(texts.isEmpty()) throw failed();
         String context=String.join("\n\n---\n\n",texts); return context.substring(0,Math.min(5000,context.length()));
     }
-    /** 文档名、旧题和正文都按不可信数据包裹，不能提升到系统指令。 */
-    private String data(String text) { return sanitizer.wrapWithDelimiters("kb-question-data",sanitizer.sanitize(text)); }
     /** 对外返回统一错误，不暴露模型内容和凭据。 */
     private BusinessException failed() { return new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED,"知识库题目生成失败，请稍后重试"); }
 }

@@ -4,7 +4,6 @@ from pathlib import Path
 from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
-from langsmith import tracing_context
 
 from app.modules.resume_analysis.schemas import ResumeAnalysisResult
 
@@ -18,6 +17,5 @@ PROMPT = ChatPromptTemplate.from_messages([
 
 async def analyze_resume(model: ChatOpenAI, resume_text: str, timeout_seconds: float) -> ResumeAnalysisResult:
     chain = PROMPT | model | OUTPUT
-    with tracing_context(enabled=False):
-        async with timeout(timeout_seconds):
-            return await chain.ainvoke({"resumeText": resume_text})
+    async with timeout(timeout_seconds):
+        return await chain.ainvoke({"resumeText": resume_text})

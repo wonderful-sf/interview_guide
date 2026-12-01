@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.interview.service;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.*;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.*;
@@ -18,7 +17,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AnswerEvaluationService {
     private final PythonAiClient pythonAi;
-    private final PromptSanitizer sanitizer;
     private final InterviewSkillService skills;
     private final InterviewEvaluationProperties properties;
 
@@ -31,10 +29,9 @@ public class AnswerEvaluationService {
     /** 按题号校验每批结果，在 Java 内计算分数，避免采用模型编造的题面和平均分。 */
     public InterviewReportDTO evaluateInterview(String id, String resumeText, List<InterviewQuestionDTO> questions, String skillId) {
         try {
-            String resume = data("resume", limit(resumeText, 3000));
+            String resume = limit(resumeText, 3000);
             String reference = questionReferences(questions);
             if(reference.isBlank()) reference = skills.buildEvaluationReferenceSectionSafe(skillId);
-            else reference = data("question-references",reference);
             var evaluations = new HashMap<Integer, QuestionEvalDTO>();
             var reports = new ArrayList<BatchReportDTO>();
             for (var batch : batches(questions)) {
@@ -43,7 +40,7 @@ public class AnswerEvaluationService {
                         + "\n类别: " + q.category() + "\n问题: " + q.question() + "\n回答: "
                         + (q.userAnswer() == null ? "（未作答）" : q.userAnswer())).collect(Collectors.joining("\n\n"));
                 BatchReportDTO result = pythonAi.generate("interview-evaluation",
-                        Map.of("resumeText", resume, "qaRecords", data("qa", records), "referenceContext", reference),
+                        Map.of("resumeText", resume, "qaRecords", records, "referenceContext", reference),
                         BatchReportDTO.class);
                 validateBatch(result, batch);
                 reports.add(result);
@@ -127,7 +124,7 @@ public class AnswerEvaluationService {
     /** 多批次额外汇总；汇总失败保留已经校验成功的逐题评价。 */
     private SummaryDTO summarize(SummaryDTO fallback, List<QuestionEvaluation> details, List<CategoryScore> categories) {
         try {
-            String data = data("evaluation", "分类分数：" + categories + "\n逐题评价：" + details + "\n初始结论：" + fallback);
+            String data = "分类分数：" + categories + "\n逐题评价：" + details + "\n初始结论：" + fallback;
             SummaryDTO result = pythonAi.generate("interview-summary", Map.of("evaluation", data), SummaryDTO.class);
             if (result != null && result.overallFeedback() != null && !result.overallFeedback().isBlank()
                     && validTextList(result.strengths()) && validTextList(result.improvements())) return result;
@@ -139,9 +136,6 @@ public class AnswerEvaluationService {
     private boolean validTextList(List<String> values) {
         return values != null && values.stream().allMatch(v -> v != null && !v.isBlank());
     }
-
-    /** 将用户输入包为数据，避免其中的角色指令被直接执行。 */
-    private String data(String label, String value) { return sanitizer.wrapWithDelimiters(label, sanitizer.sanitize(value)); }
 
     /** 限制简历上下文长度，避免重复发送超长正文。 */
     private String limit(String value, int max) { return value == null ? "" : value.substring(0, Math.min(max, value.length())); }

@@ -1,7 +1,5 @@
 package com.scnu.interview_guide.modules.interview.service;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
-import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
@@ -10,7 +8,6 @@ import com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CategoryDTO;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillDTO;
-import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillCategoryDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -47,18 +44,8 @@ public class InterviewQuestionService {
         "senior", "3年+经验。考察架构设计和深度调优。"
     );
 
-    private static final String[][] GENERIC_FALLBACK_QUESTIONS = {
-        {"请描述一个你主导解决的技术难题，你的分析思路是什么？", "GENERAL", "综合能力"},
-        {"你在做技术方案选型时，通常考虑哪些因素？请举例说明。", "GENERAL", "综合能力"},
-        {"请分享一次你处理线上故障的经历，从发现到修复的完整过程。", "GENERAL", "综合能力"},
-        {"你如何保证代码质量？介绍你实践过的有效手段。", "GENERAL", "综合能力"},
-        {"描述一个你做过的技术优化案例，优化的动机、方案和效果。", "GENERAL", "综合能力"},
-        {"你在团队协作中遇到过最大的分歧是什么？如何解决的？", "GENERAL", "综合能力"},
-    };
-
     private final InterviewSkillService skillService;
     private final PythonAiClient pythonAi;
-    private final PromptSanitizer promptSanitizer;
     private final ExecutorService questionExecutor;
     private final int followUpCount;
 
@@ -70,11 +57,9 @@ public class InterviewQuestionService {
     public InterviewQuestionService(
             InterviewSkillService skillService,
             InterviewQuestionProperties properties,
-            PythonAiClient pythonAi,
-            PromptSanitizer promptSanitizer) {
+            PythonAiClient pythonAi) {
         this.skillService = skillService;
         this.pythonAi = pythonAi;
-        this.promptSanitizer = promptSanitizer;
         this.questionExecutor = Executors.newVirtualThreadPerTaskExecutor();
         this.followUpCount = Math.max(0, Math.min(properties.getFollowUpCount(), MAX_FOLLOW_UP_COUNT));
     }
@@ -101,7 +86,6 @@ public class InterviewQuestionService {
         boolean hasResume = resumeText != null && !resumeText.isBlank();
         String historicalSection = buildHistoricalSection(historicalQuestions);
         if (!hasResume) {
-    /** 按分类配额和参考资料生成方向题，失败时使用默认题。 */
             return generateDirectionOnly(skill, difficultyDesc, questionCount,
                 historicalSection);
         }
@@ -126,31 +110,13 @@ public class InterviewQuestionService {
         List<InterviewQuestionDTO> directionQuestions;
         try {
             resumeQuestions = resumeFuture.join();
-        } catch (CompletionException e) {
-            log.error("简历题生成失败，降级为全方向题",
-                e);
-            directionFuture.cancel(true);
-    /** 按分类配额和参考资料生成方向题，失败时使用默认题。 */
-            return generateDirectionOnly(skill, difficultyDesc, questionCount,
-                historicalSection);
-        }
-
-        try {
             directionQuestions = directionFuture.join();
         } catch (CompletionException e) {
-            log.error("方向题生成失败，降级为全简历题",
-                e);
-            if (resumeQuestions.isEmpty()) {
-    /** 模型未能生成有效方向题时提供本地标准问题。 */
-                return generateFallbackQuestions(skill, questionCount);
-            }
-            return resumeQuestions;
-        }
-
-        if (resumeQuestions.isEmpty() && directionQuestions.isEmpty()) {
-            log.warn("简历题和方向题均为空，回退到默认问题");
-    /** 模型未能生成有效方向题时提供本地标准问题。 */
-            return generateFallbackQuestions(skill, questionCount);
+            resumeFuture.cancel(true);
+            directionFuture.cancel(true);
+            if (e.getCause() instanceof BusinessException business) throw business;
+            log.error("并行出题失败", e);
+            throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, "面试题生成失败，请重试");
         }
 
         List<InterviewQuestionDTO> merged = mergeQuestionBatches(resumeQuestions, directionQuestions);
@@ -170,8 +136,7 @@ public class InterviewQuestionService {
             variables.put("skillName", skill.name());
             variables.put("skillDescription", skill.description() != null ? skill.description() : "");
             variables.put("difficultyDescription", difficultyDesc);
-            variables.put("resumeText", PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n"
-                    + promptSanitizer.wrapWithDelimiters("resume", promptSanitizer.sanitize(resumeText)));
+            variables.put("resumeText", resumeText);
             variables.put("historicalSection", historicalSection);
             variables.put("source", "resume");
             variables.put("persona", buildSkillPersonaSection(skill));
@@ -186,11 +151,11 @@ public class InterviewQuestionService {
             throw e;
         } catch (Exception e) {
             log.error("简历题生成异常", e);
-            throw e;
+            throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, "简历题生成失败，请重试");
         }
     }
 
-    /** 按分类配额和参考资料生成方向题，失败时使用默认题。 */
+    /** 按分类配额和参考资料生成方向题。 */
     private List<InterviewQuestionDTO> generateDirectionOnly(
             SkillDTO skill, String difficultyDesc,
             int questionCount, String historicalSection) {
@@ -217,11 +182,6 @@ public class InterviewQuestionService {
             QuestionListDTO dto = pythonAi.generate("interview-questions", variables, QuestionListDTO.class);
 
             List<InterviewQuestionDTO> questions = convertToQuestions(dto);
-            if (questions.stream().filter(q -> !q.isFollowUp()).count() == 0) {
-                log.warn("方向题返回空题单，回退到默认问题");
-    /** 模型未能生成有效方向题时提供本地标准问题。 */
-                return generateFallbackQuestions(skill, questionCount);
-            }
             questions = capToMainCount(questions, questionCount);
             log.info("方向题生成完成: 请求={}, 实际主问题={}",
                 questionCount, questions.stream().filter(q -> !q.isFollowUp()).count());
@@ -229,10 +189,8 @@ public class InterviewQuestionService {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            log.error("方向题生成失败，回退到默认问题",
-                e);
-    /** 模型未能生成有效方向题时提供本地标准问题。 */
-            return generateFallbackQuestions(skill, questionCount);
+            log.error("方向题生成失败", e);
+            throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, "方向题生成失败，请重试");
         }
     }
 
@@ -280,7 +238,7 @@ public class InterviewQuestionService {
         int index = 0;
 
         if (dto == null || dto.questions() == null) {
-            return questions;
+            throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, "模型未返回有效面试题，请重试");
         }
 
         for (QuestionDTO q : dto.questions()) {
@@ -295,12 +253,14 @@ public class InterviewQuestionService {
             for (int i = 0; i < followUps.size(); i++) {
                 questions.add(InterviewQuestionDTO.create(
                     index++, followUps.get(i), type,
-    /** 为追问添加可展示的分类标签。 */
                     buildFollowUpCategory(q.category(), i + 1), null, true, mainQuestionIndex
                 ));
             }
         }
 
+        if (questions.isEmpty()) {
+            throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, "模型未返回有效面试题，请重试");
+        }
         return questions;
     }
 
@@ -331,45 +291,6 @@ public class InterviewQuestionService {
         }
         log.info("题目截断: 主问题 {} → {}", currentMainCount, maxMainCount);
         return capped;
-    }
-
-    /** 模型未能生成有效方向题时提供本地标准问题。 */
-    private List<InterviewQuestionDTO> generateFallbackQuestions(SkillDTO skill, int count) {
-        List<SkillCategoryDTO> categories = skill != null ? skill.categories() : List.of();
-        List<InterviewQuestionDTO> questions = new ArrayList<>();
-        int index = 0;
-
-        if (!categories.isEmpty()) {
-            int generated = 0;
-            while (generated < count) {
-                SkillCategoryDTO cat = categories.get(generated % categories.size());
-                String question = "请谈谈你在\"" + cat.label() + "\"方向的技术理解和实践经验。";
-                questions.add(InterviewQuestionDTO.create(index++, question, cat.key(), cat.label(), null, false, null));
-                int mainIndex = index - 1;
-                for (int j = 0; j < followUpCount; j++) {
-                    questions.add(InterviewQuestionDTO.create(
-                        index++, buildDefaultFollowUp(question, j + 1),
-                        cat.key(), buildFollowUpCategory(cat.label(), j + 1), null, true, mainIndex
-                    ));
-                }
-                generated++;
-            }
-            return questions;
-        }
-
-        for (int i = 0; i < Math.min(count, GENERIC_FALLBACK_QUESTIONS.length); i++) {
-            String[] q = GENERIC_FALLBACK_QUESTIONS[i];
-            questions.add(InterviewQuestionDTO.create(index++, q[0], q[1], q[2], null, false, null));
-            int mainIndex = index - 1;
-            for (int j = 0; j < followUpCount; j++) {
-                questions.add(InterviewQuestionDTO.create(
-                    index++, buildDefaultFollowUp(q[0], j + 1),
-    /** 为追问添加可展示的分类标签。 */
-                    q[1], buildFollowUpCategory(q[2], j + 1), null, true, mainIndex
-                ));
-            }
-        }
-        return questions;
     }
 
     /** 压缩历史考点，提示模型尽量避免重复。 */
@@ -403,9 +324,7 @@ public class InterviewQuestionService {
         if (sourceJd == null || sourceJd.isBlank()) {
             return "";
         }
-        return PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n" +
-            "## 职位描述（JD）\n根据以下 JD 关键要求出题，确保题目与岗位实际需求相关：\n" +
-            promptSanitizer.wrapWithDelimiters("jd", promptSanitizer.sanitize(sourceJd));
+        return "## 职位描述（JD）\n根据以下 JD 关键要求出题，确保题目与岗位实际需求相关：\n" + sourceJd;
     }
 
     /** 注入当前方向的面试官角色与出题约束。 */
@@ -415,7 +334,7 @@ public class InterviewQuestionService {
         }
         return "\n\n# Skill Persona\n"
             + "以下内容来自当前面试方向的 SKILL.md，请作为面试官角色、风格与出题约束：\n"
-            + promptSanitizer.wrapWithDelimiters("skill_persona", skill.persona());
+            + skill.persona();
     }
 
     /** 过滤空追问并限制追问数量。 */
@@ -436,11 +355,4 @@ public class InterviewQuestionService {
         return base + "（追问" + order + "）";
     }
 
-    /** 为默认题生成场景或故障排查追问。 */
-    private String buildDefaultFollowUp(String mainQuestion, int order) {
-        if (order == 1) {
-            return "基于\"" + mainQuestion + "\"，请结合你亲自做过的一个真实场景展开说明。";
-        }
-        return "基于\"" + mainQuestion + "\"，如果线上出现异常，你会如何定位并给出修复方案？";
-    }
 }

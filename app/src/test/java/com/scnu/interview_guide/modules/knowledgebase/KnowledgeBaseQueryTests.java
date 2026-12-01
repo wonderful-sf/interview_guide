@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.knowledgebase;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
@@ -116,7 +115,7 @@ class KnowledgeBaseQueryTests {
         var properties = new KnowledgeBaseQueryProperties();
         properties.getRewrite().setEnabled(false);
         return new KnowledgeBaseQueryService(beans.getBeanProvider(KnowledgeBaseVectorService.class), lists,
-                persistence, client, new PromptSanitizer(),
+                persistence, client,
                 properties, new RagMetrics(beans.getBeanProvider(MeterRegistry.class), properties), new EmbeddingAccess());
     }
 }

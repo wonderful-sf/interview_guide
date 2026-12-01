@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.interviewschedule.service;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiProperties;
 import org.junit.jupiter.api.Test;
@@ -41,7 +40,7 @@ class InterviewParseIntegrationTests {
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(PythonAiProperties.class)
-    @Import({PythonAiClient.class, PromptSanitizer.class, InterviewParseService.class})
+    @Import({PythonAiClient.class, InterviewParseService.class})
     static class TestConfig {
     }
 }

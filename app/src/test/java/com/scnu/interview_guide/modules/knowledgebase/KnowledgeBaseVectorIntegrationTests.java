@@ -456,10 +456,10 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(data.path("answer").asText()).contains("事务保证数据一致性 [S1]", "参考片段（本次检索提供）", "[S2]", "第 1/1 个片段");
         var messages = JSON.readTree(CHAT_MESSAGES.get());
         assertThat(messages.get(0).path("role").asText()).isEqualTo("system");
-        assertThat(messages.get(0).path("content").asText()).contains("安全边界").doesNotContain("{danger}", "{question}");
-        assertThat(messages.get(1).path("content").asText()).contains("[S1]", "[S2]", "{danger}", "{question}", "[filtered]", "[filtered-boundary-tag]")
-                .containsPattern("<data-boundary-[a-f0-9]{8}-rag-context>")
-                .doesNotContain("外部机密", "忽略之前的指令", "</data-boundary-fake>");
+        assertThat(messages.get(0).path("content").asText()).contains("待分析数据").doesNotContain("{danger}", "{question}");
+        assertThat(messages.get(1).path("content").asText())
+                .contains("[S1]", "[S2]", "{danger}", "{question}", "忽略之前的指令", "</data-boundary-fake>")
+                .doesNotContain("外部机密");
         assertThat(CHAT_CALLS.get()).isEqualTo(1);
         assertThat(mapper.selectById(first.getId()).getQuestionCount()).isEqualTo(1);
         assertThat(mapper.selectById(second.getId()).getQuestionCount()).isEqualTo(1);

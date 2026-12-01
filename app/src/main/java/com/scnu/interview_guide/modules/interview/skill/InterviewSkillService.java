@@ -1,7 +1,5 @@
 package com.scnu.interview_guide.modules.interview.skill;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
-import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
@@ -52,7 +50,6 @@ public class InterviewSkillService {
 
     private final PythonAiClient pythonAi;
     private final ResourceLoader resourceLoader;
-    private final PromptSanitizer promptSanitizer;
 
     /** 预设 Skill 注册表，启动时从 classpath:skills/{skillId}/SKILL.md 加载 */
     private final Map<String, InterviewSkillProperties.SkillDefinition> presetRegistry = new TreeMap<>();
@@ -69,11 +66,9 @@ public class InterviewSkillService {
     record RefMapping(String ref, boolean shared, String sourceSkillId) {}
 
     public InterviewSkillService(PythonAiClient pythonAi,
-                                 ResourceLoader resourceLoader,
-                                 PromptSanitizer promptSanitizer) {
+                                 ResourceLoader resourceLoader) {
         this.pythonAi = pythonAi;
         this.resourceLoader = resourceLoader;
-        this.promptSanitizer = promptSanitizer;
     }
 
     /** 启动时加载全部预设方向并建立参考文件索引。 */
@@ -179,13 +174,9 @@ public class InterviewSkillService {
 
         log.info("开始解析 JD，长度: {}", jdText.length());
 
-        String userPrompt = PromptSecurityConstants.DATA_BOUNDARY_INSTRUCTION + "\n" +
-            "职位描述：\n" +
-            promptSanitizer.wrapWithDelimiters("jd", promptSanitizer.sanitize(jdText));
-
         try {
             CategoryListDTO result = pythonAi.generate("interview-jd",
-                    Map.of("jobDescription", userPrompt, "references", cachedReferenceFileList),
+                    Map.of("jobDescription", jdText, "references", cachedReferenceFileList),
                     CategoryListDTO.class);
 
             if (result == null || result.categories() == null || result.categories().isEmpty()) {

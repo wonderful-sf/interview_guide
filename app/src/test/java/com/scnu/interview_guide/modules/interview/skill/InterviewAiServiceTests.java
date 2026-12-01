@@ -1,7 +1,7 @@
 package com.scnu.interview_guide.modules.interview.skill;
 
-import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.BusinessException;
+import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO;
 import com.scnu.interview_guide.modules.interview.service.*;
@@ -20,13 +20,13 @@ class InterviewAiServiceTests {
         return responses((operation, input) -> response.apply(operation + " " + input));
     }
     private InterviewSkillService skills(PythonAiClient client) throws Exception {
-        var service = new InterviewSkillService(client, new DefaultResourceLoader(), new PromptSanitizer());
+        var service = new InterviewSkillService(client, new DefaultResourceLoader());
         service.loadPresetSkills();
         return service;
     }
     private AnswerEvaluationService evaluator(PythonAiClient client, int batchSize) throws Exception {
         var properties = new InterviewEvaluationProperties(); properties.setBatchSize(batchSize);
-        return new AnswerEvaluationService(client, new PromptSanitizer(), skills(client), properties);
+        return new AnswerEvaluationService(client, skills(client), properties);
     }
     private String batch(String indexes) {
         return "{\"overallFeedback\":\"批次反馈\",\"strengths\":[],\"improvements\":[],\"questionEvaluations\":[" + indexes + "]}";
@@ -64,13 +64,17 @@ class InterviewAiServiceTests {
     }
     @Test void resumeAndDirectionRequestsRunConcurrentlyAndMergeFollowUpIndexes() throws Exception {
         var entered = new CountDownLatch(2); var calls = new AtomicInteger();
-        PythonAiClient client = client(prompt -> {
+        PythonAiClient client = responses((operation, input) -> {
             calls.incrementAndGet(); entered.countDown();
             try { if (!entered.await(3, TimeUnit.SECONDS)) throw new AssertionError("出题没有并发执行"); }
             catch (InterruptedException e) { throw new IllegalStateException(e); }
+            assertThat(input.get("persona").toString()).contains("Skill Persona").doesNotContain("<data-boundary-");
+            if ("resume".equals(input.get("source"))) {
+                assertThat(input.get("resumeText")).isEqualTo("候选人简历");
+            }
             return "{\"questions\":[{\"question\":\"事务问题\",\"type\":\"MYSQL\",\"category\":\"MySQL\",\"topicSummary\":\"事务\",\"followUps\":[\"追问1\",\"追问2\"]}]}";
         });
-        var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), client, new PromptSanitizer());
+        var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), client);
         try {
             var result = service.generateQuestionsBySkill("java-backend", "mid", "候选人简历", 3, List.of(), null, null);
             assertThat(calls).hasValue(2);
@@ -88,6 +92,41 @@ class InterviewAiServiceTests {
         assertThat(skill.categories().getFirst().ref()).isEqualTo("mysql.md");
         assertThatThrownBy(() -> skills.buildCustomSkill(Arrays.asList((InterviewSkillService.CategoryDTO)null), ""))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test void modelFailureAndEmptyQuestionsFailWithoutGeneratingSubstitutes() throws Exception {
+        for (String output : List.of("{\"questions\":[]}", "{\"questions\":null}",
+                "{\"questions\":[null,{\"question\":\" \"}]}", "invalid-json")) {
+            var calls = new AtomicInteger();
+            var client = client(prompt -> { calls.incrementAndGet(); return output; });
+            var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), client);
+            try {
+                assertThatThrownBy(() -> service.generateQuestionsBySkill(
+                        "java-backend", "mid", "", 3, List.of(), null, null))
+                        .isInstanceOfSatisfying(BusinessException.class, error ->
+                                assertThat(error.getErrorCode()).isEqualTo(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED));
+                assertThat(calls).hasValue(1);
+            } finally { service.destroy(); }
+        }
+    }
+
+    @Test void eitherParallelBatchFailureFailsTheWholeRequest() throws Exception {
+        for (String failingSource : List.of("resume", "skill")) {
+            var calls = new AtomicInteger();
+            var client = responses((operation, input) -> {
+                calls.incrementAndGet();
+                if (failingSource.equals(input.get("source"))) throw new IllegalStateException("模型不可用");
+                return "{\"questions\":[{\"question\":\"事务问题\",\"type\":\"MYSQL\",\"category\":\"MySQL\",\"followUps\":[]}]}";
+            });
+            var service = new InterviewQuestionService(skills(client), new InterviewQuestionProperties(), client);
+            try {
+                assertThatThrownBy(() -> service.generateQuestionsBySkill(
+                        "java-backend", "mid", "候选人原始简历", 3, List.of(), null, null))
+                        .isInstanceOfSatisfying(BusinessException.class, error ->
+                                assertThat(error.getErrorCode()).isEqualTo(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED));
+            } finally { service.destroy(); }
+            assertThat(calls.get()).isBetween(1, 2);
+        }
     }
 }
 
