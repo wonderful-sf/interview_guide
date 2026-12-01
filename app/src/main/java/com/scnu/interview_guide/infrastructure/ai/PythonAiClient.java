@@ -1,9 +1,10 @@
 package com.scnu.interview_guide.infrastructure.ai;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -18,17 +19,22 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /** 管理 Java 到 Python 的内部 JSON 调用。 */
 @Component
 @Slf4j
 public class PythonAiClient {
     private static final Duration RESPONSE_MARGIN = Duration.ofSeconds(5);
+    private static final int ERROR_BODY_LIMIT = 4096;
+    private static final Pattern CREDENTIAL = Pattern.compile(
+            "(?i)(Bearer +|[\\\"']?(?:api[_-]?key|password|token)[\\\"']?\\s*[:=]\\s*[\\\"']?)[^\\s\\\"',}]+");
 
     private final PythonAiProperties properties;
     private final RestClient modelTests;
@@ -71,14 +77,27 @@ public class PythonAiClient {
         return Flux.defer(() -> {
             var complete = new AtomicBoolean();
             String requestId = UUID.randomUUID().toString();
+            String path = "/internal/v1/ai/knowledge-answer-stream";
             Duration timeout = properties.getTextGenerationTimeout();
             var request = new GenerationRequest(timeout.toMillis(), input);
-            return streams.post().uri("/internal/v1/ai/knowledge-answer-stream")
+            return streams.post().uri(path)
                     .header("X-Request-Id", requestId)
                     .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
                     .bodyValue(request).retrieve()
-                    .onStatus(status -> !status.is2xxSuccessful(),
-                            response -> Mono.error(new IllegalStateException("Python AI 返回错误")))
+                    .onStatus(status -> !status.is2xxSuccessful(), response ->
+                            DataBufferUtils.join(DataBufferUtils.takeUntilByteCount(
+                                            response.bodyToFlux(DataBuffer.class), ERROR_BODY_LIMIT))
+                                    .map(buffer -> {
+                                        try {
+                                            byte[] body = new byte[buffer.readableByteCount()];
+                                            buffer.read(body);
+                                            return body;
+                                        } finally {
+                                            DataBufferUtils.release(buffer);
+                                        }
+                                    })
+                                    .defaultIfEmpty(new byte[0])
+                                    .map(body -> upstreamFailure(requestId, path, response.statusCode().value(), body)))
                     .bodyToFlux(StreamEvent.class).timeout(timeout.plus(RESPONSE_MARGIN))
                     .<String>handle((event, sink) -> {
                         if ("done".equals(event.event())) {
@@ -92,9 +111,8 @@ public class PythonAiClient {
                     })
                     .concatWith(Flux.defer(() -> complete.get() ? Flux.empty()
                             : Flux.error(new IllegalStateException("Python AI 回答提前结束"))))
-                    .doOnError(error -> log.warn("Python AI 流式请求失败: requestId={}, causes={}",
-                            requestId, ErrorLogSanitizer.causeTypes(error)))
-                    .onErrorMap(error -> new IllegalStateException("请求 Python AI 回答失败"));
+                    .doOnError(error -> log.warn("Python AI 流式请求失败: requestId={}", requestId, error))
+                    .onErrorMap(error -> new IllegalStateException("请求 Python AI 回答失败", error));
         });
     }
 
@@ -159,23 +177,27 @@ public class PythonAiClient {
             if (payload != null) request.contentType(MediaType.APPLICATION_JSON).body(payload);
             T result = request.retrieve()
                     .onStatus(status -> !status.is2xxSuccessful(), (ignored, response) -> {
-                        log.warn("Python AI 请求失败: requestId={}, path={}, status={}",
-                                requestId, path, response.getStatusCode().value());
-                        if (providerRequest) {
-                            throw providerFailure(response.getBody().readNBytes(4096));
-                        }
-                        throw new IllegalStateException("Python AI 返回错误");
+                        byte[] body = response.getBody().readNBytes(ERROR_BODY_LIMIT);
+                        var failure = upstreamFailure(requestId, path, response.getStatusCode().value(), body);
+                        if (providerRequest) throw providerFailure(body);
+                        throw failure;
                     })
                     .body(resultType);
             if (result == null && resultType != Void.class) throw new IllegalStateException("Python AI 响应为空");
             log.debug("Python AI 请求完成: requestId={}, path={}", requestId, path);
             return result;
         } catch (RestClientException error) {
-            log.warn("Python AI 请求异常: requestId={}, path={}, causes={}",
-                    requestId, path, ErrorLogSanitizer.causeTypes(error));
+            log.warn("Python AI 请求异常: requestId={}, path={}", requestId, path, error);
             if (providerRequest) throw new BusinessException(ErrorCode.PROVIDER_CONFIG_READ_FAILED, "无法连接 Python AI 服务");
-            throw new IllegalStateException("请求 Python AI 服务失败");
+            throw new IllegalStateException("请求 Python AI 服务失败", error);
         }
+    }
+
+    private IllegalStateException upstreamFailure(String requestId, String path, int status, byte[] body) {
+        String preview = CREDENTIAL.matcher(new String(body, StandardCharsets.UTF_8)).replaceAll("$1[redacted]")
+                .replace("\r", "\\r").replace("\n", "\\n");
+        log.warn("Python AI 请求失败: requestId={}, path={}, status={}, body={}", requestId, path, status, preview);
+        return new IllegalStateException("Python AI 返回 HTTP " + status);
     }
 
     private BusinessException providerFailure(byte[] payload) {
@@ -188,8 +210,9 @@ public class PythonAiClient {
                 case 11004 -> ErrorCode.PROVIDER_CONFIG_READ_FAILED;
                 case 11005 -> ErrorCode.PROVIDER_CONFIG_WRITE_FAILED;
                 case 11007 -> ErrorCode.PROVIDER_DEFAULT_CANNOT_DELETE;
-                default -> ErrorCode.PROVIDER_CONFIG_READ_FAILED;
+                default -> null;
             };
+            if (error == null) return new BusinessException(ErrorCode.PROVIDER_CONFIG_READ_FAILED);
             String message = detail.path("message").asText();
             if (message.isBlank() || message.length() > 160) return new BusinessException(error);
             return new BusinessException(error, message);

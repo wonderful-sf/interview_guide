@@ -2,7 +2,6 @@ package com.scnu.interview_guide.infrastructure.file;
 
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.exception.TikaException;
@@ -48,10 +47,10 @@ public class DocumentParseService {
         try (InputStream inputStream = file.getInputStream()) {
             return textCleaningService.cleanText(parseContent(inputStream));
         } catch (IOException e) {
-            log.error("文件读取失败: {}", ErrorLogSanitizer.summarize(e), ErrorLogSanitizer.forLogging(e));
+            log.error("文件读取失败", e);
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件读取失败");
         } catch (TikaException | SAXException e) {
-            log.error("文件解析失败: {}", ErrorLogSanitizer.summarize(e), ErrorLogSanitizer.forLogging(e));
+            log.error("文件解析失败", e);
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件解析失败");
         }
     }

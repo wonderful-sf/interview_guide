@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.common.model.AsyncTaskStatus;
 import com.scnu.interview_guide.infrastructure.file.FileHashService;
 import com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity;
@@ -77,7 +76,7 @@ public class ResumePersistenceService {
         } catch (DuplicateKeyException e) {
             throw e;
         } catch (DataAccessException e) {
-            log.error("保存简历失败: {}", ErrorLogSanitizer.summarize(e), ErrorLogSanitizer.forLogging(e));
+            log.error("保存简历失败", e);
             throw new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "保存简历失败");
         }
         return resume;
@@ -215,7 +214,7 @@ public class ResumePersistenceService {
 
             return entity;
         } catch (Exception e) {
-            log.error("保存简历分析结果失败: {}", ErrorLogSanitizer.summarize(e), ErrorLogSanitizer.forLogging(e));
+            log.error("保存简历分析结果失败", e);
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "保存分析结果失败");
         }
     }

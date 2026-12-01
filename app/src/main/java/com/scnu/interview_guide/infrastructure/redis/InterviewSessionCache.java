@@ -3,7 +3,6 @@ package com.scnu.interview_guide.infrastructure.redis;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.common.exception.*;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,12 +29,12 @@ public class InterviewSessionCache {
             String cached = redis.opsForValue().get(PREFIX + sessionId);
             if (cached != null) return mapper.readValue(cached, new TypeReference<>() {});
         } catch (Exception e) {
-            log.warn("面试缓存读取失败，改读数据库: {}", ErrorLogSanitizer.summarize(e));
+            log.warn("面试缓存读取失败，改读数据库", e);
         }
         try {
             List<InterviewQuestionDTO> questions = mapper.readValue(persistedJson, new TypeReference<>() {});
             try { redis.opsForValue().set(PREFIX + sessionId, persistedJson, Duration.ofHours(24)); }
-            catch (RuntimeException e) { log.warn("面试缓存写入失败: {}", ErrorLogSanitizer.summarize(e)); }
+            catch (RuntimeException e) { log.warn("面试缓存写入失败", e); }
             return questions;
         } catch (Exception e) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "读取面试题目失败");
@@ -45,7 +44,7 @@ public class InterviewSessionCache {
     /** 删除缓存不影响数据库删除的结果，缓存会自然过期。 */
     public void evict(String sessionId) {
         try { redis.delete(PREFIX + sessionId); }
-        catch (RuntimeException e) { log.warn("面试缓存清理失败: {}", ErrorLogSanitizer.summarize(e)); }
+        catch (RuntimeException e) { log.warn("面试缓存清理失败", e); }
     }
 
     /** 创建请求使用带持有者凭证的 Redis 锁，防止重复请求并行触发昂贵出题。 */
@@ -61,7 +60,7 @@ public class InterviewSessionCache {
                 redis.execute(new DefaultRedisScript<>(
                         "if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end",
                         Long.class), List.of(key), token);
-            } catch (RuntimeException e) { log.warn("创建锁释放失败，等待过期: {}", ErrorLogSanitizer.summarize(e)); }
+            } catch (RuntimeException e) { log.warn("创建锁释放失败，等待过期", e); }
         }
     }
 }

@@ -4,7 +4,6 @@ import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.HistoricalQuestion;
 import com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO;
@@ -129,7 +128,7 @@ public class InterviewQuestionService {
             resumeQuestions = resumeFuture.join();
         } catch (CompletionException e) {
             log.error("简历题生成失败，降级为全方向题",
-                ErrorLogSanitizer.forLogging(e.getCause()));
+                e);
             directionFuture.cancel(true);
     /** 按分类配额和参考资料生成方向题，失败时使用默认题。 */
             return generateDirectionOnly(skill, difficultyDesc, questionCount,
@@ -140,7 +139,7 @@ public class InterviewQuestionService {
             directionQuestions = directionFuture.join();
         } catch (CompletionException e) {
             log.error("方向题生成失败，降级为全简历题",
-                ErrorLogSanitizer.forLogging(e.getCause()));
+                e);
             if (resumeQuestions.isEmpty()) {
     /** 模型未能生成有效方向题时提供本地标准问题。 */
                 return generateFallbackQuestions(skill, questionCount);
@@ -186,8 +185,7 @@ public class InterviewQuestionService {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            log.error("简历题生成异常: {}", ErrorLogSanitizer.summarize(e),
-                ErrorLogSanitizer.forLogging(e));
+            log.error("简历题生成异常", e);
             throw e;
         }
     }
@@ -231,8 +229,8 @@ public class InterviewQuestionService {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            log.error("方向题生成失败，回退到默认问题: {}",
-                ErrorLogSanitizer.summarize(e), ErrorLogSanitizer.forLogging(e));
+            log.error("方向题生成失败，回退到默认问题",
+                e);
     /** 模型未能生成有效方向题时提供本地标准问题。 */
             return generateFallbackQuestions(skill, questionCount);
         }

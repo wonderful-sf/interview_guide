@@ -47,6 +47,7 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
   const interviewEnabled = useAuth().session?.sharedWorkspaceEnabled;
   const [resumes, setResumes] = useState<ResumeListItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: number; filename: string } | null>(null);
@@ -55,12 +56,13 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
     if (!isPolling) setLoading(true);
     try {
       const data = await historyApi.getResumes();
+      setLoadError('');
       setResumes(prev => {
         if (isPolling && resumesEqual(prev, data)) return prev;
         return data;
       });
     } catch (err) {
-      console.error('加载历史记录失败', err);
+      setLoadError(err instanceof Error ? err.message : '请稍后重试');
     } finally {
       if (!isPolling) setLoading(false);
     }
@@ -166,8 +168,15 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
         </div>
       )}
 
+      {!loading && loadError && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">
+          <span className="min-w-0 break-words">加载简历记录失败。{loadError}</span>
+          <button type="button" className="font-medium underline" onClick={() => loadResumes()}>重试</button>
+        </div>
+      )}
+
       {/* 空状态 */}
-      {!loading && filteredResumes.length === 0 && (
+      {!loading && !loadError && filteredResumes.length === 0 && (
         <motion.div
           className="text-center py-20 bg-white dark:bg-slate-800 rounded-2xl"
           initial={{opacity: 0, scale: 0.95}}

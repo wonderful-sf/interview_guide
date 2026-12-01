@@ -3,7 +3,6 @@ package com.scnu.interview_guide.infrastructure.file;
 import com.scnu.interview_guide.common.config.StorageConfigProperties;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.sourceforge.pinyin4j.PinyinHelper;
@@ -77,7 +76,7 @@ public class FileStorageService {
             var request = GetObjectRequest.builder().bucket(storageConfig.getBucket()).key(fileKey).build();
             return s3Client.getObject(request, ResponseTransformer.toBytes()).asByteArray();
         } catch (S3Exception | SdkClientException e) {
-            log.error("下载对象存储文件失败", ErrorLogSanitizer.forLogging(e));
+            log.error("下载对象存储文件失败", e);
             throw new BusinessException(ErrorCode.STORAGE_DOWNLOAD_FAILED, "文件下载失败");
         }
     }
@@ -110,7 +109,7 @@ public class FileStorageService {
                     .build();
             s3Client.deleteObject(request);
         } catch (S3Exception | SdkClientException e) {
-            log.error("删除对象存储文件失败", ErrorLogSanitizer.forLogging(e));
+            log.error("删除对象存储文件失败", e);
             throw new BusinessException(ErrorCode.STORAGE_DELETE_FAILED, "文件删除失败");
         }
     }
@@ -134,10 +133,10 @@ public class FileStorageService {
             s3Client.putObject(request, RequestBody.fromInputStream(inputStream, file.getSize()));
             return fileKey;
         } catch (IOException e) {
-            log.error("读取上传文件失败", ErrorLogSanitizer.forLogging(e));
+            log.error("读取上传文件失败", e);
             throw new BusinessException(ErrorCode.STORAGE_UPLOAD_FAILED, "文件读取失败");
         } catch (S3Exception | SdkClientException e) {
-            log.error("上传文件到对象存储失败", ErrorLogSanitizer.forLogging(e));
+            log.error("上传文件到对象存储失败", e);
             throw new BusinessException(ErrorCode.STORAGE_UPLOAD_FAILED, "文件存储失败");
         }
     }

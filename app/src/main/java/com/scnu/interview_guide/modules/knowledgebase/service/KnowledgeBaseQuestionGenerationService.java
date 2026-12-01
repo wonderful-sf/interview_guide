@@ -3,7 +3,6 @@ package com.scnu.interview_guide.modules.knowledgebase.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.scnu.interview_guide.common.ai.*;
 import com.scnu.interview_guide.common.exception.*;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.knowledgebase.dto.QuestionBankDTO.*;
 import com.scnu.interview_guide.modules.knowledgebase.entity.*;
@@ -72,7 +71,7 @@ public class KnowledgeBaseQuestionGenerationService {
             if(valid.isEmpty() || categories.size()>config.categoryLimit()) throw failed();
             state.replaceQuestionsAndComplete(task,valid,skipped,kb.getFileHash());
         } catch(RuntimeException error) {
-            log.warn("知识库出题失败: kbId={}, error={}",kb.getId(),ErrorLogSanitizer.summarize(error));
+            log.warn("知识库出题失败: kbId={}",kb.getId(),error);
             throw failed();
         }
     }

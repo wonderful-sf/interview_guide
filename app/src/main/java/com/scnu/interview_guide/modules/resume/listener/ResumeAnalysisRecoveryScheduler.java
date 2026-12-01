@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.resume.listener;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.resume.service.ResumeAnalysisProperties;
 import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +30,7 @@ public class ResumeAnalysisRecoveryScheduler {
                 producer.sendAnalyzeTask(id);
             }
         } catch (RuntimeException error) {
-            log.warn("简历失联任务恢复失败，下轮重试: {}", ErrorLogSanitizer.summarize(error));
+            log.warn("简历失联任务恢复失败，下轮重试", error);
         }
     }
 }

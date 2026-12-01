@@ -2,7 +2,6 @@ package com.scnu.interview_guide.modules.interviewschedule.service;
 
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.ai.PromptSecurityConstants;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interviewschedule.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interviewschedule.dto.InterviewParseDTO;
@@ -80,8 +79,7 @@ public class InterviewParseService {
             return request;
         } catch (RuntimeException error) {
             // 上游调用和 JSON 转换失败属于解析失败，按原协议返回 success=false。
-            log.error("AI 邀约解析失败: {}", ErrorLogSanitizer.summarize(error),
-                    ErrorLogSanitizer.forLogging(error));
+            log.error("AI 邀约解析失败", error);
             return null;
         }
     }

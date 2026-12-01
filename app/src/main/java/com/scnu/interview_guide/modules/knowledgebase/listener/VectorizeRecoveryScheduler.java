@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.knowledgebase.listener;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseVectorMapper;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorTaskService;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseVectorizationProperties;
@@ -35,7 +34,7 @@ public class VectorizeRecoveryScheduler {
             }
             vectors.deleteAbandoned();
         } catch (RuntimeException error) {
-            log.warn("向量任务恢复或清理失败，下轮重试: {}", ErrorLogSanitizer.summarize(error));
+            log.warn("向量任务恢复或清理失败，下轮重试", error);
         }
     }
 }

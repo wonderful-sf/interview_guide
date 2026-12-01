@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.common.async;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.redis.RedisService;
 import lombok.extern.slf4j.Slf4j;
 
@@ -22,12 +21,12 @@ public abstract class AbstractStreamProducer<T> {
             return true;
         } catch (RuntimeException error) {
             log.error("{}任务入队失败: {}", taskDisplayName(), payloadIdentifier(payload),
-                    ErrorLogSanitizer.forLogging(error));
+                    error);
             try {
                 onSendFailed(payload);
             } catch (RuntimeException stateError) {
                 log.error("入队失败后保存状态失败: {}", payloadIdentifier(payload),
-                        ErrorLogSanitizer.forLogging(stateError));
+                        stateError);
             }
             return false;
         }

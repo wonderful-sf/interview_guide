@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.knowledgebase.listener;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.knowledgebase.service.QuestionGenerationStateService;
 import com.scnu.interview_guide.modules.knowledgebase.service.QuestionGenerationProperties;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +31,7 @@ public class QuestionGenRecoveryScheduler {
                 producer.send(task, 0);
             }
         } catch (RuntimeException error) {
-            log.warn("题目生成任务恢复失败，下轮重试: {}", ErrorLogSanitizer.summarize(error));
+            log.warn("题目生成任务恢复失败，下轮重试", error);
         }
     }
 }

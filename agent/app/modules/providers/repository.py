@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 import psycopg
 from pydantic import ValidationError
 
+from app.common.error_logging import log
 from app.core.database import connect
 from app.core.model_client import EmbeddingConnection, ModelConnection
 from app.modules.providers.crypto import EncryptionError, decrypt, encrypt
@@ -35,16 +36,18 @@ def settings(write: bool = False):
             if write:
                 connection.execute("SELECT id FROM llm_global_settings WHERE id = 1 FOR UPDATE")
             yield connection
-    except (EncryptionError, ValidationError):
+    except (EncryptionError, ValidationError) as error:
+        log.exception("Model configuration operation failed (write=%s)", write)
         if write:
-            raise ProviderFailure(11005, "模型密钥加密失败，请检查加密主密钥", 500) from None
-        raise ProviderFailure(11004, "模型密钥解密失败，请检查加密主密钥", 500) from None
+            raise ProviderFailure(11005, "模型密钥加密失败，请检查加密主密钥", 500) from error
+        raise ProviderFailure(11004, "模型密钥解密失败，请检查加密主密钥", 500) from error
     except psycopg.Error as error:
+        log.exception("Model configuration database operation failed (write=%s)", write)
         if error.sqlstate == "HU001":
-            raise ProviderFailure(400, "请等待现有向量化和出题任务完成后再更换向量模型") from None
+            raise ProviderFailure(400, "请等待现有向量化和出题任务完成后再更换向量模型") from error
         if write:
-            raise ProviderFailure(11005, "写入模型配置失败", 500) from None
-        raise ProviderFailure(11004, "读取模型配置失败", 500) from None
+            raise ProviderFailure(11005, "写入模型配置失败", 500) from error
+        raise ProviderFailure(11004, "读取模型配置失败", 500) from error
 
 
 def _required(value: str | None, label: str) -> str:
@@ -126,8 +129,9 @@ def _environment_chat() -> ModelConnection | None:
         return ModelConnection(
             baseUrl=environ.get("AI_BASE_URL") or DEFAULT_CHAT_URL, model=model, apiKey=key, temperature=0.2,
         )
-    except ValidationError:
-        raise ProviderFailure(11004, "文字模型环境配置无效", 500) from None
+    except ValidationError as error:
+        log.exception("Chat model environment configuration is invalid")
+        raise ProviderFailure(11004, "文字模型环境配置无效", 500) from error
 
 
 def _environment_embedding() -> EmbeddingConnection | None:
@@ -138,8 +142,9 @@ def _environment_embedding() -> EmbeddingConnection | None:
             baseUrl=environ.get("EMBEDDING_BASE_URL", ""), model=environ.get("EMBEDDING_MODEL", ""),
             apiKey=environ.get("EMBEDDING_API_KEY", ""), dimensions=int(environ.get("EMBEDDING_DIMENSIONS", "1024")),
         )
-    except ValueError:
-        raise ProviderFailure(11004, "向量模型环境配置无效", 500) from None
+    except ValueError as error:
+        log.exception("Embedding model environment configuration is invalid")
+        raise ProviderFailure(11004, "向量模型环境配置无效", 500) from error
 
 
 def _insert_chat(connection, request: ProviderCreate) -> None:

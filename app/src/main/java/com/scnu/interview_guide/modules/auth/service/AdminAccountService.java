@@ -3,7 +3,6 @@ package com.scnu.interview_guide.modules.auth.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.modules.auth.dto.AdminAccountView;
 import com.scnu.interview_guide.modules.auth.dto.CreateAdminRequest;
@@ -88,7 +87,7 @@ public class AdminAccountService {
                         storage.deleteAvatar(avatarKey);
                     } catch (RuntimeException error) {
                         log.warn("账号已删除，头像文件清理失败，需按存储键补偿: id={}, key={}",
-                                accountId, avatarKey, ErrorLogSanitizer.forLogging(error));
+                                accountId, avatarKey, error);
                     }
                 }
             });

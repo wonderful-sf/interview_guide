@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.common.model.AsyncTaskStatus;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.export.PdfExportService;
 import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
 import com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity;
@@ -59,7 +58,7 @@ public class ResumeHistoryService {
             if (extension > 0) name = name.substring(0, extension);
             return new ExportResult(bytes, "简历分析报告_" + name + ".pdf");
         } catch (Exception error) {
-            log.error("导出简历报告失败: resumeId={}", id, ErrorLogSanitizer.forLogging(error));
+            log.error("导出简历报告失败: resumeId={}", id, error);
             throw new BusinessException(ErrorCode.EXPORT_PDF_FAILED, "PDF 导出失败，请稍后重试");
         }
     }

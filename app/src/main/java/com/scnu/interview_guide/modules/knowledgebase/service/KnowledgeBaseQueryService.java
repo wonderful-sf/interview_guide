@@ -4,7 +4,6 @@ import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.ai.EmbeddingAccess;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient.TextResult;
 import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
@@ -217,7 +216,7 @@ public class KnowledgeBaseQueryService {
             // 取消导致的中断必须停止本轮，不能把它当作普通改写失败再发Embedding请求。
             if (Thread.currentThread().isInterrupted()) throw queryFailed(error);
             metrics.recordRewriteFallback("error");
-            log.warn("知识库问题改写失败，使用原问题: error={}", ErrorLogSanitizer.summarize(error));
+            log.warn("知识库问题改写失败，使用原问题", error);
             return question;
         } finally {
             metrics.recordStageDuration("rewrite", result, System.nanoTime() - start);
@@ -281,7 +280,7 @@ public class KnowledgeBaseQueryService {
 
     /** 外部异常统一脱敏，不向SSE或持久化消息泄露供应商错误正文。 */
     private BusinessException queryFailed(Throwable error) {
-        log.warn("知识库问答失败: error={}", ErrorLogSanitizer.summarize(error));
+        log.warn("知识库问答失败", error);
         return new BusinessException(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED, "知识库查询失败，请稍后重试");
     }
 

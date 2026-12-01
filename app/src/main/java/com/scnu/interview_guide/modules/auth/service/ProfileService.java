@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.scnu.interview_guide.modules.auth.AccountPolicy;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.infrastructure.file.FileValidationService;
 import com.scnu.interview_guide.modules.auth.dto.AccountView;
@@ -120,7 +119,7 @@ public class ProfileService {
                 storage.deleteAvatar(newKey);
             } catch (RuntimeException cleanupError) {
                 saveError.addSuppressed(cleanupError);
-                log.error("保存头像信息失败后的新文件清理失败", ErrorLogSanitizer.forLogging(cleanupError));
+                log.error("保存头像信息失败后的新文件清理失败", cleanupError);
             }
             throw saveError;
         }
@@ -190,7 +189,7 @@ public class ProfileService {
         try {
             storage.deleteAvatar(fileKey);
         } catch (RuntimeException error) {
-            log.error("头像替换后的旧文件清理失败", ErrorLogSanitizer.forLogging(error));
+            log.error("头像替换后的旧文件清理失败", error);
         }
     }
 

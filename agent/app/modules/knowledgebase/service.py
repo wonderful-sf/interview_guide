@@ -9,6 +9,7 @@ from langchain_openai import ChatOpenAI
 from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 
+from app.common.error_logging import log
 from app.core.generation import GenerationRequest, structured_result
 from app.core.model_client import chat_model
 from app.modules.knowledgebase.schemas import AnswerInput, GeneratedQuestions, QuestionBankInput, RewriteInput, TextResult
@@ -48,10 +49,12 @@ async def complete_text(
                 model = await chat_model(request, options)
                 reply = await model.ainvoke(messages)
                 return TextResult(text=reply.text)
-    except (TimeoutError, APITimeoutError):
-        raise HTTPException(status_code=504, detail="模型调用超时") from None
-    except OpenAIError:
-        raise HTTPException(status_code=502, detail="模型调用失败") from None
+    except (TimeoutError, APITimeoutError) as error:
+        log.exception("Knowledge answer failed")
+        raise HTTPException(status_code=504, detail="模型调用超时") from error
+    except OpenAIError as error:
+        log.exception("Knowledge answer failed")
+        raise HTTPException(status_code=502, detail="模型调用失败") from error
 
 
 async def answer(request: Request, options: GenerationRequest[AnswerInput]) -> TextResult:
@@ -78,6 +81,7 @@ async def stream_answer(model: ChatOpenAI, options: GenerationRequest[AnswerInpu
                         yield stream_event("chunk", chunk.text)
         yield stream_event("done")
     except (TimeoutError, APITimeoutError, OpenAIError):
+        log.exception("Knowledge answer stream failed")
         yield stream_event("failure")
 
 

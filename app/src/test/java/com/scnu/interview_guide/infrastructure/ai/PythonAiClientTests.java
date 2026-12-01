@@ -1,11 +1,15 @@
 package com.scnu.interview_guide.infrastructure.ai;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -94,6 +98,28 @@ class PythonAiClientTests {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageNotContaining("private upstream body")
                 .hasNoCause();
+    }
+
+    @Test
+    void logsBoundedStreamingErrorBodyAndPreservesCause() {
+        server.createContext("/internal/v1/ai/knowledge-answer-stream", exchange ->
+                reply(exchange, 503, "upstream diagnostic, api_key=test-value " + "x".repeat(5000) + "discarded-tail"));
+        Logger logger = (Logger) LoggerFactory.getLogger(PythonAiClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThatThrownBy(() -> client.streamKnowledgeAnswer(Map.of("question", "测试问题"))
+                    .blockLast(Duration.ofSeconds(5)))
+                    .hasMessage("请求 Python AI 回答失败")
+                    .hasRootCauseMessage("Python AI 返回 HTTP 503");
+            assertThat(appender.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
+                    .contains("status=503", "upstream diagnostic, api_key=[redacted]")
+                    .doesNotContain("test-value", "discarded-tail"));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     private void reply(HttpExchange exchange, int status, String content) throws IOException {

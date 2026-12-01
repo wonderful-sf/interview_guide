@@ -7,6 +7,7 @@ from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 from pydantic import BaseModel, Field
 
+from app.common.error_logging import log
 from app.core.generation import GenerationRequest
 from app.core.model_client import NonBlank, chat_model
 
@@ -49,10 +50,12 @@ async def reply(options: GenerationRequest[AssistantInput], request: Request) ->
             async with timeout(options.timeout_seconds):
                 model = await chat_model(request, options)
                 answer = (await model.ainvoke(messages)).text.strip()
-    except (TimeoutError, APITimeoutError):
-        raise HTTPException(status_code=504, detail="模型调用超时") from None
-    except OpenAIError:
-        raise HTTPException(status_code=502, detail="模型调用失败") from None
+    except (TimeoutError, APITimeoutError) as error:
+        log.exception("Assistant reply failed")
+        raise HTTPException(status_code=504, detail="模型调用超时") from error
+    except OpenAIError as error:
+        log.exception("Assistant reply failed")
+        raise HTTPException(status_code=502, detail="模型调用失败") from error
     if not answer:
         raise HTTPException(status_code=502, detail="模型未返回有效回复")
     return AssistantReply(text=answer)

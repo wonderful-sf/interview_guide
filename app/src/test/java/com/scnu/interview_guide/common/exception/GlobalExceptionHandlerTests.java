@@ -130,7 +130,7 @@ class GlobalExceptionHandlerTests {
     }
 
     @Test
-    @DisplayName("未知异常返回通用说明，错误日志保留调用栈并去除敏感消息")
+    @DisplayName("未知异常返回通用说明，错误日志保留原始异常链")
     void unknownException() throws Exception {
         Logger logger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -146,12 +146,13 @@ class GlobalExceptionHandlerTests {
             assertThat(appender.list).hasSize(1);
             ILoggingEvent event = appender.list.getFirst();
             assertThat(event.getLevel()).isEqualTo(Level.ERROR);
-            assertThat(event.getFormattedMessage()).isEqualTo("系统异常: IllegalStateException");
+            assertThat(event.getFormattedMessage()).isEqualTo("系统异常");
             assertThat(event.getThrowableProxy()).isNotNull();
             assertThat(event.getThrowableProxy().getMessage())
-                    .isEqualTo("sanitized-error type=IllegalStateException");
-            assertThat(event.getThrowableProxy().getCause()).isNull();
-            assertThat(event.getThrowableProxy().getSuppressed()).isNullOrEmpty();
+                    .isEqualTo("内部异常详情，不应回传给前端");
+            assertThat(event.getThrowableProxy().getCause().getMessage()).isEqualTo("测试根因");
+            assertThat(event.getThrowableProxy().getSuppressed()).singleElement()
+                    .satisfies(suppressed -> assertThat(suppressed.getMessage()).isEqualTo("测试附带异常"));
             assertThat(event.getThrowableProxy().getStackTraceElementProxyArray())
                     .anySatisfy(frame -> {
                         assertThat(frame.getStackTraceElement().getClassName())
@@ -191,8 +192,8 @@ class GlobalExceptionHandlerTests {
         public void unknown() {
             IllegalStateException exception = new IllegalStateException(
                     "内部异常详情，不应回传给前端",
-                    new IllegalArgumentException("cause 中的敏感信息"));
-            exception.addSuppressed(new IllegalArgumentException("suppressed 中的敏感信息"));
+                    new IllegalArgumentException("测试根因"));
+            exception.addSuppressed(new IllegalArgumentException("测试附带异常"));
             throw exception;
         }
     }

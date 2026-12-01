@@ -3,7 +3,6 @@ package com.scnu.interview_guide.modules.knowledgebase.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
@@ -70,7 +69,7 @@ public class KnowledgeBaseVectorService {
         } catch (BusinessException error) {
             throw error;
         } catch (RuntimeException error) {
-            log.warn("知识库向量检索失败: kbCount={}, error={}", ids.size(), ErrorLogSanitizer.summarize(error));
+            log.warn("知识库向量检索失败: kbCount={}", ids.size(), error);
             throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED, "向量检索失败，请稍后重试");
         }
     }
@@ -124,11 +123,11 @@ public class KnowledgeBaseVectorService {
                 deleted = !knowledgeBaseMapper.exists(Wrappers.<KnowledgeBaseEntity>lambdaQuery()
                         .eq(KnowledgeBaseEntity::getId, id));
             } catch (RuntimeException cleanupError) {
-                log.warn("临时向量清理失败，待清理任务: jobId={}, error={}", jobId,
-                        ErrorLogSanitizer.summarize(cleanupError));
+                log.warn("临时向量清理失败，待清理任务: jobId={}", jobId,
+                        cleanupError);
             }
-            log.warn("知识库向量化失败: kbId={}, jobId={}, error={}", id, jobId,
-                    ErrorLogSanitizer.summarize(error));
+            log.warn("知识库向量化失败: kbId={}, jobId={}", id, jobId,
+                    error);
             if (deleted) throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_NOT_FOUND);
             if (error instanceof BusinessException business) throw business;
             throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_VECTORIZATION_FAILED);

@@ -9,6 +9,7 @@ from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 from pydantic import BaseModel
 
+from app.common.error_logging import log
 from app.core.model_client import TimedCall, chat_model
 
 Input = TypeVar("Input", bound=BaseModel)
@@ -36,9 +37,12 @@ async def structured_result(
             async with timeout(options.timeout_seconds):
                 model = await chat_model(request, options)
                 return await (model | parser).ainvoke(messages)
-    except (TimeoutError, APITimeoutError):
-        raise HTTPException(status_code=504, detail="模型调用超时") from None
-    except OutputParserException:
-        raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from None
-    except OpenAIError:
-        raise HTTPException(status_code=502, detail="模型调用失败") from None
+    except (TimeoutError, APITimeoutError) as error:
+        log.exception("Structured generation failed")
+        raise HTTPException(status_code=504, detail="模型调用超时") from error
+    except OutputParserException as error:
+        log.exception("Structured generation failed")
+        raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from error
+    except OpenAIError as error:
+        log.exception("Structured generation failed")
+        raise HTTPException(status_code=502, detail="模型调用失败") from error

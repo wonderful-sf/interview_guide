@@ -143,9 +143,15 @@ class PhaseOneTests(unittest.TestCase):
         self.assertEqual(provider_auth, f"Bearer {PROVIDER_KEY}")
         self.assertEqual(body["model"], "model-b")
         self.assertEqual(body["max_tokens"], 256)
-        rejected = self.post("/internal/v1/providers/chat/unavailable/test")
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR") as logs:
+            rejected = self.post("/internal/v1/providers/chat/unavailable/test")
         self.assertFalse(rejected.json()["success"])
         self.assertNotIn(PROVIDER_KEY, rejected.text)
+        trace = "\n".join(logs.output)
+        self.assertIn("Traceback", trace)
+        self.assertIn("AuthenticationError", trace)
+        self.assertIn("[redacted]", trace)
+        self.assertNotIn(PROVIDER_KEY, trace)
 
     def test_scores_shared_contract(self):
         result = self.score()

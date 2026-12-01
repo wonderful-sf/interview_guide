@@ -2,7 +2,6 @@ package com.scnu.interview_guide.modules.resume.service;
 
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.infrastructure.ai.ResumeAnalysisResult;
 import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
@@ -45,8 +44,7 @@ public class ResumeGradingService {
             return convertToResponse(dto, resumeText);
 
         } catch (Exception e) {
-            log.error("简历分析失败: {}, causes={}", ErrorLogSanitizer.summarize(e),
-                    ErrorLogSanitizer.causeTypes(e), ErrorLogSanitizer.forLogging(e));
+            log.error("简历分析失败", e);
             throw new BusinessException(ErrorCode.RESUME_ANALYSIS_FAILED, "简历分析失败，请稍后重试");
         }
     }

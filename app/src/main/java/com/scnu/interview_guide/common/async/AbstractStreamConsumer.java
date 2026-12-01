@@ -1,7 +1,6 @@
 package com.scnu.interview_guide.common.async;
 
 import com.scnu.interview_guide.common.constant.AsyncTaskStreamConstants;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.redis.RedisService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -73,7 +72,7 @@ public abstract class AbstractStreamConsumer<T> {
             } catch (RuntimeException error) {
                 if (!running || Thread.currentThread().isInterrupted()) break;
                 groupReady = false;
-                log.warn("{}队列暂不可用，稍后重连: {}", taskDisplayName(), ErrorLogSanitizer.summarize(error));
+                log.warn("{}队列暂不可用，稍后重连", taskDisplayName(), error);
                 try {
                     TimeUnit.SECONDS.sleep(1);
                 } catch (InterruptedException interrupted) {
@@ -117,7 +116,7 @@ public abstract class AbstractStreamConsumer<T> {
             ackMessage(message.getId());
         } catch (RuntimeException error) {
             log.error("{}任务失败: {}", taskDisplayName(), payloadIdentifier(payload),
-                    ErrorLogSanitizer.forLogging(error));
+                    error);
             // 领取结果不确定时不确认消息，等待重读或失联恢复。
             if (!claimed) return;
             try {
@@ -129,7 +128,7 @@ public abstract class AbstractStreamConsumer<T> {
                 ackMessage(message.getId());
             } catch (RuntimeException stateError) {
                 log.error("任务状态保存失败，保留未确认消息: {}", payloadIdentifier(payload),
-                        ErrorLogSanitizer.forLogging(stateError));
+                        stateError);
             }
         } finally {
             activeTasks.remove(message.getId());
@@ -143,7 +142,7 @@ public abstract class AbstractStreamConsumer<T> {
             try {
                 if (!renewTask(payload)) activeTasks.remove(messageId, payload);
             } catch (RuntimeException error) {
-                log.warn("任务续期失败: {}, error={}", payloadIdentifier(payload), ErrorLogSanitizer.summarize(error));
+                log.warn("任务续期失败: {}", payloadIdentifier(payload), error);
             }
         });
     }
@@ -152,7 +151,7 @@ public abstract class AbstractStreamConsumer<T> {
         try {
             redisService.streamAck(streamKey(), groupName(), messageId);
         } catch (RuntimeException error) {
-            log.warn("消息确认失败: messageId={}, error={}", messageId, ErrorLogSanitizer.summarize(error));
+            log.warn("消息确认失败: messageId={}", messageId, error);
         }
     }
 

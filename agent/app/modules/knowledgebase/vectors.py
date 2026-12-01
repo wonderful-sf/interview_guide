@@ -10,6 +10,7 @@ from langsmith import tracing_context
 from openai import APITimeoutError, OpenAIError
 from psycopg.types.json import Jsonb
 
+from app.common.error_logging import log
 from app.core.database import connect
 from app.core.model_client import EmbeddingConnection, TimedCall, embedding_model
 from app.modules.knowledgebase.vector_schemas import SplitRequest, StoredChunks, VectorBatch, VectorChunk, VectorChunks, VectorQuery
@@ -118,10 +119,12 @@ async def write_batch(request: Request, options: VectorBatch) -> StoredChunks:
             embeddings = await embed(request, options, [chunk.text for chunk in options.chunks])
             await to_thread(_write_batch, options, embeddings)
             return StoredChunks(chunkCount=len(options.chunks))
-    except (TimeoutError, APITimeoutError):
-        raise HTTPException(status_code=504, detail="向量化超时") from None
-    except (OpenAIError, psycopg.Error):
-        raise HTTPException(status_code=502, detail="向量化或存储失败") from None
+    except (TimeoutError, APITimeoutError) as error:
+        log.exception("Knowledge vector operation failed")
+        raise HTTPException(status_code=504, detail="向量化超时") from error
+    except (OpenAIError, psycopg.Error) as error:
+        log.exception("Knowledge vector operation failed")
+        raise HTTPException(status_code=502, detail="向量化或存储失败") from error
 
 
 async def search(request: Request, options: VectorQuery) -> VectorChunks:
@@ -130,7 +133,9 @@ async def search(request: Request, options: VectorQuery) -> VectorChunks:
             model, version = await to_thread(embedding_space)
             vector, = await embed(request, options, [options.query], model)
             return await to_thread(_read_hits, options, vector, version)
-    except (TimeoutError, APITimeoutError):
-        raise HTTPException(status_code=504, detail="向量检索超时") from None
-    except (OpenAIError, psycopg.Error):
-        raise HTTPException(status_code=502, detail="向量检索失败") from None
+    except (TimeoutError, APITimeoutError) as error:
+        log.exception("Knowledge vector operation failed")
+        raise HTTPException(status_code=504, detail="向量检索超时") from error
+    except (OpenAIError, psycopg.Error) as error:
+        log.exception("Knowledge vector operation failed")
+        raise HTTPException(status_code=502, detail="向量检索失败") from error

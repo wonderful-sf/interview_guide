@@ -16,6 +16,13 @@ export interface Result<T = unknown> {
   data: T;
 }
 
+export class ResultError extends Error {
+  constructor(readonly code: number, message: string, readonly httpStatus?: number) {
+    super(message);
+    this.name = 'ResultError';
+  }
+}
+
 const SUCCESS_CODE = 200;
 const RESULT_BLOB_PARSE_LIMIT = 64 * 1024;
 
@@ -42,11 +49,11 @@ export function isResult(value: unknown): value is Result {
     && typeof value.message === 'string';
 }
 
-export function getResultError(value: unknown): Error | null {
+export function getResultError(value: unknown, httpStatus?: number): ResultError | null {
   if (!isResult(value) || value.code === SUCCESS_CODE) {
     return null;
   }
-  return new Error(value.message || '请求失败');
+  return new ResultError(value.code, value.message || '请求失败', httpStatus);
 }
 
 function parseResultText(text: string): Result | null {
@@ -107,7 +114,7 @@ async function getErrorFromResponseData(data: unknown): Promise<Error | null> {
     return null;
   }
 
-  return new Error(result.message || '请求失败');
+  return new ResultError(result.code, result.message || '请求失败');
 }
 
 /**
@@ -133,7 +140,7 @@ instance.interceptors.response.use(
         return response;
       }
       // 失败：直接抛出 message
-      return Promise.reject(new Error(result.message || '请求失败'));
+      throw new ResultError(result.code, result.message || '请求失败', response.status);
     }
     
     // 非 Result 格式，直接返回

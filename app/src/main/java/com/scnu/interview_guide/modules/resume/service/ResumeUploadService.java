@@ -3,7 +3,6 @@ package com.scnu.interview_guide.modules.resume.service;
 import com.scnu.interview_guide.common.config.AppConfigProperties;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.common.model.AsyncTaskStatus;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.infrastructure.file.FileValidationService;
@@ -76,7 +75,7 @@ public class ResumeUploadService {
             } catch (RuntimeException cleanupError) {
                 saveError.addSuppressed(cleanupError);
                 log.error("保存简历失败后的文件清理失败，需检查对象: fileKey={}", fileKey,
-                        ErrorLogSanitizer.forLogging(cleanupError));
+                        cleanupError);
             }
             if (saveError instanceof DuplicateKeyException) {
                 Optional<ResumeEntity> concurrentUpload = persistenceService.findExistingResume(accountId, file);

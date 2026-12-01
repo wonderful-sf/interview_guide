@@ -6,6 +6,8 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from app.common.error_logging import log
+
 
 class EncryptionError(RuntimeError):
     pass
@@ -32,8 +34,9 @@ def _master_key(create: bool) -> bytes:
         if len(key) != 32:
             raise EncryptionError("Invalid model encryption key size")
         return key
-    except OSError:
-        raise EncryptionError("Unable to read model encryption key") from None
+    except OSError as error:
+        log.exception("Model credential operation failed")
+        raise EncryptionError("Unable to read model encryption key") from error
 
 
 def encrypt(value: str, *, create_key: bool) -> tuple[str, str]:
@@ -47,5 +50,6 @@ def decrypt(nonce: str, ciphertext: str) -> str:
         return AESGCM(_master_key(False)).decrypt(
             base64.b64decode(nonce, validate=True), base64.b64decode(ciphertext, validate=True), None
         ).decode("utf-8")
-    except (InvalidTag, ValueError):
-        raise EncryptionError("Unable to decrypt model key") from None
+    except (InvalidTag, ValueError) as error:
+        log.exception("Model credential operation failed")
+        raise EncryptionError("Unable to decrypt model key") from error

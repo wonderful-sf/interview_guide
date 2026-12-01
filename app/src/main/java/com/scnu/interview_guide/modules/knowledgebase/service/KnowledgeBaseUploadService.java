@@ -2,7 +2,6 @@ package com.scnu.interview_guide.modules.knowledgebase.service;
 
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.file.*;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
 import lombok.RequiredArgsConstructor;
@@ -79,7 +78,7 @@ public class KnowledgeBaseUploadService {
             storage.deleteKnowledgeBase(key);
         } catch (RuntimeException cleanupError) {
             original.addSuppressed(cleanupError);
-            log.error("知识库上传补偿失败，需按存储键清理: key={}", key, ErrorLogSanitizer.forLogging(cleanupError));
+            log.error("知识库上传补偿失败，需按存储键清理: key={}", key, cleanupError);
         }
     }
 

@@ -1,4 +1,3 @@
-import logging
 import re
 from time import perf_counter
 from uuid import uuid4
@@ -6,7 +5,8 @@ from uuid import uuid4
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-log = logging.getLogger("uvicorn.error")
+from app.common.error_logging import log, request_state
+
 REQUEST_ID = re.compile(r"[a-zA-Z0-9._-]{1,100}")
 
 
@@ -15,11 +15,14 @@ async def trace_request(request: Request, call_next):
     if not REQUEST_ID.fullmatch(request_id):
         request_id = uuid4().hex
     started = perf_counter()
+    context = request_state.set(request.state)
     try:
         response = await call_next(request)
-    except Exception as error:
-        log.error("AI request failed: requestId=%s type=%s", request_id, type(error).__name__)
+    except Exception:
+        log.exception("AI request failed: requestId=%s", request_id)
         response = JSONResponse(status_code=500, content={"detail": "AI 服务执行失败"})
+    finally:
+        request_state.reset(context)
     response.headers["X-Request-Id"] = request_id
     if request.url.path.startswith("/internal/"):
         log.info(

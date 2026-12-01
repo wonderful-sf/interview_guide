@@ -2,7 +2,6 @@ package com.scnu.interview_guide.modules.interview.service;
 
 import com.scnu.interview_guide.common.ai.PromptSanitizer;
 import com.scnu.interview_guide.common.exception.*;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.interview.dto.*;
 import com.scnu.interview_guide.modules.interview.dto.InterviewReportDTO.*;
@@ -74,7 +73,7 @@ public class AnswerEvaluationService {
             return new InterviewReportDTO(id, questions.size(), (int)details.stream().mapToInt(QuestionEvaluation::score).average().orElse(0),
                     scores, details, summary.overallFeedback(), summary.strengths(), summary.improvements(), references);
         } catch (Exception e) {
-            log.error("面试评估失败: sessionId={}", id, ErrorLogSanitizer.forLogging(e));
+            log.error("面试评估失败: sessionId={}", id, e);
             throw new BusinessException(ErrorCode.INTERVIEW_EVALUATION_FAILED, "面试评估失败，请稍后重试");
         }
     }
@@ -132,7 +131,7 @@ public class AnswerEvaluationService {
             SummaryDTO result = pythonAi.generate("interview-summary", Map.of("evaluation", data), SummaryDTO.class);
             if (result != null && result.overallFeedback() != null && !result.overallFeedback().isBlank()
                     && validTextList(result.strengths()) && validTextList(result.improvements())) return result;
-        } catch (RuntimeException e) { log.warn("汇总失败，保留批次结论: {}", ErrorLogSanitizer.summarize(e)); }
+        } catch (RuntimeException e) { log.warn("汇总失败，保留批次结论", e); }
         return fallback;
     }
 

@@ -15,7 +15,6 @@ import com.itextpdf.layout.properties.TextAlignment;
 import com.itextpdf.layout.properties.UnitValue;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.common.exception.ErrorCode;
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.resume.dto.ResumeAnalysisResponse;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import com.scnu.interview_guide.modules.interview.dto.InterviewReportDTO;
@@ -62,7 +61,7 @@ public class PdfExportService {
                 document.add(question);
             }
         } catch (Exception e) {
-            log.error("面试报告导出失败", ErrorLogSanitizer.forLogging(e));
+            log.error("面试报告导出失败", e);
             throw new BusinessException(ErrorCode.EXPORT_PDF_FAILED);
         }
         return output.toByteArray();
@@ -113,7 +112,7 @@ public class PdfExportService {
                 }
             }
         } catch (IOException | RuntimeException error) {
-            log.error("生成 HireU 在线简历 PDF 失败", ErrorLogSanitizer.forLogging(error));
+            log.error("生成 HireU 在线简历 PDF 失败", error);
             throw new BusinessException(ErrorCode.EXPORT_PDF_FAILED, "PDF 生成失败，请稍后重试");
         }
         return output.toByteArray();
@@ -172,7 +171,7 @@ public class PdfExportService {
                 }
             }
         } catch (IOException | RuntimeException error) {
-            log.error("生成简历分析 PDF 失败", ErrorLogSanitizer.forLogging(error));
+            log.error("生成简历分析 PDF 失败", error);
             throw new BusinessException(ErrorCode.EXPORT_PDF_FAILED, "PDF 生成失败，请稍后重试");
         }
         return output.toByteArray();

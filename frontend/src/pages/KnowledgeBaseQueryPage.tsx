@@ -33,6 +33,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseItem[]>([]);
   const [selectedKbIds, setSelectedKbIds] = useState<Set<number>>(new Set());
   const [loadingList, setLoadingList] = useState(true);
+  const [knowledgeBaseError, setKnowledgeBaseError] = useState('');
 
   // 搜索和排序状态
   const [searchKeyword, setSearchKeyword] = useState('');
@@ -47,6 +48,8 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
   const [currentSessionTitle, setCurrentSessionTitle] = useState<string>('');
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [sessionListError, setSessionListError] = useState('');
+  const [sessionActionError, setSessionActionError] = useState('');
   const [sessionDeleteConfirm, setSessionDeleteConfirm] = useState<{ id: number; title: string } | null>(null);
   const [editingSessionTitle, setEditingSessionTitle] = useState<{ id: number; title: string } | null>(null);
   const [newSessionTitle, setNewSessionTitle] = useState('');
@@ -67,7 +70,6 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   const [, startTransition] = useTransition();
 
   useEffect(() => {
-    loadKnowledgeBases();
     loadSessions();
     return () => {
       abortRef.current?.abort();
@@ -93,8 +95,9 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
       // 问答助手只显示向量化完成的知识库
       const list = await knowledgeBaseApi.getAllKnowledgeBases(sortBy, 'COMPLETED');
       setKnowledgeBases(list);
+      setKnowledgeBaseError('');
     } catch (err) {
-      console.error('加载知识库列表失败', err);
+      setKnowledgeBaseError(err instanceof Error ? `加载知识库失败。${err.message}` : '加载知识库失败，请重试');
     } finally {
       setLoadingList(false);
     }
@@ -109,8 +112,9 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     try {
       const list = await knowledgeBaseApi.search(searchKeyword.trim());
       setKnowledgeBases(list.filter(kb => kb.vectorStatus === 'COMPLETED'));
+      setKnowledgeBaseError('');
     } catch (err) {
-      console.error('搜索知识库失败', err);
+      setKnowledgeBaseError(err instanceof Error ? `搜索知识库失败。${err.message}` : '搜索知识库失败，请重试');
     } finally {
       setLoadingList(false);
     }
@@ -162,8 +166,9 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     try {
       const list = await ragChatApi.listSessions();
       setSessions(list);
+      setSessionListError('');
     } catch (err) {
-      console.error('加载会话列表失败', err);
+      setSessionListError(err instanceof Error ? err.message : '请稍后重试');
     } finally {
       setLoadingSessions(false);
     }
@@ -200,6 +205,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     if (loading) return;
     try {
       const detail = await ragChatApi.getSessionDetail(sessionId);
+      setSessionActionError('');
       setCurrentSessionId(detail.id);
       setCurrentSessionTitle(detail.title);
       setPendingAnswer(detail.messages.some(m => m.status === 'PROCESSING'));
@@ -211,12 +217,13 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         timestamp: new Date(m.createdAt),
       })));
     } catch (err) {
-      console.error('加载会话失败', err);
+      setSessionActionError(err instanceof Error ? err.message : '加载对话失败，请重试');
     }
   };
 
   const handleDeleteSession = async () => {
     if (!sessionDeleteConfirm || loading) return;
+    setSessionActionError('');
     try {
       await ragChatApi.deleteSession(sessionDeleteConfirm.id);
       await loadSessions();
@@ -225,17 +232,19 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
       }
       setSessionDeleteConfirm(null);
     } catch (err) {
-      console.error('删除会话失败', err);
+      setSessionActionError(err instanceof Error ? err.message : '删除对话失败，请重试');
     }
   };
 
   const handleEditSessionTitle = (sessionId: number, currentTitle: string) => {
+    setSessionActionError('');
     setEditingSessionTitle({ id: sessionId, title: currentTitle });
     setNewSessionTitle(currentTitle);
   };
 
   const handleSaveSessionTitle = async () => {
     if (!editingSessionTitle || !newSessionTitle.trim()) return;
+    setSessionActionError('');
     try {
       await ragChatApi.updateSessionTitle(editingSessionTitle.id, newSessionTitle.trim());
       await loadSessions();
@@ -245,17 +254,18 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
       setEditingSessionTitle(null);
       setNewSessionTitle('');
     } catch (err) {
-      console.error('更新会话标题失败', err);
+      setSessionActionError(err instanceof Error ? err.message : '更新对话标题失败，请重试');
     }
   };
 
   const handleTogglePin = async (sessionId: number, e: React.MouseEvent) => {
     e.stopPropagation();
+    setSessionActionError('');
     try {
       await ragChatApi.togglePin(sessionId);
       await loadSessions();
     } catch (err) {
-      console.error('切换置顶状态失败', err);
+      setSessionActionError(err instanceof Error ? err.message : '切换置顶状态失败，请重试');
     }
   };
 
@@ -430,6 +440,9 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         </div>
       </div>
 
+      {sessionActionError && !sessionDeleteConfirm && !editingSessionTitle && (
+        <p role="alert" className="mb-3 break-words text-sm text-red-700 dark:text-red-300">{sessionActionError}</p>
+      )}
       <div className="flex min-h-[calc(100dvh-10rem)] min-w-0 flex-col gap-3 xl:h-[calc(100dvh-10rem)] xl:min-h-0 xl:flex-row xl:gap-4">
         {/* 左侧：对话历史 */}
         <div className="h-56 w-full min-w-0 shrink-0 xl:h-full xl:w-64">
@@ -457,6 +470,11 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                     animate={{ rotate: 360 }}
                     transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
                   />
+                </div>
+              ) : sessionListError ? (
+                <div role="alert" className="space-y-2 break-words text-sm text-red-700 dark:text-red-300">
+                  <p>加载对话历史失败。{sessionListError}</p>
+                  <button type="button" className="font-medium underline" onClick={loadSessions}>重试</button>
                 </div>
               ) : sessions.length === 0 ? (
                   <div className="text-center py-6 text-slate-400 dark:text-slate-500 text-sm">
@@ -509,6 +527,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
+                              setSessionActionError('');
                               setSessionDeleteConfirm({ id: session.id, title: session.title });
                             }}
                             className="p-1 text-slate-400 hover:text-red-500 rounded transition-colors"
@@ -736,6 +755,11 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                         transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
                       />
                     </div>
+                  ) : knowledgeBaseError ? (
+                    <div role="alert" className="space-y-2 break-words text-sm text-red-700 dark:text-red-300">
+                      <p>{knowledgeBaseError}</p>
+                      <button type="button" className="font-medium underline" onClick={handleSearch}>重试</button>
+                    </div>
                   ) : knowledgeBases.length === 0 ? (
                       <div className="text-center py-6 text-slate-500 dark:text-slate-400">
                       <p className="mb-2 text-sm">{searchKeyword ? '未找到' : '暂无知识库'}</p>
@@ -829,7 +853,13 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         item={sessionDeleteConfirm ? { id: 0, title: sessionDeleteConfirm.title } : null}
         itemType="对话"
         onConfirm={handleDeleteSession}
-        onCancel={() => setSessionDeleteConfirm(null)}
+        onCancel={() => {
+          setSessionDeleteConfirm(null);
+          setSessionActionError('');
+        }}
+        customMessage={sessionDeleteConfirm && sessionActionError ? (
+          <span role="alert" className="break-words text-red-700 dark:text-red-300">{sessionActionError}</span>
+        ) : undefined}
       />
 
       {/* 编辑会话标题弹窗 */}
@@ -843,6 +873,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
               onClick={() => {
                 setEditingSessionTitle(null);
                 setNewSessionTitle('');
+                setSessionActionError('');
               }}
               className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50"
             />
@@ -855,6 +886,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                 className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-100 dark:border-slate-700"
               >
                 <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4">编辑标题</h3>
+                {sessionActionError && <p role="alert" className="mb-3 break-words text-sm text-red-700 dark:text-red-300">{sessionActionError}</p>}
                 <input
                   type="text"
                   value={newSessionTitle}
@@ -869,6 +901,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                     onClick={() => {
                       setEditingSessionTitle(null);
                       setNewSessionTitle('');
+                      setSessionActionError('');
                     }}
                     className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white"
                   >

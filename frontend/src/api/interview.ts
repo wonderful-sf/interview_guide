@@ -1,4 +1,4 @@
-import { request } from './request';
+import { request, ResultError } from './request';
 import type {
   CreateInterviewRequest,
   CurrentQuestionResponse,
@@ -7,6 +7,8 @@ import type {
   SubmitAnswerRequest,
   SubmitAnswerResponse
 } from '../types/interview';
+
+const INTERVIEW_SESSION_NOT_FOUND = 3001;
 
 export interface TextSessionMeta {
   sessionId: string;
@@ -79,9 +81,11 @@ export const interviewApi = {
   async findUnfinishedSession(resumeId: number): Promise<InterviewSession | null> {
     try {
       return await request.get<InterviewSession>(`/api/interview/sessions/unfinished/${resumeId}`);
-    } catch {
-      // 如果没有未完成的会话，返回null
-      return null;
+    } catch (error) {
+      if (error instanceof ResultError && error.httpStatus === 200 && error.code === INTERVIEW_SESSION_NOT_FOUND) {
+        return null;
+      }
+      throw error;
     }
   },
 

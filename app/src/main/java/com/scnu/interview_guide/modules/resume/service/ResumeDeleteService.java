@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.resume.service;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +31,7 @@ public class ResumeDeleteService {
             storageService.deleteResume(resume.getStorageKey());
         } catch (RuntimeException e) {
             log.warn("简历的存储文件清理失败: id={}, fileKey={}", id, resume.getStorageKey(),
-                    ErrorLogSanitizer.forLogging(e));
+                    e);
         }
 
         log.info("简历删除完成: id={}", id);

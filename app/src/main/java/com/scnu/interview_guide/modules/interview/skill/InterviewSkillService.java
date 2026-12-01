@@ -196,7 +196,7 @@ public class InterviewSkillService {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            log.error("JD 解析失败", com.scnu.interview_guide.common.log.ErrorLogSanitizer.forLogging(e));
+            log.error("JD 解析失败", e);
             throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, "JD 解析失败，请重试或选择预设主题");
         }
     }

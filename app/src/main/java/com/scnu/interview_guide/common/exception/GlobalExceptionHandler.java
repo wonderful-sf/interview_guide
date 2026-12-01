@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.common.exception;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.common.result.Result;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
@@ -138,11 +137,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(Exception.class)
     public Result<Void> handleException(Exception e) {
-        log.error(
-                "系统异常: {}",
-                ErrorLogSanitizer.summarize(e),
-                ErrorLogSanitizer.forLogging(e)
-        );
+        log.error("系统异常", e);
 
         return Result.error(
                 ErrorCode.INTERNAL_ERROR.getCode(),

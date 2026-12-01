@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.knowledgebase.service;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.infrastructure.file.FileStorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,7 +20,7 @@ public class KnowledgeBaseDeleteService {
             storage.deleteKnowledgeBase(key);
         } catch (RuntimeException error) {
             log.warn("知识库记录已删除，原文件清理失败，需按存储键补偿: id={}, key={}",
-                    id, key, ErrorLogSanitizer.forLogging(error));
+                    id, key, error);
         }
     }
 }

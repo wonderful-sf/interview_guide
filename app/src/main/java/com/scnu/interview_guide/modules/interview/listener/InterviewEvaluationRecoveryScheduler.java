@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.interview.listener;
 
-import com.scnu.interview_guide.common.log.ErrorLogSanitizer;
 import com.scnu.interview_guide.modules.interview.service.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +22,6 @@ public class InterviewEvaluationRecoveryScheduler {
             var now = LocalDateTime.now();
             persistence.recover(now.minus(properties.getPendingTimeout()), now.minus(properties.getProcessingTimeout()),
                     properties.getMaxRecoveries()).forEach(producer::sendEvaluateTask);
-        } catch (RuntimeException e) { log.warn("评估恢复失败，下轮重试: {}", ErrorLogSanitizer.summarize(e)); }
+        } catch (RuntimeException e) { log.warn("评估恢复失败，下轮重试", e); }
     }
 }

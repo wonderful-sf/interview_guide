@@ -9,6 +9,7 @@ NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)
 
 
 class EndpointConnection(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
     base_url: AnyHttpUrl = Field(alias="baseUrl", max_length=1000)
     model: NonBlank = Field(max_length=200)
     api_key: SecretStr = Field(alias="apiKey", min_length=1)
@@ -41,6 +42,7 @@ class TimedCall(BaseModel):
 async def chat_model(request: Request, options: TimedCall, connection: ModelConnection | None = None) -> ChatOpenAI:
     if connection is None:
         connection = await to_thread(request.app.state.default_chat)
+    request.state.model_api_key = connection.api_key.get_secret_value()
     return ChatOpenAI(
         base_url=str(connection.base_url).rstrip("/"),
         model=connection.model,
@@ -60,6 +62,7 @@ async def embedding_model(
 ) -> OpenAIEmbeddings:
     if connection is None:
         connection = await to_thread(request.app.state.default_embedding)
+    request.state.model_api_key = connection.api_key.get_secret_value()
     return OpenAIEmbeddings(
         base_url=str(connection.base_url).rstrip("/"),
         model=connection.model,
