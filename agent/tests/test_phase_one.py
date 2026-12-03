@@ -107,6 +107,7 @@ class PhaseOneTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(repository, "default_chat", lambda: self.connection(self.model)))
         self.enterContext(patch.object(repository, "selected_chat", self.connection))
+        self.enterContext(patch("app.modules.assistants.checkpoints.database_configured", return_value=False))
         self.client = self.enterContext(TestClient(app))
         self.provider.requests.clear()
 

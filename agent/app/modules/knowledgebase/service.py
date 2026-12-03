@@ -1,5 +1,6 @@
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from pathlib import Path
 
 from fastapi import HTTPException, Request
@@ -8,7 +9,7 @@ from langchain_openai import ChatOpenAI
 from starlette.datastructures import State
 
 from app.common.error_logging import request_state
-from app.core.generation import GenerationRequest, complete_text, generation_timeout, structured_result
+from app.core.generation import GenerationRequest, complete_text, stream_text, structured_result
 from app.modules.knowledgebase.schemas import AnswerInput, GeneratedQuestions, QuestionBankInput, RewriteInput, TextResult
 
 PROMPTS = Path(__file__).with_name("prompts")
@@ -44,15 +45,18 @@ def stream_event(event: str, text: str = "") -> str:
     return "data: " + json.dumps({"event": event, "text": text}, ensure_ascii=False) + "\n\n"
 
 
+def answer_chunks(model: ChatOpenAI, options: GenerationRequest[AnswerInput]) -> AsyncGenerator[str, None]:
+    return stream_text(model, options, answer_messages(options.input))
+
+
 async def stream_answer(
     model: ChatOpenAI, options: GenerationRequest[AnswerInput], state: State | None = None
 ) -> AsyncIterator[str]:
     context = request_state.set(state) if state is not None else None
     try:
-        async with generation_timeout(options):
-            async for chunk in model.astream(answer_messages(options.input)):
-                if chunk.text:
-                    yield stream_event("chunk", chunk.text)
+        async with aclosing(answer_chunks(model, options)) as chunks:
+            async for chunk in chunks:
+                yield stream_event("chunk", chunk)
         yield stream_event("done")
     except HTTPException:
         yield stream_event("failure")

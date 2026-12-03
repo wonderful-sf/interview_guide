@@ -188,6 +188,42 @@
         "title": "BankQuestion",
         "type": "object"
       },
+      "CandidateInput": {
+        "properties": {
+          "accountId": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Accountid",
+            "type": "integer"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryTurn"
+            },
+            "maxItems": 5,
+            "title": "History",
+            "type": "array"
+          },
+          "question": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "threadId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "title": "Threadid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId",
+          "accountId",
+          "question"
+        ],
+        "title": "CandidateInput",
+        "type": "object"
+      },
       "DefaultProvider": {
         "properties": {
           "defaultProvider": {
@@ -496,6 +532,25 @@
           "input"
         ],
         "title": "GenerationRequest[AssistantInput]",
+        "type": "object"
+      },
+      "GenerationRequest_CandidateInput_": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/CandidateInput"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "input"
+        ],
+        "title": "GenerationRequest[CandidateInput]",
         "type": "object"
       },
       "GenerationRequest_EvaluationInput_": {
@@ -1933,6 +1988,143 @@
           }
         },
         "summary": "Reply"
+      }
+    },
+    "/internal/v1/ai/assistant/candidate/stream": {
+      "post": {
+        "operationId": "candidate_stream_internal_v1_ai_assistant_candidate_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRequest_CandidateInput_"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "503": {
+            "description": "助手会话存储未配置"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Candidate Stream"
+      }
+    },
+    "/internal/v1/ai/assistant/threads/{thread_id}": {
+      "delete": {
+        "operationId": "delete_assistant_thread_internal_v1_ai_assistant_threads__thread_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "503": {
+            "description": "助手会话存储未配置"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Delete Assistant Thread"
       }
     },
     "/internal/v1/ai/interview-evaluation": {

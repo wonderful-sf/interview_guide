@@ -14,6 +14,7 @@ async def trace_request(request: Request, call_next):
     request_id = request.headers.get("X-Request-Id", "")
     if not REQUEST_ID.fullmatch(request_id):
         request_id = uuid4().hex
+    request.state.request_id = request_id
     started = perf_counter()
     context = request_state.set(request.state)
     try:

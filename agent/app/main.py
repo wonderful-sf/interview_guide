@@ -12,6 +12,10 @@ from fastapi.responses import JSONResponse
 
 from app.common.dependencies import trace_request
 from app.common.schemas import ErrorResponse
+from app.core.config import JAVA_INTERNAL_BASE_URL
+from app.modules.assistants.candidate.graph import build_candidate_graph
+from app.modules.assistants.checkpoints import open_checkpointer
+from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.router import router as assistant_router
 from app.modules.interview.router import router as interview_router
 from app.modules.interview_schedule.router import router as invite_router
@@ -29,7 +33,12 @@ async def lifespan(app: FastAPI):
             app.state.async_http = async_http
             app.state.default_chat = repository.default_chat
             app.state.default_embedding = repository.default_embedding
-            yield
+            app.state.java_assistant_client = JavaAssistantClient(async_http, JAVA_INTERNAL_BASE_URL)
+            override = getattr(app.state, "checkpoint_saver_override", None)
+            async with open_checkpointer(override) as checkpointer:
+                app.state.checkpointer = checkpointer
+                app.state.candidate_graph = build_candidate_graph(checkpointer) if checkpointer is not None else None
+                yield
 
 
 app = FastAPI(title="HireU AI Service", lifespan=lifespan)

@@ -1,4 +1,5 @@
 from asyncio import timeout
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Generic, TypeVar
 
@@ -6,6 +7,7 @@ from fastapi import HTTPException, Request
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import PydanticOutputParser
+from langchain_openai import ChatOpenAI
 from openai import APITimeoutError, OpenAIError
 from pydantic import BaseModel
 
@@ -45,6 +47,13 @@ async def complete_text(request: Request, options: TimedCall, messages: list[Bas
     async with generation_timeout(options):
         model = await chat_model(request, options)
         return (await model.ainvoke(messages)).text
+
+
+async def stream_text(model: ChatOpenAI, options: TimedCall, messages: list[BaseMessage]) -> AsyncGenerator[str, None]:
+    async with generation_timeout(options):
+        async for chunk in model.astream(messages):
+            if chunk.text:
+                yield chunk.text
 
 
 async def structured_result(
