@@ -59,7 +59,7 @@ class HireUJobServiceTests {
             LambdaQueryWrapper<HireUJobEntity> filter = invocation.getArgument(0);
             assertThat(filter.getSqlSegment()).contains("status =", "deleted_at IS NULL",
                     "hireu_accounts WHERE enabled = TRUE AND role = 'HR'", "city LIKE",
-                    "employment_type =", "skill_tags::text LIKE").endsWith("LIMIT 20");
+                    "employment_type =", "skill_tags::text LIKE").endsWith("LIMIT 45");
             assertThat(filter.getParamNameValuePairs().values()).contains(
                     "%杭%", EmploymentType.INTERNSHIP, JobStatus.PUBLISHED, "Spring", "%Java%");
             return List.of();
@@ -73,6 +73,12 @@ class HireUJobServiceTests {
         service.searchPublished(null, null, null, null, 0);
 
         verify(jobs).selectList(argThat(filter -> filter.getSqlSegment().endsWith("LIMIT 1")));
+    }
+
+    @Test
+    void publicSearchKeepsTwoHundredJobLimit() {
+        service.searchPublished(null, null);
+        verify(jobs).selectList(argThat(filter -> filter.getSqlSegment().endsWith("LIMIT 200")));
     }
 
     @Test

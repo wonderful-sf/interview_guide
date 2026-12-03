@@ -3,9 +3,8 @@ from typing import TypedDict
 
 from fastapi import Request
 
-from app.core.generation import GenerationRequest
+from app.core.model_client import TimedCall
 from app.modules.assistants.java_client import JavaAssistantClient
-from app.modules.assistants.schemas import CandidateInput
 
 
 class Turn(TypedDict):
@@ -38,5 +37,5 @@ class CandidateRunContext:
     """当前请求和基础设施只在本次运行中使用，不写入 Checkpoint。"""
 
     request: Request
-    options: GenerationRequest[CandidateInput]
+    options: TimedCall
     java_client: JavaAssistantClient

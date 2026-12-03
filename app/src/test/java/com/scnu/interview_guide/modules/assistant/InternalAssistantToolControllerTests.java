@@ -16,10 +16,10 @@ import com.scnu.interview_guide.modules.hireujob.service.HireUJobService;
 import com.scnu.interview_guide.modules.hireuresume.entity.OnlineResumeEntity;
 import com.scnu.interview_guide.modules.hireuresume.mapper.OnlineResumeMapper;
 import com.scnu.interview_guide.modules.hireuresume.service.OnlineResumeService;
-import com.scnu.interview_guide.modules.interview.dto.InterviewSessionDTO;
+import com.scnu.interview_guide.modules.interview.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interview.entity.InterviewSessionEntity;
-import com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService;
 import com.scnu.interview_guide.modules.interview.service.InterviewSessionService;
+import com.scnu.interview_guide.modules.interview.service.InterviewSessionService.CreatedSession;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillDTO;
 import com.scnu.interview_guide.modules.knowledgebase.dto.KnowledgeBaseListItemDTO;
@@ -40,11 +40,12 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -70,7 +71,6 @@ class InternalAssistantToolControllerTests {
     @MockitoBean private InterviewSkillService skills;
     @MockitoBean private KnowledgeBaseListService knowledgeBases;
     @MockitoBean private InterviewSessionService interviews;
-    @MockitoBean private InterviewPersistenceService persistence;
 
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1",
@@ -101,20 +101,23 @@ class InternalAssistantToolControllerTests {
 
     @Test
     void forwardsJobSearchFilters() throws Exception {
+        String description = "岗位完整描述".repeat(90);
         var job = new JobView(10L, "Java 后端实习", EmploymentType.INTERNSHIP, "杭州", true, null, null,
                 ExperienceLevel.ONE_TO_THREE_YEARS, EducationLevel.BACHELOR, List.of("Spring"),
-                "岗位完整描述", "HR", JobStatus.PUBLISHED, null, null);
-        when(jobs.searchPublished("Java", "Spring", "杭州", EmploymentType.INTERNSHIP, 3)).thenReturn(List.of(job));
+                description, "HR", JobStatus.PUBLISHED, null, null);
+        when(jobs.searchPublished("Java", "Spring", "杭州", EmploymentType.INTERNSHIP, 20)).thenReturn(List.of(job));
         when(jobs.getPublished(10L)).thenReturn(job);
 
         mvc.perform(get(TOOLS + "/jobs").param("q", "Java").param("skillTag", "Spring")
-                        .param("city", "杭州").param("employmentType", "INTERNSHIP").param("limit", "3"))
+                        .param("city", "杭州").param("employmentType", "INTERNSHIP").param("limit", "100"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].id").value(10))
-                .andExpect(jsonPath("$.data[0].description").doesNotHaveJsonPath());
+                .andExpect(jsonPath("$.data[0].description").value(description.substring(0, 500)))
+                .andExpect(jsonPath("$.data[0].experienceLevel").value("ONE_TO_THREE_YEARS"))
+                .andExpect(jsonPath("$.data[0].educationLevel").value("BACHELOR"));
         mvc.perform(get(TOOLS + "/jobs/10"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.description").value("岗位完整描述"));
+                .andExpect(jsonPath("$.data.description").value(description));
     }
 
     @Test
@@ -156,15 +159,19 @@ class InternalAssistantToolControllerTests {
     @Test
     void allowsInternalPostWithoutSessionOrCsrfAndAppliesDefaults() throws Exception {
         candidate();
-        when(interviews.createSession(eq(2L), any())).thenReturn(
-                new InterviewSessionDTO("session-one", "", 6, 0, List.of(), "CREATED", null, null));
         var stored = new InterviewSessionEntity();
         stored.setAccountId(2L);
         stored.setSessionId("session-one");
         stored.setSkillId("system-design");
         stored.setDifficulty("mid");
         stored.setTotalQuestions(6);
-        when(persistence.require("session-one")).thenReturn(stored);
+        when(interviews.createAssistantSession(eq(2L), eq("request-one"), any())).thenAnswer(invocation -> {
+            Supplier<CreateInterviewRequest> prepare = invocation.getArgument(2);
+            var request = prepare.get();
+            assertThat(request.accountScoped()).isTrue();
+            assertThat(request.questionCount()).isEqualTo(6);
+            return new CreatedSession(stored, null);
+        });
         when(skills.getSkill("system-design")).thenReturn(preset());
 
         mvc.perform(post(TOOLS + "/mock-interviews").contentType(MediaType.APPLICATION_JSON)
@@ -174,8 +181,7 @@ class InternalAssistantToolControllerTests {
                 .andExpect(jsonPath("$.data.skillName").value("系统设计"))
                 .andExpect(jsonPath("$.data.difficulty").value("mid"))
                 .andExpect(jsonPath("$.data.totalQuestions").value(6));
-        verify(interviews).createSession(eq(2L), argThat(request -> request.accountScoped()
-                && request.questionCount() == 6 && "request-one".equals(request.requestId())));
+        verify(interviews).createAssistantSession(eq(2L), eq("request-one"), any());
     }
 
     @Test

@@ -20,7 +20,9 @@ from app.main import app
 from app.modules.assistants.candidate import nodes
 from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.router import stream_candidate_turn
-from app.modules.assistants.schemas import CandidateInput, MockInterviewRequest, ProfileContext
+from app.modules.assistants.schemas import (
+    CandidateInput, JobDetail, JobSummary, MockInterviewRequest, MockInterviewResult, ProfileContext,
+)
 from app.modules.knowledgebase.vector_schemas import VectorChunk, VectorChunks
 
 BASE = "/internal/v1/ai/assistant"
@@ -32,12 +34,17 @@ class LocalModel(RunnableLambda):
     def __init__(self):
         super().__init__(self.route_answer)
         self.decision = {"intent": "GENERAL_CHAT"}
+        self.matches = []
+        self.match_inputs = []
         self.parts = ["你好，", "有什么想聊的？"]
         self.fail_stream = False
         self.route_inputs = []
         self.chat_inputs = []
 
     def route_answer(self, messages):
+        if messages[0].content.startswith(nodes.JOB_MATCH_SYSTEM):
+            self.match_inputs.append(messages)
+            return AIMessage(content=json.dumps({"recommendations": self.matches}))
         self.route_inputs.append(messages)
         return AIMessage(content=json.dumps(self.decision))
 
@@ -55,6 +62,7 @@ class CandidateGraphTests(unittest.TestCase):
         self.model = LocalModel()
         self.java = AsyncMock(spec=JavaAssistantClient)
         self.java.get_profile_context.return_value = ProfileContext()
+        self.java.search_jobs.return_value = []
         self.search = self.enterContext(patch.object(nodes.vectors, "search", new_callable=AsyncMock))
 
         async def model_for_request(request, _options):
@@ -69,10 +77,18 @@ class CandidateGraphTests(unittest.TestCase):
         self.enterContext(patch.object(app.state, "java_assistant_client", self.java))
 
     def stream(self, thread_id="candidate-17", *, question="你好", history=None, account_id=17):
-        response = self.client.post(BASE + "/candidate/stream", headers={"X-Request-Id": REQUEST_ID}, json={
+        return self.frames("stream", {
             "timeoutMs": 2000,
             "input": {"threadId": thread_id, "accountId": account_id, "question": question, "history": history or []},
         })
+
+    def resume(self, decision, **options):
+        return self.frames("resume", {"threadId": "candidate-17", "accountId": 17, "decision": decision, **options})
+
+    def frames(self, endpoint, payload):
+        response = self.client.post(
+            BASE + "/candidate/" + endpoint, headers={"X-Request-Id": REQUEST_ID}, json=payload,
+        )
         self.assertEqual(response.status_code, 200, response.text)
         self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
         self.assertEqual(response.headers["x-request-id"], REQUEST_ID)
@@ -97,19 +113,128 @@ class CandidateGraphTests(unittest.TestCase):
         self.assertEqual(saved.checkpoint["channel_values"]["history"][-1]["question"], "你好")
         self.assertNotIn(MODEL_KEY, str(saved.checkpoint))
 
-    def test_routes_job_search_and_mock_interview_to_phase_three_placeholders(self):
-        for intent in ("JOB_SEARCH", "MOCK_INTERVIEW"):
-            with self.subTest(intent=intent):
-                self.model.decision = {"intent": intent, "slots": {"query": "Java"}}
-                frames = self.stream(thread_id=intent)
+    def test_empty_job_search_relaxes_only_one_filter_and_retries_once(self):
+        self.model.decision = {"intent": "JOB_SEARCH", "slots": {
+            "query": "Java", "city": "杭州", "employment_type": "INTERNSHIP", "skill_tag": "Spring",
+        }}
+        frames = self.stream()
 
-                self.assertEqual(frames[1], ("stage", {"stage": intent}))
-                self.assertEqual(frames[-1][1]["intent"], intent)
-                self.assertIn("后续阶段", frames[-1][1]["answer"])
-        self.assertFalse(self.model.chat_inputs)
-        self.search.assert_not_called()
-        self.java.search_jobs.assert_not_called()
+        self.assertEqual(self.java.search_jobs.await_count, 2)
+        first, second = [call.kwargs for call in self.java.search_jobs.await_args_list]
+        self.assertEqual(first["skill_tag"], "Spring")
+        self.assertEqual(second, {**first, "skill_tag": None})
+        self.assertIn(("stage", {"stage": "RELAX_SEARCH"}), frames)
+        self.assertIn("关键词", frames[-1][1]["answer"])
+        self.assertEqual(frames[-1][1]["cards"], [])
+        self.assertFalse(self.model.match_inputs)
+        self.java.get_job.assert_not_called()
+        self.java.search_jobs.reset_mock()
+        self.model.decision = {"intent": "JOB_SEARCH", "slots": {"city": "杭州"}}
+        self.stream(thread_id="single-filter")
+        self.java.search_jobs.assert_awaited_once()
+
+    def test_matches_only_real_jobs_then_resolves_first_recommendation_and_confirms(self):
+        self.model.decision = {"intent": "JOB_SEARCH"}
+        self.java.search_jobs.return_value = [self.job(7), self.job(9)]
+        self.model.matches = [
+            {"job_id": 404, "reason": "虚构岗位"},
+            {"job_id": 9, "reason": "符合搜索方向", "missing_skills": ["Redis"]},
+            {"job_id": 7, "reason": "所在地匹配"},
+            {"job_id": 9, "reason": "重复岗位"},
+        ]
+        frames = self.stream()
+        self.assertEqual([card["meta"]["jobId"] for card in frames[-1][1]["cards"]], [9, 7])
+        self.assertEqual(frames[-1][1]["cards"][0]["url"], "/jobs/9")
+        self.assertEqual(frames[-1][1]["cards"][0]["meta"]["missingSkills"], [])
+        self.assertIn("完善在线简历", frames[-1][1]["answer"])
+        self.assertNotIn("虚构岗位", str(frames))
+        self.assertIn("BACHELOR", self.model.match_inputs[0][-1].content)
+        self.assertIn("需要 Java", self.model.match_inputs[0][-1].content)
+        self.java.get_job.assert_not_called()
+        self.java.get_profile_context.return_value = ProfileContext(
+            latest_uploaded_resume={"id": 3, "filename": "latest.pdf"},
+            online_resume={"jobIntentions": ["Java"], "skillTags": ["Java"],
+                           "workExperiences": [], "projectExperiences": [], "educationExperiences": []},
+        )
+        self.model.decision = {"intent": "MOCK_INTERVIEW", "slots": {"target_job_id": 7}}
+        self.java.get_job.return_value = JobDetail(**self.job(9).model_dump(), hr_nickname="HR")
+        frames = self.stream(question="针对第一个岗位做模拟面试")
+        event, pending = frames[-1]
+        self.assertEqual(event, "interrupt")
+        self.assertEqual(pending["actionType"], "MOCK_INTERVIEW")
+        self.assertEqual(pending["payload"]["targetJobId"], 9)
+        self.assertEqual(pending["payload"]["resumeSource"], "FILE")
+        self.assertEqual(pending["payload"]["resumeLabel"], "latest.pdf")
+        self.assertEqual(pending["payload"]["questionCount"], 6)
+        self.java.get_job.assert_awaited_once_with(9, request_id=REQUEST_ID, timeout=2)
         self.java.create_mock_interview.assert_not_called()
+        self.assertEqual(self.stream(question="另外一个问题")[-1], ("interrupt", pending))
+        snapshot = self.client.portal.call(app.state.candidate_graph.aget_state, self.thread_config())
+        self.assertEqual(snapshot.interrupts[0].value, pending)
+        self.java.create_mock_interview.return_value = MockInterviewResult(
+            session_id="new-interview", skill_name="Java", difficulty="senior", total_questions=8,
+            resume_label="latest.pdf",
+        )
+
+        frames = self.resume("confirm", difficulty="senior", questionCount=8)
+        self.assertEqual(frames[0][1]["stage"], "CREATING_INTERVIEW")
+        self.assertEqual(frames[-1][0], "done")
+        self.assertEqual(frames[-1][1]["cards"][0]["actionLabel"], "进入模拟面试")
+        self.assertEqual(frames[-1][1]["cards"][0]["url"], "/interview/session/new-interview")
+        sent = self.java.create_mock_interview.await_args.args[0]
+        self.assertEqual((sent.target_job_id, sent.difficulty, sent.question_count), (9, "senior", 8))
+        self.assertEqual(sent.resume_selection.file_id, 3)
+        self.assertEqual(self.resume("confirm")[-1][1]["code"], 409)
+        self.java.create_mock_interview.assert_awaited_once()
+
+    def test_relaxed_match_uses_online_resume_and_returns_missing_skills(self):
+        self.model.decision = {"intent": "JOB_SEARCH", "slots": {"city": "杭州", "skill_tag": "Spring"}}
+        self.java.search_jobs.side_effect = [[], [self.job(9)]]
+        self.java.get_profile_context.return_value = ProfileContext(
+            online_resume={"jobIntentions": ["Java"], "skillTags": ["Redis"],
+                           "workExperiences": [], "projectExperiences": [], "educationExperiences": []},
+        )
+        self.model.matches = [{"job_id": 9, "reason": "符合求职意向", "missing_skills": ["Java"]}]
+        frames = self.stream()
+
+        self.assertIn("放宽一项", frames[-1][1]["answer"])
+        self.assertIn("Redis", self.model.match_inputs[0][-1].content)
+        self.assertEqual(frames[-1][1]["cards"][0]["meta"], {"jobId": 9, "missingSkills": ["Java"]})
+        self.assertEqual(self.java.search_jobs.await_count, 2)
+
+    def test_cancels_pending_interview_without_java_creation(self):
+        self.model.decision = {"intent": "MOCK_INTERVIEW", "slots": {"jd_text": "Java 后端开发"}}
+        self.assertEqual(self.stream()[-1][0], "interrupt")
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            self.assertEqual(self.resume("cancel", accountId=28)[-1][1]["code"], 403)
+        frames = self.resume("cancel")
+        self.assertEqual(frames[-1][0], "done")
+        self.assertIn("已取消", frames[-1][1]["answer"])
+        self.assertEqual(frames[-1][1]["cards"], [])
+        self.java.create_mock_interview.assert_not_called()
+
+    def test_failed_confirm_reuses_the_saved_request_and_approved_parameters(self):
+        self.model.decision = {"intent": "MOCK_INTERVIEW", "slots": {"jd_text": "Java 后端开发"}}
+        self.stream()
+        self.java.create_mock_interview.side_effect = [
+            HTTPException(status_code=504),
+            MockInterviewResult(session_id="retry", skill_name="Java", difficulty="mid", total_questions=7),
+        ]
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            self.assertEqual(self.resume("confirm", questionCount=7)[-1][1]["code"], 504)
+        frames = self.resume("confirm", difficulty="senior", questionCount=12)
+        self.assertEqual(frames[-1][0], "done")
+        first, second = [call.args[0] for call in self.java.create_mock_interview.await_args_list]
+        self.assertEqual(first, second)
+        self.assertEqual(first.question_count, 7)
+
+    @staticmethod
+    def job(job_id):
+        return JobSummary(
+            id=job_id, title=f"Java 岗位 {job_id}", city="杭州", employment_type="INTERNSHIP",
+            salary_negotiable=True, skill_tags=["Java"], description="需要 Java",
+            experience_level="UNLIMITED", education_level="BACHELOR",
+        )
 
     def test_clarifies_without_running_selected_branch(self):
         self.model.decision = {
@@ -273,7 +398,8 @@ class JavaAssistantClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_shared_client_routes_arguments_and_request_id(self):
         requests = []
         job = {"id": 7, "title": "工程师", "city": "杭州", "employmentType": "INTERNSHIP",
-               "salaryNegotiable": True, "skillTags": ["Java"]}
+               "salaryNegotiable": True, "skillTags": ["Java"], "description": "Java 开发",
+               "experienceLevel": "UNLIMITED", "educationLevel": "BACHELOR"}
         data = [
             {"completedKbIds": [3]},
             [job],

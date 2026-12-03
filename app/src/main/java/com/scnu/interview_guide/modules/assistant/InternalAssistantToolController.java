@@ -34,7 +34,7 @@ public class InternalAssistantToolController {
                                                        @RequestParam(required = false) String city,
                                                        @RequestParam(required = false) EmploymentType employmentType,
                                                        @RequestParam(defaultValue = "10") int limit) {
-        return Result.success(jobs.searchPublished(q, skillTag, city, employmentType, limit).stream()
+        return Result.success(jobs.searchPublished(q, skillTag, city, employmentType, Math.clamp(limit, 1, 20)).stream()
                 .map(AssistantJobSummary::from).toList());
     }
 

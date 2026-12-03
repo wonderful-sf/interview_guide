@@ -224,6 +224,72 @@
         "title": "CandidateInput",
         "type": "object"
       },
+      "CandidateResumeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Accountid",
+            "type": "integer"
+          },
+          "decision": {
+            "enum": [
+              "confirm",
+              "cancel"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "enum": [
+                  "junior",
+                  "mid",
+                  "senior"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "questionCount": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 3.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Questioncount"
+          },
+          "threadId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "title": "Threadid",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "default": 120000,
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "threadId",
+          "accountId",
+          "decision"
+        ],
+        "title": "CandidateResumeInput",
+        "type": "object"
+      },
       "DefaultProvider": {
         "properties": {
           "defaultProvider": {
@@ -1988,6 +2054,77 @@
           }
         },
         "summary": "Reply"
+      }
+    },
+    "/internal/v1/ai/assistant/candidate/resume": {
+      "post": {
+        "operationId": "candidate_resume_internal_v1_ai_assistant_candidate_resume_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateResumeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "503": {
+            "description": "助手会话存储未配置"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Candidate Resume"
       }
     },
     "/internal/v1/ai/assistant/candidate/stream": {

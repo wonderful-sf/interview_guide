@@ -120,7 +120,7 @@ class InterviewFlowIntegrationTests {
         assertThat(detail.path("answers").get(1).path("score").asInt()).isZero();
     }
 
-    @Test void assistantStartsFreshResumeInterviewAndReusesItOnlyForTheSameRequest() throws Exception {
+    @Test void assistantBindsConfirmedFileAndReusesTheCreatedSessionOnRetry() throws Exception {
         Long accountId = http.accountId();
         Long resumeId = jdbc.queryForObject("""
                 INSERT INTO resumes (account_id, file_hash, original_filename, storage_key, resume_text, uploaded_at)
@@ -128,8 +128,12 @@ class InterviewFlowIntegrationTests {
                 """, Long.class, accountId, UUID.randomUUID().toString());
         resumeIds.add(resumeId);
         String previous = create(UUID.randomUUID().toString(), resumeId).path("sessionId").asText();
+        resumeIds.add(jdbc.queryForObject("""
+                INSERT INTO resumes (account_id, file_hash, original_filename, storage_key, resume_text, uploaded_at)
+                VALUES (?, ?, '后来上传.pdf', 'resume/phase3', '另一份简历', CURRENT_TIMESTAMP) RETURNING id
+                """, Long.class, accountId, UUID.randomUUID().toString()));
         String body = mapper.writeValueAsString(Map.of("accountId", accountId, "skillId", "java-backend",
-                "questionCount", 3, "useResume", true, "requestId", UUID.randomUUID().toString()));
+                "questionCount", 3, "resumeSelection", Map.of("fileId", resumeId), "requestId", UUID.randomUUID().toString()));
         var internalRequest = HttpRequest.newBuilder(URI.create(url("/internal/v1/assistant-tools/mock-interviews")))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -143,6 +147,7 @@ class InterviewFlowIntegrationTests {
         assertThat(newSession).isNotBlank().isNotEqualTo(previous);
         assertThat(card.path("resumeLabel").asText()).isEqualTo("求职助手测试.pdf");
         assertThat(persistence.require(newSession).getAccountId()).isEqualTo(accountId);
+        assertThat(persistence.require(newSession).getResumeId()).isEqualTo(resumeId);
         assertThat(request("GET", path(newSession, ""), null).path("code").asInt()).isEqualTo(200);
 
         int calls = ai.questionCalls.get();

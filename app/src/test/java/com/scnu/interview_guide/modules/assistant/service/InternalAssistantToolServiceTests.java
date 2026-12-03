@@ -1,6 +1,5 @@
 package com.scnu.interview_guide.modules.assistant.service;
 
-import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.modules.assistant.dto.AssistantMockInterviewRequest;
 import com.scnu.interview_guide.modules.hireujob.dto.JobView;
 import com.scnu.interview_guide.modules.hireujob.enums.EducationLevel;
@@ -11,10 +10,9 @@ import com.scnu.interview_guide.modules.hireujob.service.HireUJobService;
 import com.scnu.interview_guide.modules.hireuresume.dto.OnlineResumeView;
 import com.scnu.interview_guide.modules.hireuresume.service.OnlineResumeService;
 import com.scnu.interview_guide.modules.interview.dto.CreateInterviewRequest;
-import com.scnu.interview_guide.modules.interview.dto.InterviewSessionDTO;
 import com.scnu.interview_guide.modules.interview.entity.InterviewSessionEntity;
-import com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService;
 import com.scnu.interview_guide.modules.interview.service.InterviewSessionService;
+import com.scnu.interview_guide.modules.interview.service.InterviewSessionService.CreatedSession;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CategoryDTO;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillDTO;
@@ -24,16 +22,15 @@ import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -53,14 +50,13 @@ class InternalAssistantToolServiceTests {
     @Mock private InterviewSkillService skills;
     @Mock private KnowledgeBaseListService knowledgeBases;
     @Mock private InterviewSessionService interviews;
-    @Mock private InterviewPersistenceService persistence;
-
     private InternalAssistantToolService service;
+    private CreateInterviewRequest submitted;
 
     @BeforeEach
     void setUp() {
         service = new InternalAssistantToolService(jobs, onlineResumes, resumes, skills,
-                knowledgeBases, interviews, persistence, new ObjectMapper());
+                knowledgeBases, interviews, new ObjectMapper());
     }
 
     @Test
@@ -74,13 +70,12 @@ class InternalAssistantToolServiceTests {
         file.setId(89L);
         file.setOriginalFilename("最新简历.pdf");
         when(resumes.findLatestFile(ACCOUNT_ID)).thenReturn(Optional.of(file));
-        when(resumes.requireOwned(ACCOUNT_ID, 89L)).thenReturn(file);
-        stubCreation();
+        stubCreation(file.getOriginalFilename());
 
         var response = service.createMockInterview(new AssistantMockInterviewRequest(
-                ACCOUNT_ID, JAVA.id(), 10L, "忽略手写 JD", "senior", 8, true, REQUEST_ID));
+                ACCOUNT_ID, JAVA.id(), 10L, "忽略手写 JD", "senior", 8, true, REQUEST_ID, null));
 
-        var create = submittedRequest();
+        var create = submitted;
         assertThat(create.skillId()).isEqualTo("custom");
         assertThat(create.jdText()).contains(description, "杭州", "INTERNSHIP", "Spring", "面议").doesNotContain("忽略手写 JD");
         assertThat(create.customCategories()).isEqualTo(categories);
@@ -96,12 +91,12 @@ class InternalAssistantToolServiceTests {
     void usesOnlineResumeWhenNoFileExists() {
         when(onlineResumes.findMine(ACCOUNT_ID)).thenReturn(onlineResume());
         when(skills.getSkill(JAVA.id())).thenReturn(JAVA);
-        stubCreation();
+        stubCreation(null);
 
         var response = service.createMockInterview(new AssistantMockInterviewRequest(
-                ACCOUNT_ID, JAVA.id(), null, null, null, null, true, REQUEST_ID));
+                ACCOUNT_ID, JAVA.id(), null, null, null, null, true, REQUEST_ID, null));
 
-        var create = submittedRequest();
+        var create = submitted;
         assertThat(create.resumeId()).isNull();
         assertThat(create.forceCreate()).isFalse();
         assertThat(create.resumeText()).contains("Java 开发", "Spring").doesNotContain("真实姓名", "fullName");
@@ -112,14 +107,14 @@ class InternalAssistantToolServiceTests {
     @Test
     void matchesClosestPresetForShortJobAndUsesGeneralQuestionsWithoutResumes() {
         when(jobs.getPublished(10L)).thenReturn(job("维护后端服务"));
-        when(skills.getAllSkills()).thenReturn(List.of(DESIGN, JAVA));
+        when(skills.getAllSkills()).thenReturn(List.of(preset("system-design", "系统设计", null), JAVA));
         when(skills.getSkill(JAVA.id())).thenReturn(JAVA);
-        stubCreation();
+        stubCreation(null);
 
         var response = service.createMockInterview(new AssistantMockInterviewRequest(
-                ACCOUNT_ID, null, 10L, null, null, null, true, REQUEST_ID));
+                ACCOUNT_ID, null, 10L, null, null, null, true, REQUEST_ID, null));
 
-        var create = submittedRequest();
+        var create = submitted;
         assertThat(create.skillId()).isEqualTo(JAVA.id());
         assertThat(create.resumeId()).isNull();
         assertThat(create.resumeText()).isNull();
@@ -132,57 +127,57 @@ class InternalAssistantToolServiceTests {
     void ignoresResumesWhenUseResumeIsFalse() {
         when(onlineResumes.findMine(ACCOUNT_ID)).thenReturn(onlineResume());
         when(skills.getSkill(DESIGN.id())).thenReturn(DESIGN);
-        stubCreation();
+        stubCreation(null);
 
         service.createMockInterview(new AssistantMockInterviewRequest(
-                ACCOUNT_ID, null, null, null, null, null, false, REQUEST_ID));
+                ACCOUNT_ID, null, null, null, null, null, false, REQUEST_ID, null));
 
-        assertThat(submittedRequest().resumeText()).isNull();
+        assertThat(submitted.resumeText()).isNull();
         verifyNoInteractions(resumes);
     }
 
     @Test
     void returnsPersistedCardOnRetryWithoutReparsingJob() {
         var existing = storedSession(ACCOUNT_ID, JAVA.id(), "senior", 4);
-        when(persistence.findByRequestId(REQUEST_ID)).thenReturn(Optional.of(existing));
+        when(interviews.createAssistantSession(eq(ACCOUNT_ID), eq(REQUEST_ID), any()))
+                .thenReturn(new CreatedSession(existing, null));
         when(skills.getSkill(JAVA.id())).thenReturn(JAVA);
 
         var response = service.createMockInterview(new AssistantMockInterviewRequest(
-                ACCOUNT_ID, null, 10L, null, null, null, true, REQUEST_ID));
+                ACCOUNT_ID, null, 10L, null, null, null, true, REQUEST_ID, null));
 
         assertThat(response.sessionId()).isEqualTo("created-session");
         assertThat(response.difficulty()).isEqualTo("senior");
         assertThat(response.totalQuestions()).isEqualTo(4);
-        verifyNoInteractions(jobs, interviews, resumes);
+        verifyNoInteractions(jobs, resumes);
     }
 
     @Test
-    void cannotReplayAnotherCandidatesRequest() {
-        when(persistence.findByRequestId(REQUEST_ID))
-                .thenReturn(Optional.of(storedSession(3L, JAVA.id(), "mid", 4)));
+    void explicitPresetWinsOverShortJdAndUsesTheSelectedOnlineResume() {
+        when(onlineResumes.findMine(ACCOUNT_ID)).thenReturn(onlineResume());
+        when(skills.getSkill(DESIGN.id())).thenReturn(DESIGN);
+        stubCreation(null);
 
-        assertThatThrownBy(() -> service.createMockInterview(new AssistantMockInterviewRequest(
-                ACCOUNT_ID, null, null, null, null, null, false, REQUEST_ID)))
-                .isInstanceOf(BusinessException.class);
-        verifyNoInteractions(jobs, interviews, resumes);
+        service.createMockInterview(new AssistantMockInterviewRequest(
+                ACCOUNT_ID, DESIGN.id(), null, "Java 后端开发", null, null, true, REQUEST_ID,
+                new AssistantMockInterviewRequest.ResumeSelection(null)));
+
+        assertThat(submitted.skillId()).isEqualTo(DESIGN.id());
+        assertThat(submitted.resumeText()).contains("Java 开发");
+        verify(skills, never()).getAllSkills();
+        verifyNoInteractions(resumes);
     }
 
-    private void stubCreation() {
-        when(interviews.createSession(eq(ACCOUNT_ID), any())).thenAnswer(invocation -> {
-            CreateInterviewRequest request = invocation.getArgument(1);
+    private void stubCreation(String filename) {
+        when(interviews.createAssistantSession(eq(ACCOUNT_ID), eq(REQUEST_ID), any())).thenAnswer(invocation -> {
+            Supplier<CreateInterviewRequest> prepare = invocation.getArgument(2);
+            CreateInterviewRequest request = prepare.get();
+            submitted = request;
             var session = storedSession(ACCOUNT_ID, request.skillId(), request.difficulty(), request.questionCount());
             session.setResumeId(request.resumeId());
             session.setResumeText(request.resumeText());
-            when(persistence.require(session.getSessionId())).thenReturn(session);
-            return new InterviewSessionDTO(session.getSessionId(), session.getResumeText(),
-                    session.getTotalQuestions(), 0, List.of(), "CREATED", null, null);
+            return new CreatedSession(session, filename);
         });
-    }
-
-    private CreateInterviewRequest submittedRequest() {
-        var request = ArgumentCaptor.forClass(CreateInterviewRequest.class);
-        verify(interviews).createSession(eq(ACCOUNT_ID), request.capture());
-        return request.getValue();
     }
 
     private static InterviewSessionEntity storedSession(long accountId, String skillId, String difficulty, int count) {

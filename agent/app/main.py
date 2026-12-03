@@ -1,5 +1,6 @@
 import os
 from contextlib import asynccontextmanager
+from weakref import WeakValueDictionary
 
 # 在加载模型模块前设置默认值，部署可通过环境变量显式启用追踪。
 os.environ.setdefault("LANGSMITH_TRACING", "false")
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI):
             override = getattr(app.state, "checkpoint_saver_override", None)
             async with open_checkpointer(override) as checkpointer:
                 app.state.checkpointer = checkpointer
+                app.state.candidate_thread_locks = WeakValueDictionary()
                 app.state.candidate_graph = build_candidate_graph(checkpointer) if checkpointer is not None else None
                 yield
 

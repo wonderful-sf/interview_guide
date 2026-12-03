@@ -9,6 +9,7 @@ import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.util.*;
+import java.util.function.Supplier;
 
 /** 会话编排：出题在事务外，交卷事务提交后再发布评估任务。 */
 @Service
@@ -26,27 +27,55 @@ public class InterviewSessionService {
                 : request.resumeId() != null ? "resume:" + request.resumeId() : UUID.randomUUID().toString();
         return cache.withCreationLock(identity, () -> {
             if (request.requestId() != null && request.resumeId() != null && !Boolean.TRUE.equals(request.forceCreate()))
-                return cache.withCreationLock("resume:" + request.resumeId(), () -> createInternal(accountId, request));
-            return createInternal(accountId, request);
+                return cache.withCreationLock("resume:" + request.resumeId(), () -> createOrReuse(accountId, request));
+            return createOrReuse(accountId, request);
         });
     }
 
-    /** 先找可复用会话；有简历 ID 时使用数据库正文，避免前端传入不同版本。 */
-    private InterviewSessionDTO createInternal(Long accountId, CreateInterviewRequest request) {
-        var prior = persistence.findByRequestId(request.requestId());
+    /** 对助手请求先在创建锁内检查幂等，再准备 JD 和出题。 */
+    public CreatedSession createAssistantSession(Long accountId, String requestId, Supplier<CreateInterviewRequest> prepare) {
+        String identity = requestId == null ? UUID.randomUUID().toString() : "request:" + requestId;
+        return cache.withCreationLock(identity, () -> {
+            var prior = findReplay(accountId, requestId, true);
+            if (prior.isEmpty()) return createInternal(accountId, prepare.get());
+            var session = prior.get();
+            String filename = session.getResumeId() == null ? null : resumes.findById(session.getResumeId())
+                    .map(resume -> resume.getOriginalFilename()).orElse(null);
+            return new CreatedSession(session, filename);
+        });
+    }
+
+    /** 按创建入口检查旧会话归属。 */
+    private Optional<InterviewSessionEntity> findReplay(Long accountId, String requestId, boolean accountScoped) {
+        var prior = persistence.findByRequestId(requestId);
         if (prior.isPresent()) {
-            if (request.accountScoped() && !Objects.equals(prior.get().getAccountId(), accountId))
-                throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
-            persistence.requireAccessible(prior.get().getSessionId(), accountId);
-            return dto(prior.get());
+            if (accountScoped) {
+                if (!Objects.equals(prior.get().getAccountId(), accountId))
+                    throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
+            } else {
+                persistence.requireAccessible(prior.get().getSessionId(), accountId);
+            }
         }
+        return prior;
+    }
+
+    /** 公共创建入口复用历史会话并附上题面。 */
+    private InterviewSessionDTO createOrReuse(Long accountId, CreateInterviewRequest request) {
+        return dto(findReplay(accountId, request.requestId(), request.accountScoped())
+                .orElseGet(() -> createInternal(accountId, request).session()));
+    }
+
+    /** 从已授权的简历行读取正文和文件名，再创建会话。 */
+    private CreatedSession createInternal(Long accountId, CreateInterviewRequest request) {
         String text = request.resumeText() == null ? "" : request.resumeText();
+        String filename = null;
         if (request.resumeId() != null) {
             var resume = resumes.requireOwned(accountId, request.resumeId());
             text = resume.getResumeText() == null ? "" : resume.getResumeText();
+            filename = resume.getOriginalFilename();
             if (!Boolean.TRUE.equals(request.forceCreate())) {
                 var unfinished = persistence.findUnfinished(request.resumeId());
-                if (unfinished.isPresent()) return dto(unfinished.get());
+                if (unfinished.isPresent()) return new CreatedSession(unfinished.get(), filename);
             }
         }
         if (request.difficulty() != null && !Set.of("junior", "mid", "senior").contains(request.difficulty()))
@@ -55,8 +84,10 @@ public class InterviewSessionService {
                 request.questionCount(), persistence.historical(accountId, request.skillId(), request.resumeId()),
                 request.customCategories(), request.jdText());
         if (generated.isEmpty()) throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
-        return dto(persistence.create(accountId, request, text, generated));
+        return new CreatedSession(persistence.create(accountId, request, text, generated), filename);
     }
+
+    public record CreatedSession(InterviewSessionEntity session, String filename) {}
 
     /** 题库入口复用文字面试，保存已抽出的题面，不经过AI生成或简历幂等逻辑。 */
     public InterviewSessionDTO createSessionFromQuestions(List<InterviewQuestionDTO> questions,

@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
-from app.core.model_client import NonBlank
+from app.core.model_client import NonBlank, TimedCall
 
 
 class WireModel(BaseModel):
@@ -27,6 +27,18 @@ class CandidateInput(WireModel):
     history: list[HistoryTurn] = Field(default_factory=list, max_length=5)
 
 
+Difficulty = Literal["junior", "mid", "senior"]
+
+
+class CandidateResumeInput(TimedCall, WireModel):
+    timeout_ms: int = Field(default=120_000, alias="timeoutMs", gt=0, strict=True)
+    thread_id: ThreadId
+    account_id: AccountId
+    decision: Literal["confirm", "cancel"]
+    difficulty: Difficulty | None = None
+    question_count: int | None = Field(default=None, ge=3, le=12)
+
+
 class Intent(StrEnum):
     GENERAL_CHAT = "GENERAL_CHAT"
     JOB_SEARCH = "JOB_SEARCH"
@@ -35,14 +47,14 @@ class Intent(StrEnum):
 
 
 class RouteSlots(BaseModel):
-    query: str | None = None
-    city: str | None = None
-    skill_tag: str | None = None
+    query: NonBlank | None = None
+    city: NonBlank | None = None
+    skill_tag: NonBlank | None = None
     employment_type: Literal["FULL_TIME", "INTERNSHIP"] | None = None
     target_job_id: int | None = Field(default=None, gt=0)
-    skill_id: str | None = None
-    jd_text: str | None = None
-    difficulty: Literal["junior", "mid", "senior"] | None = None
+    skill_id: NonBlank | None = None
+    jd_text: NonBlank | None = None
+    difficulty: Difficulty | None = None
     question_count: int | None = Field(default=None, ge=3, le=12)
     use_resume: bool | None = None
 
@@ -62,7 +74,7 @@ class ResumeFile(WireModel):
 class PresetSkill(WireModel):
     id: str
     name: str
-    description: str
+    description: str | None
 
 
 class OnlineResume(WireModel):
@@ -89,13 +101,27 @@ class JobSummary(WireModel):
     salary_min: float | None = None
     salary_max: float | None = None
     skill_tags: list[str]
-
-
-class JobDetail(JobSummary):
     description: str
     experience_level: str
     education_level: str
+
+
+class JobDetail(JobSummary):
     hr_nickname: str
+
+
+class JobMatch(BaseModel):
+    job_id: int
+    reason: NonBlank = Field(max_length=180)
+    missing_skills: list[NonBlank] = Field(default_factory=list, max_length=8)
+
+
+class JobMatches(BaseModel):
+    recommendations: list[JobMatch] = Field(max_length=10)
+
+
+class ResumeSelection(WireModel):
+    file_id: int | None = None
 
 
 class MockInterviewRequest(WireModel):
@@ -103,10 +129,11 @@ class MockInterviewRequest(WireModel):
     skill_id: str | None = None
     target_job_id: int | None = None
     jd_text: str | None = None
-    difficulty: Literal["junior", "mid", "senior"] = "mid"
+    difficulty: Difficulty = "mid"
     question_count: int = Field(default=6, ge=3, le=12)
     use_resume: bool = False
     request_id: str | None = None
+    resume_selection: ResumeSelection | None = None
 
 
 class MockInterviewResult(WireModel):

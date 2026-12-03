@@ -11,8 +11,6 @@ import com.scnu.interview_guide.modules.hireujob.dto.JobView;
 import com.scnu.interview_guide.modules.hireujob.service.HireUJobService;
 import com.scnu.interview_guide.modules.hireuresume.service.OnlineResumeService;
 import com.scnu.interview_guide.modules.interview.dto.CreateInterviewRequest;
-import com.scnu.interview_guide.modules.interview.entity.InterviewSessionEntity;
-import com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService;
 import com.scnu.interview_guide.modules.interview.service.InterviewSessionService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CategoryDTO;
@@ -20,7 +18,6 @@ import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.Sk
 import com.scnu.interview_guide.modules.knowledgebase.dto.KnowledgeBaseListItemDTO;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseListService;
 import com.scnu.interview_guide.modules.resume.dto.ResumeFileDTO;
-import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,7 +28,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 
 import static com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CUSTOM_SKILL_ID;
 import static com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CUSTOM_SKILL_NAME;
@@ -48,7 +44,6 @@ public class InternalAssistantToolService {
     private final InterviewSkillService skills;
     private final KnowledgeBaseListService knowledgeBases;
     private final InterviewSessionService interviews;
-    private final InterviewPersistenceService interviewPersistence;
     private final ObjectMapper json;
 
     /** 汇总活跃求职者的简历摘要与可用的面试、知识库资源。 */
@@ -67,27 +62,41 @@ public class InternalAssistantToolService {
     public AssistantMockInterviewResult createMockInterview(AssistantMockInterviewRequest request) {
         Long accountId = request.accountId();
         OnlineResume onlineResume = resumeContext(accountId);
-        var prior = interviewPersistence.findByRequestId(request.requestId());
-        if (prior.isPresent()) return interviewResult(accountId, prior.get());
+        var result = interviews.createAssistantSession(accountId, request.requestId(),
+                () -> prepareInterview(request, onlineResume));
+        var session = result.session();
+        String skillName = CUSTOM_SKILL_ID.equals(session.getSkillId())
+                ? CUSTOM_SKILL_NAME : skills.getSkill(session.getSkillId()).name();
+        String resumeLabel = session.getResumeId() != null ? result.filename()
+                : StringUtils.hasText(session.getResumeText()) ? "在线简历" : null;
+        return new AssistantMockInterviewResult(session.getSessionId(), skillName, session.getDifficulty(),
+                session.getTotalQuestions(), resumeLabel);
+    }
 
+    /** 只为新会话解析 JD 并解析本次选定的简历来源。 */
+    private CreateInterviewRequest prepareInterview(AssistantMockInterviewRequest request, OnlineResume onlineResume) {
         JobView job = request.targetJobId() == null ? null : jobs.getPublished(request.targetJobId());
         String jdText = job == null ? (request.jdText() == null ? "" : request.jdText().strip()) : jobJd(job);
         String roleText = job == null ? jdText : job.title() + "\n" + job.description();
         List<String> tags = job == null ? List.of() : job.skillTags();
         // 岗位模板的字段名和固定元数据不能把过短的职责描述凑够字数。
         String jdContent = roleText + String.join("", tags);
-        boolean custom = jdContent.strip().length() >= MIN_JD_LENGTH;
+        String requested = request.skillId();
+        boolean explicitPreset = job == null && StringUtils.hasText(requested) && !CUSTOM_SKILL_ID.equals(requested);
+        boolean custom = !explicitPreset && jdContent.strip().length() >= MIN_JD_LENGTH;
         List<CategoryDTO> categories = custom ? skills.parseJd(jdText) : null;
-        String skillId = custom ? CUSTOM_SKILL_ID : presetSkill(request.skillId(), roleText, tags);
+        String skillId = explicitPreset ? requested : custom ? CUSTOM_SKILL_ID : presetSkill(requested, roleText, tags);
 
-        ResumeEntity uploaded = request.useResume() ? resumes.findLatestFile(accountId).orElse(null) : null;
-        Long resumeId = uploaded == null ? null : uploaded.getId();
-        String resumeText = request.useResume() && resumeId == null && onlineResume != null
+        var selection = request.resumeSelection();
+        Long resumeId = selection != null ? selection.fileId() : request.useResume()
+                ? resumes.findLatestFile(request.accountId()).map(file -> file.getId()).orElse(null) : null;
+        boolean useOnline = resumeId == null && (selection != null || request.useResume());
+        if (selection != null && useOnline && onlineResume == null)
+            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND, "选定的在线简历已不存在");
+        String resumeText = useOnline && onlineResume != null
                 ? json.writerWithDefaultPrettyPrinter().writeValueAsString(onlineResume) : null;
-        var createRequest = new CreateInterviewRequest(resumeText, request.questionCount(), resumeId, resumeId != null,
+        return new CreateInterviewRequest(resumeText, request.questionCount(), resumeId, resumeId != null,
                 skillId, request.difficulty(), categories, jdText, request.requestId(), true);
-        var session = interviews.createSession(accountId, createRequest);
-        return interviewResult(accountId, interviewPersistence.require(session.sessionId()));
     }
 
     /** 只投影求职意向、技能与经历，公开设置不影响本人访问。 */
@@ -134,24 +143,10 @@ public class InternalAssistantToolService {
         if (text.contains(name)) return 100;
         long terms = Arrays.stream(name.split("\\s+|与|工程|开发"))
                 .filter(term -> !term.isBlank() && text.contains(term)).count();
-        String description = skill.description().toLowerCase(Locale.ROOT);
+        String description = skill.description() == null ? "" : skill.description().toLowerCase(Locale.ROOT);
         long technologies = tags.stream().map(tag -> tag.toLowerCase(Locale.ROOT))
                 .filter(description::contains).count();
         return (int) (terms * 3 + technologies);
-    }
-
-    /** 用持久化数据返回实际出题结果；重试同一请求键只可读取本账号会话。 */
-    private AssistantMockInterviewResult interviewResult(Long accountId, InterviewSessionEntity session) {
-        if (!Objects.equals(session.getAccountId(), accountId)) {
-            throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
-        }
-        String skillName = CUSTOM_SKILL_ID.equals(session.getSkillId())
-                ? CUSTOM_SKILL_NAME : skills.getSkill(session.getSkillId()).name();
-        String resumeLabel = session.getResumeId() != null
-                ? resumes.requireOwned(accountId, session.getResumeId()).getOriginalFilename()
-                : StringUtils.hasText(session.getResumeText()) ? "在线简历" : null;
-        return new AssistantMockInterviewResult(session.getSessionId(), skillName, session.getDifficulty(),
-                session.getTotalQuestions(), resumeLabel);
     }
 
     private record SkillMatch(SkillDTO skill, int score) {}

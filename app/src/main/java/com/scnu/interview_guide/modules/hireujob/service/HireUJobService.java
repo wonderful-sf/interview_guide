@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class HireUJobService {
-    private static final int MAX_LIST_SIZE = 20;
+    private static final int MAX_LIST_SIZE = 200;
 
     private final HireUJobMapper jobs;
     private final AccountMapper accounts;

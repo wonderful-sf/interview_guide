@@ -1,17 +1,21 @@
 import json
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import HTTPException
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
-from langgraph.types import StreamWriter
+from langgraph.types import StreamWriter, interrupt
 
 from app.core.generation import GenerationRequest, stream_text, structured_result
 from app.core.model_client import chat_model
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
-from app.modules.assistants.schemas import Intent, KnowledgeSource, KnowledgeSourcesCard, RouteDecision
+from app.modules.assistants.schemas import (
+    Intent, JobMatches, JobSummary, KnowledgeSource, KnowledgeSourcesCard, MockInterviewRequest, RouteDecision,
+)
 from app.modules.knowledgebase import service as knowledge_service, vectors
 from app.modules.knowledgebase.schemas import AnswerInput, HistoryMessage
 from app.modules.knowledgebase.vector_schemas import VectorChunk, VectorQuery
@@ -20,7 +24,11 @@ PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 ROUTE_SYSTEM = (PROMPTS / "candidate-route-system.st").read_text(encoding="utf-8")
 ROUTE_USER = (PROMPTS / "candidate-route-user.st").read_text(encoding="utf-8")
 CHAT_SYSTEM = (PROMPTS / "candidate-system.st").read_text(encoding="utf-8")
+JOB_MATCH_SYSTEM = (PROMPTS / "candidate-job-match-system.st").read_text(encoding="utf-8")
+JOB_MATCH_USER = (PROMPTS / "candidate-job-match-user.st").read_text(encoding="utf-8")
 HISTORY_LIMIT = 5
+JOB_FILTERS = ("query", "city", "employment_type", "skill_tag")
+JOB_ORDINAL = re.compile(r"第\s*(\d{1,2}|[一二两三四五六七八九十])\s*(?:个|份|条|岗位|职位)")
 
 
 async def load_profile_node(
@@ -141,12 +149,151 @@ async def emit_chunks(writer: StreamWriter, chunks: AsyncIterator[str]) -> str:
     return answer
 
 
-async def job_search_node(_state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
-    return emit_answer(runtime.stream_writer, Intent.JOB_SEARCH.value, "岗位搜索会在后续阶段开放。")
+async def job_search_node(state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
+    runtime.stream_writer({"event": "stage", "stage": Intent.JOB_SEARCH.value})
+    return {"found_jobs": await search_jobs(state["slots"], runtime.context)}
 
 
-async def mock_interview_node(_state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
-    return emit_answer(runtime.stream_writer, Intent.MOCK_INTERVIEW.value, "模拟面试创建会在后续阶段开放。")
+async def search_jobs(slots: dict, context: CandidateRunContext) -> list[dict]:
+    jobs = await context.java_client.search_jobs(
+        q=slots.get("query"), city=slots.get("city"), employment_type=slots.get("employment_type"),
+        skill_tag=slots.get("skill_tag"), limit=10, request_id=context.request.state.request_id,
+        timeout=min(5, context.options.timeout_seconds),
+    )
+    return [job.model_dump() for job in jobs]
+
+
+async def relax_search_node(state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
+    slots = state["slots"].copy()
+    relaxed_key = next(key for key in ("skill_tag", "employment_type", "city") if slots.get(key))
+    del slots[relaxed_key]
+    runtime.stream_writer({"event": "stage", "stage": "RELAX_SEARCH"})
+    return {"found_jobs": await search_jobs(slots, runtime.context), "search_relaxed": True}
+
+
+async def job_match_node(state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
+    writer = runtime.stream_writer
+    jobs = {job["id"]: JobSummary.model_validate(job) for job in state["found_jobs"]}
+    if not jobs:
+        message = "暂时没有找到符合条件的岗位。你可以换一个更宽泛的岗位关键词，或减少筛选条件。"
+        writer({"event": "chunk", "text": message})
+        return {"answer": message, "last_recommended_jobs": []}
+
+    resume = state["online_resume"]
+    context = runtime.context
+    user = JOB_MATCH_USER.format(
+        question=state["question"], resume=json.dumps(resume, ensure_ascii=False),
+        jobs=json.dumps(state["found_jobs"], ensure_ascii=False),
+    )
+    matches = await structured_result(context.request, context.options, JOB_MATCH_SYSTEM, user, JobMatches)
+    ranked = {}
+    for match in matches.recommendations:
+        if match.job_id in jobs:
+            ranked.setdefault(match.job_id, match)
+    if not ranked:
+        ranked = dict.fromkeys(jobs)
+
+    parts = []
+    cards = []
+    if state["search_relaxed"]:
+        parts.append("首次没有命中，以下是放宽一项筛选条件后找到的岗位。\n\n")
+    for index, (job_id, match) in enumerate(ranked.items(), 1):
+        job = jobs[job_id]
+        reason = match.reason if match else "来自本次岗位搜索结果。"
+        missing = match.missing_skills if match and resume else []
+        parts.append(f"{index}. **{job.title}**（{job.city}） · {reason}\n")
+        cards.append({
+            "type": "JOB_RECOMMENDATION", "title": job.title, "summary": reason, "url": f"/jobs/{job.id}",
+            "meta": {"jobId": job.id, "missingSkills": missing},
+        })
+    if resume is None:
+        parts.append("\n完善在线简历后，我可以结合你的经历和技能给出更具体的匹配建议。")
+    for part in parts:
+        writer({"event": "chunk", "text": part})
+    return {
+        "answer": "".join(parts), "cards": cards,
+        "last_recommended_jobs": [{"id": job_id, "title": jobs[job_id].title} for job_id in ranked],
+    }
+
+
+def recommended_job(state: CandidateAgentState) -> tuple[bool, int | None]:
+    reference = JOB_ORDINAL.search(state["question"])
+    if reference is None:
+        return False, None
+    number = reference[1].replace("两", "二")
+    index = int(number) if number.isascii() else "一二三四五六七八九十".index(number) + 1
+    jobs = state.get("last_recommended_jobs", [])
+    return True, jobs[index - 1]["id"] if 1 <= index <= len(jobs) else None
+
+
+async def prepare_interview_node(state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
+    slots = state["slots"]
+    referenced, job_id = recommended_job(state)
+    if not referenced:
+        job_id = slots.get("target_job_id")
+    skill_id = slots.get("skill_id")
+    jd_text = slots.get("jd_text")
+    skill = next((skill for skill in state["preset_skills"] if skill["id"] == skill_id), None)
+    if referenced and job_id is None:
+        return {"need_clarification": True, "clarify_question": "我找不到这个推荐序号。你想练习哪个岗位？"}
+    if job_id is None and not jd_text and skill is None:
+        return {"need_clarification": True, "clarify_question": "你想练习哪个方向？也可以发岗位名称或职位描述。"}
+
+    context = runtime.context
+    job = await context.java_client.get_job(
+        job_id, request_id=context.request.state.request_id, timeout=min(5, context.options.timeout_seconds),
+    ) if job_id is not None else None
+    use_resume = slots.get("use_resume", True)
+    uploaded = state["latest_resume"] if use_resume else None
+    online = use_resume and state["online_resume"] is not None
+    selection = {"fileId": uploaded["id"]} if uploaded else {} if online else None
+    resume_label = uploaded["filename"] if uploaded else "在线简历" if online else None
+    direction = job.title if job else skill["name"] if skill else "自定义 JD"
+    return {"need_clarification": False, "clarify_question": None, "interview_draft": {
+        "targetJobId": job_id, "skillId": skill_id if skill else None, "jdText": jd_text if not job else None,
+        "direction": direction, "difficulty": slots.get("difficulty", "mid"), "questionCount": slots.get("question_count", 6),
+        "resumeSource": "FILE" if uploaded else "ONLINE" if online else "NONE", "resumeLabel": resume_label,
+        "resumeSelection": selection, "requestId": uuid4().hex,
+    }}
+
+
+def confirm_interview_node(state: CandidateAgentState) -> CandidateAgentState:
+    draft = state["interview_draft"]
+    choice = interrupt({
+        "actionType": "MOCK_INTERVIEW",
+        "title": "确认创建模拟面试",
+        "summary": f"{draft['direction']} · {draft['questionCount']} 题 · {draft['resumeLabel'] or '无简历'}",
+        "payload": {key: value for key, value in draft.items() if key not in {"requestId", "resumeSelection"}},
+    })
+    if choice["decision"] == "cancel":
+        return {"interview_draft": None}
+    return {"interview_draft": {**draft, **{key: choice[key] for key in ("difficulty", "questionCount") if key in choice}}}
+
+
+async def create_interview_node(state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
+    draft = state["interview_draft"]
+    context = runtime.context
+    runtime.stream_writer({"event": "stage", "stage": "CREATING_INTERVIEW", "message": "正在生成面试题目并创建会话…"})
+    request = MockInterviewRequest(
+        account_id=state["account_id"], skill_id=draft["skillId"], target_job_id=draft["targetJobId"],
+        jd_text=draft["jdText"], difficulty=draft["difficulty"], question_count=draft["questionCount"],
+        resume_selection=draft["resumeSelection"], request_id=draft["requestId"],
+    )
+    created = await context.java_client.create_mock_interview(
+        request, request_id=context.request.state.request_id, timeout=context.options.timeout_seconds,
+    )
+    answer = f"模拟面试已创建，共 {created.total_questions} 题。"
+    runtime.stream_writer({"event": "chunk", "text": answer})
+    card = {
+        "type": "MOCK_INTERVIEW", "title": created.skill_name, "summary": answer,
+        "url": f"/interview/session/{created.session_id}", "actionLabel": "进入模拟面试",
+        "meta": created.model_dump(by_alias=True),
+    }
+    return {"answer": answer, "cards": [card], "interview_draft": None}
+
+
+async def cancel_node(_state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
+    return emit_answer(runtime.stream_writer, "CANCELLED", "已取消创建模拟面试。")
 
 
 def save_turn_node(state: CandidateAgentState) -> CandidateAgentState:
