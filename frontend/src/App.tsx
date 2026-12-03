@@ -100,6 +100,7 @@ function InterviewWrapper() {
   }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const { session } = useAuth();
   const entryState = (location.state as InterviewEntryState | undefined) ?? {};
   const [resumeText, setResumeText] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -136,7 +137,11 @@ function InterviewWrapper() {
   };
 
   const handleInterviewComplete = () => {
-    // 面试完成后跳转到面试记录页
+    const sessionId = activeSessionId ?? entryState.sessionIdToResume;
+    if (session?.sharedWorkspaceEnabled === false && sessionId) {
+      navigate(ROUTES.interviewDetail(sessionId));
+      return;
+    }
     navigate('/interviews');
   };
 
@@ -275,7 +280,7 @@ function App() {
                 <Route path="interviews" element={<InterviewHistoryWrapper />} />
 
                 {/* 面试详情报告 */}
-                <Route path="interviews/:sessionId" element={<InterviewDetailPageWrapper />} />
+                <Route path={ROUTE_PATTERNS.interviewDetail} element={<InterviewDetailPageWrapper />} />
 
                 {/* 模拟面试（通用入口） */}
                 <Route path={ROUTES.interview.slice(1)} element={<InterviewWrapper />} />
@@ -364,12 +369,13 @@ function InterviewDetailPageWrapper() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const { knowledgeBaseId } = useParams<{ knowledgeBaseId?: string }>();
   const navigate = useNavigate();
+  const { session } = useAuth();
   const [interview, setInterview] = useState<InterviewDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const backTarget = knowledgeBaseId
     ? `/knowledgebase-interview/${knowledgeBaseId}/interviews`
-    : '/interviews';
+    : session?.sharedWorkspaceEnabled === false ? ROUTES.jobAssistant : '/interviews';
 
   useEffect(() => {
     if (!sessionId) {
@@ -431,6 +437,9 @@ function InterviewDetailPageWrapper() {
       <div className="flex items-center gap-3 mb-6">
         <button
           onClick={() => navigate(backTarget)}
+          aria-label={knowledgeBaseId
+            ? '返回知识库面试记录'
+            : session?.sharedWorkspaceEnabled === false ? '返回求职助手' : '返回面试记录'}
           className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
         >
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 @Service
 @RequiredArgsConstructor
@@ -88,6 +88,7 @@ public class AssistantChatService {
 
     /** 删除本人会话，由数据库级联清理消息。 */
     public void delete(Long accountId, Long id) {
+        requireSession(accountId, id);
         claimStream(id);
         try {
             transactions.executeWithoutResult(status -> {
@@ -125,8 +126,7 @@ public class AssistantChatService {
 
     /** 开始流式回答，待确认会话必须先恢复。 */
     public Flux<ServerSentEvent<String>> stream(Long accountId, Long id, SendRequest input) {
-        return runStream(id, () -> {
-            var session = requireSession(accountId, id);
+        return runStream(accountId, id, session -> {
             if (session.getTurnCount() != input.expectedTurnCount()) throw staleSession();
             if (session.getPendingInterruptJson() != null)
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "请先确认或取消当前操作");
@@ -137,8 +137,7 @@ public class AssistantChatService {
 
     /** 恢复人工确认；上游失败时保留原待确认数据。 */
     public Flux<ServerSentEvent<String>> confirm(Long accountId, Long id, ConfirmRequest input) {
-        return runStream(id, () -> {
-            var session = requireSession(accountId, id);
+        return runStream(accountId, id, session -> {
             var pending = pending(session);
             if (pending == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "当前没有待确认的操作");
             return relay(session, pending.question(), pythonAi.resumeCandidateAssistant(
@@ -147,11 +146,14 @@ public class AssistantChatService {
     }
 
     /** 同一会话只执行一个流，完成后释放；阻塞的数据库操作用 boundedElastic。 */
-    private Flux<ServerSentEvent<String>> runStream(Long id, Supplier<Flux<ServerSentEvent<String>>> action) {
+    private Flux<ServerSentEvent<String>> runStream(Long accountId, Long id,
+                                                    Function<AssistantSessionEntity, Flux<ServerSentEvent<String>>> action) {
         return Flux.defer(() -> {
+            var session = requireSession(accountId, id);
             claimStream(id);
             // 浏览器离开页面后仍接收终止帧，避免 Python 已完成而 Java 未提交。
-            return Flux.defer(action).doOnTerminate(() -> activeStreams.remove(id)).replay(1).autoConnect(1);
+            return Flux.defer(() -> action.apply(session))
+                    .doOnTerminate(() -> activeStreams.remove(id)).replay(1).autoConnect(1);
         }).subscribeOn(Schedulers.boundedElastic()).onErrorResume(error -> {
             if (error instanceof BusinessException business) {
                 return Flux.just(event("error", Map.of("code", business.getErrorCode().getCode(), "message", business.getMessage())));

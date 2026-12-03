@@ -38,6 +38,7 @@ export default function Layout() {
     || currentPath === ROUTES.jobAssistant
     || currentPath.startsWith(`${ROUTES.jobPlaza}/`)
     || Boolean(matchPath(ROUTE_PATTERNS.interviewSession, currentPath))
+    || Boolean(matchPath(ROUTE_PATTERNS.interviewDetail, currentPath))
     || currentPath === ROUTES.messages
     || currentPath.startsWith(`${ROUTES.messages}/`)
     || currentPath === ROUTES.knowledgebase

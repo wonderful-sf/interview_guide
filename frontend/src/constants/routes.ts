@@ -5,6 +5,7 @@ export const ROUTES = {
   interview: '/interview',
   interviewCreate: (requestId: string) => `/interview/create/${requestId}`,
   interviewSession: (sessionId: string) => `/interview/session/${sessionId}`,
+  interviewDetail: (sessionId: string) => `/interviews/${sessionId}`,
   resumeUpload: '/upload',
   resumeHistory: '/history',
   jobPlaza: jobPlazaPath,
@@ -28,4 +29,5 @@ export const ROUTE_PATTERNS = {
   messageConversation: `${messagesPath}/:conversationId`,
   interviewCreate: 'interview/create/:requestId',
   interviewSession: 'interview/session/:activeSessionId',
+  interviewDetail: 'interviews/:sessionId',
 } as const;

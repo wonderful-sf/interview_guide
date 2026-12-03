@@ -116,6 +116,14 @@ class AssistantChatStreamingTests {
         });
         var first = chat.confirm(owner, id, cancel).collectList().toFuture();
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        var otherConfirm = chat.confirm(other, id, cancel).collectList().block(TIMEOUT);
+        assertThat(otherConfirm).singleElement().satisfies(frame -> {
+            assertThat(frame.event()).isEqualTo("error");
+            assertThat(json.readTree(frame.data()).path("code").asInt()).isEqualTo(404);
+        });
+        assertThatThrownBy(() -> chat.delete(other, id))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("会话不存在");
         assertThat(frameNames(chat.confirm(owner, id, cancel))).containsExactly("error");
         assertThatThrownBy(() -> chat.delete(owner, id)).isInstanceOf(BusinessException.class);
         waiting.tryEmitValue(done("已取消", "[]")).orThrow();
