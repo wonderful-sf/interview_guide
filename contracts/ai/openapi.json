@@ -284,7 +284,9 @@
             "title": "Apikey"
           },
           "baseUrl": {
+            "format": "uri",
             "maxLength": 1000,
+            "minLength": 1,
             "title": "Baseurl",
             "type": "string"
           },
@@ -862,30 +864,23 @@
       "ParsedInvite": {
         "properties": {
           "companyName": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Companyname"
+            "minLength": 1,
+            "title": "Companyname",
+            "type": "string"
           },
           "interviewTime": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Interviewtime"
+            "format": "date-time",
+            "title": "Interviewtime",
+            "type": "string"
           },
           "interviewType": {
             "anyOf": [
               {
+                "enum": [
+                  "ONSITE",
+                  "VIDEO",
+                  "PHONE"
+                ],
                 "type": "string"
               },
               {
@@ -928,22 +923,15 @@
             "title": "Notes"
           },
           "position": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Position"
+            "minLength": 1,
+            "title": "Position",
+            "type": "string"
           },
           "roundNumber": {
             "anyOf": [
               {
-                "type": "string"
-              },
-              {
+                "maximum": 10.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
@@ -953,6 +941,11 @@
             "title": "Roundnumber"
           }
         },
+        "required": [
+          "companyName",
+          "position",
+          "interviewTime"
+        ],
         "title": "ParsedInvite",
         "type": "object"
       },
@@ -1003,7 +996,9 @@
             "writeOnly": true
           },
           "baseUrl": {
+            "format": "uri",
             "maxLength": 1000,
+            "minLength": 1,
             "title": "Baseurl",
             "type": "string"
           },
@@ -1127,7 +1122,9 @@
           "baseUrl": {
             "anyOf": [
               {
+                "format": "uri",
                 "maxLength": 1000,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -1806,8 +1803,9 @@
         "properties": {
           "kbIds": {
             "items": {
-              "pattern": "^[1-9][0-9]*$",
-              "type": "string"
+              "exclusiveMinimum": 0.0,
+              "maximum": 9.223372036854776e+18,
+              "type": "integer"
             },
             "minItems": 1,
             "title": "Kbids",

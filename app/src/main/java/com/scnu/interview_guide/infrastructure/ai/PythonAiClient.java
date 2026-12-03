@@ -131,7 +131,7 @@ public class PythonAiClient {
     }
 
     /** 在 Java 已校验的范围内检索正式向量。 */
-    public List<VectorChunk> searchKnowledgeVectors(String query, List<String> kbIds, int topK, double minScore) {
+    public List<VectorChunk> searchKnowledgeVectors(String query, List<Long> kbIds, int topK, double minScore) {
         var request = new VectorQuery(properties.getVectorTimeout().toMillis(), query, kbIds, topK, minScore);
         return post(vectors, "/internal/v1/ai/knowledge-vector-search", request, ChunkResult.class).chunks();
     }
@@ -238,7 +238,7 @@ public class PythonAiClient {
     private record VectorBatch(long timeoutMs, String kbId, String jobId,
                                String attemptId, List<VectorChunk> chunks) {}
 
-    private record VectorQuery(long timeoutMs, String query, List<String> kbIds,
+    private record VectorQuery(long timeoutMs, String query, List<Long> kbIds,
                                int topK, double minScore) {}
 
     private record ChunkResult(List<VectorChunk> chunks) {}

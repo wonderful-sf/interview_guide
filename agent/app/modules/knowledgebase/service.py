@@ -5,7 +5,9 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from starlette.datastructures import State
 
+from app.common.error_logging import request_state
 from app.core.generation import GenerationRequest, complete_text, generation_timeout, structured_result
 from app.modules.knowledgebase.schemas import AnswerInput, GeneratedQuestions, QuestionBankInput, RewriteInput, TextResult
 
@@ -42,7 +44,10 @@ def stream_event(event: str, text: str = "") -> str:
     return "data: " + json.dumps({"event": event, "text": text}, ensure_ascii=False) + "\n\n"
 
 
-async def stream_answer(model: ChatOpenAI, options: GenerationRequest[AnswerInput]) -> AsyncIterator[str]:
+async def stream_answer(
+    model: ChatOpenAI, options: GenerationRequest[AnswerInput], state: State | None = None
+) -> AsyncIterator[str]:
+    context = request_state.set(state) if state is not None else None
     try:
         async with generation_timeout(options):
             async for chunk in model.astream(answer_messages(options.input)):
@@ -51,6 +56,9 @@ async def stream_answer(model: ChatOpenAI, options: GenerationRequest[AnswerInpu
         yield stream_event("done")
     except HTTPException:
         yield stream_event("failure")
+    finally:
+        if context is not None:
+            request_state.reset(context)
 
 
 async def generate_questions(

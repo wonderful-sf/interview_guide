@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field, NaiveDatetime, field_validator
 from app.core.model_client import NonBlank
 
 
+LOCAL_TIME_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?")
+
+
 class InviteInput(BaseModel):
     reference_date: date = Field(alias="referenceDate")
     invite_text: NonBlank = Field(alias="inviteText")
@@ -25,6 +28,9 @@ class ParsedInvite(BaseModel):
     @field_validator("interviewTime", mode="before")
     @classmethod
     def validate_local_time_format(cls, value: object) -> str:
-        if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?", value):
+        if not isinstance(value, str):
             raise ValueError("Expected a local ISO 8601 date and time")
-        return value
+        normalized = value.strip()
+        if not LOCAL_TIME_PATTERN.fullmatch(normalized):
+            raise ValueError("Expected a local ISO 8601 date and time")
+        return normalized.replace(" ", "T", 1)

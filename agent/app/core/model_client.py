@@ -3,9 +3,23 @@ from typing import Annotated, Literal
 
 from fastapi import Request
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from pydantic import AfterValidator, AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, UrlConstraints
+from pydantic import (
+    AfterValidator,
+    AnyHttpUrl,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    UrlConstraints,
+)
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def strip_text(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
 
 
 def endpoint_root(value: AnyHttpUrl) -> AnyHttpUrl:
@@ -14,7 +28,12 @@ def endpoint_root(value: AnyHttpUrl) -> AnyHttpUrl:
     return value
 
 
-ModelBaseUrl = Annotated[AnyHttpUrl, UrlConstraints(max_length=1000), AfterValidator(endpoint_root)]
+ModelBaseUrl = Annotated[
+    AnyHttpUrl,
+    UrlConstraints(max_length=1000),
+    BeforeValidator(strip_text),
+    AfterValidator(endpoint_root),
+]
 
 
 class EndpointConnection(BaseModel):

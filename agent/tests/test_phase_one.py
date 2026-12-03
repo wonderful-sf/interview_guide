@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from app.core.model_client import ModelConnection
 from app.main import app
 from app.modules.providers import repository
+from app.modules.providers.schemas import ProviderCreate
 
 FIXTURE = Path(__file__).resolve().parents[2] / "contracts/ai/examples/resume-analysis-response.json"
 SCORE = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -30,7 +31,11 @@ EVAL = {
 }
 INTERVIEW_RESULTS = {
     "invite": INVITATION, "jd": JD, "questions": QUESTIONS, "evaluation": EVAL, "summary": SUMMARY,
+    "invite-space-date": {**INVITATION, "interviewTime": " 2026-12-01 14:00 "},
+    "invite-ms-date": {**INVITATION, "interviewTime": "2026-12-01T14:00:00.000"},
     "invite-invalid-date": {**INVITATION, "interviewTime": "2026/12/01 14:00"},
+    "invite-tz-date": {**INVITATION, "interviewTime": "2026-12-01T14:00:00+08:00"},
+    "invite-utc-date": {**INVITATION, "interviewTime": "2026-12-01T14:00:00Z"},
     "invite-invalid-round": {**INVITATION, "roundNumber": "二"},
     "invite-out-of-range": {**INVITATION, "roundNumber": 11},
     "evaluation-invalid": {**EVAL, "questionEvaluations": [{**EVAL["questionEvaluations"][0], "score": 101}]},
@@ -198,12 +203,53 @@ class PhaseOneTests(unittest.TestCase):
         self.assertEqual(self.post("/internal/v1/ai/interview-evaluation", "evaluation-invalid",
             input=cases[-2][1]).status_code, 502)
 
-    def test_invitation_rejects_invalid_date_and_round_at_model_boundary(self):
-        for model in ("invite-invalid-date", "invite-invalid-round", "invite-out-of-range"):
+    def test_invitation_accepts_space_and_fractional_seconds_and_rejects_invalid_date_and_round(self):
+        for model in ("invite-space-date", "invite-ms-date"):
+            with self.subTest(model=model):
+                result = self.post("/internal/v1/ai/interview-invite", model,
+                    input={"referenceDate": "2026-11-30", "inviteText": "明天下午面试"})
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json()["interviewTime"], "2026-12-01T14:00:00")
+        for model in (
+            "invite-invalid-date",
+            "invite-tz-date",
+            "invite-utc-date",
+            "invite-invalid-round",
+            "invite-out-of-range",
+        ):
             with self.subTest(model=model):
                 result = self.post("/internal/v1/ai/interview-invite", model,
                     input={"referenceDate": "2026-11-30", "inviteText": "明天下午面试"})
                 self.assertEqual(result.status_code, 502)
+
+    def test_stream_answer_failure_redacts_current_request_key_in_logs(self):
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR") as logs:
+            response = self.post(
+                "/internal/v1/ai/knowledge-answer-stream",
+                "unavailable",
+                input={"context": "[S1] 事务保证原子性", "question": "什么是事务？", "history": []},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('"event": "failure"', response.text)
+        self.assertNotIn(PROVIDER_KEY, response.text)
+        trace = "\n".join(logs.output)
+        self.assertIn("Traceback", trace)
+        self.assertIn("AuthenticationError", trace)
+        self.assertIn("[redacted]", trace)
+        self.assertNotIn(PROVIDER_KEY, trace)
+
+    def test_model_base_url_strips_outer_whitespace(self):
+        created = ProviderCreate(
+            id="trimmed",
+            baseUrl="  https://api.example.com/v1/  ",
+            apiKey=PROVIDER_KEY,
+            model="demo-chat",
+        )
+        self.assertEqual(str(created.baseUrl).rstrip("/"), "https://api.example.com/v1")
+        for invalid in ("   ", "https://api.example.com/v1?x=1", "https://user:pass@api.example.com/v1"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    ProviderCreate(id="bad", baseUrl=invalid, apiKey=PROVIDER_KEY, model="demo-chat")
 
     def test_assistant_passes_role_and_ordered_history_to_the_chat_model(self):
         path = "/internal/v1/ai/assistant-reply"

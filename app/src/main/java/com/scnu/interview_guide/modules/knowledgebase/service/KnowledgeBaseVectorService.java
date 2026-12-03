@@ -45,7 +45,7 @@ public class KnowledgeBaseVectorService {
     /** 同一次检索持有模型读锁，避免查询向量生成后默认模型和正式向量被切换。 */
     private List<VectorChunk> searchInternal(String query, List<Long> ids, int topK, double minScore) {
         try {
-            return pythonAi.searchKnowledgeVectors(query.trim(), ids.stream().map(Object::toString).toList(), topK, minScore);
+            return pythonAi.searchKnowledgeVectors(query.trim(), ids, topK, minScore);
         } catch (RuntimeException error) {
             log.warn("知识库向量检索失败: kbCount={}", ids.size(), error);
             throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED, "向量检索失败，请稍后重试");

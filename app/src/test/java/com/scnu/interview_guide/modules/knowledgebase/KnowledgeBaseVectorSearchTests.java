@@ -46,9 +46,9 @@ class KnowledgeBaseVectorSearchTests {
 
     @Test void delegatesSearchToPythonWithoutRecheckingCompletion() {
         var hit = chunk("Java事务保证一致性", Map.of("kb_id", "2", "source_name", "Java笔记"));
-        when(client.searchKnowledgeVectors("事务", List.of("1", "2"), 3, .28)).thenReturn(List.of(hit));
+        when(client.searchKnowledgeVectors("事务", List.of(1L, 2L), 3, .28)).thenReturn(List.of(hit));
         assertThat(service.similaritySearch("  事务 \n", List.of(1L, 2L), 3, .28)).containsExactly(hit);
-        verify(client).searchKnowledgeVectors("事务", List.of("1", "2"), 3, .28);
+        verify(client).searchKnowledgeVectors("事务", List.of(1L, 2L), 3, .28);
         verifyNoInteractions(mapper);
     }
 

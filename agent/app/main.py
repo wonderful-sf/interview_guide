@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 # 在加载模型模块前设置默认值，部署可通过环境变量显式启用追踪。
 os.environ.setdefault("LANGSMITH_TRACING", "false")
+os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
 
 import httpx
 from fastapi import FastAPI, Request

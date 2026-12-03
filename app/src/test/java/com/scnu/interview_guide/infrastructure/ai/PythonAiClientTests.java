@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -87,6 +88,21 @@ class PythonAiClientTests {
         assertThat(chunks).containsExactly("回答");
         assertThat(recordedAuthorization.get()).isNull();
         assertThat(recordedRequestId.get()).isNotBlank();
+    }
+
+    @Test
+    void sendsNumericKnowledgeBaseIdsForVectorSearch() {
+        server.createContext("/internal/v1/ai/knowledge-vector-search",
+                exchange -> reply(exchange, 200, "{\"chunks\":[]}"));
+
+        assertThat(client.searchKnowledgeVectors("事务", List.of(1L, 2L), 3, 0.28)).isEmpty();
+        JsonNode kbIds = recordedBody.get().path("kbIds");
+        assertThat(kbIds.isArray()).isTrue();
+        assertThat(kbIds.size()).isEqualTo(2);
+        assertThat(kbIds.get(0).isIntegralNumber()).isTrue();
+        assertThat(kbIds.get(0).asLong()).isEqualTo(1L);
+        assertThat(kbIds.get(1).isIntegralNumber()).isTrue();
+        assertThat(kbIds.get(1).asLong()).isEqualTo(2L);
     }
 
     @Test

@@ -31,7 +31,10 @@ async def answer(options: GenerationRequest[AnswerInput], request: Request) -> T
 })
 async def answer_stream(options: GenerationRequest[AnswerInput], request: Request) -> StreamingResponse:
     model = await chat_model(request, options)
-    return StreamingResponse(service.stream_answer(model, options), media_type="text/event-stream")
+    return StreamingResponse(
+        service.stream_answer(model, options, request.state),
+        media_type="text/event-stream",
+    )
 
 
 @router.post("/knowledge-questions")
