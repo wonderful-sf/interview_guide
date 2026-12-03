@@ -1,6 +1,7 @@
 package com.scnu.interview_guide.modules.hireujob.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.modules.auth.enums.AccountRole;
@@ -11,6 +12,7 @@ import com.scnu.interview_guide.modules.hireujob.entity.HireUJobEntity;
 import com.scnu.interview_guide.modules.hireujob.enums.EducationLevel;
 import com.scnu.interview_guide.modules.hireujob.enums.EmploymentType;
 import com.scnu.interview_guide.modules.hireujob.enums.ExperienceLevel;
+import com.scnu.interview_guide.modules.hireujob.enums.JobStatus;
 import com.scnu.interview_guide.modules.hireujob.mapper.HireUJobMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -49,6 +51,28 @@ class HireUJobServiceTests {
     @BeforeEach
     void setUp() {
         service = new HireUJobService(jobs, accounts, new ObjectMapper());
+    }
+
+    @Test
+    void appliesCityEmploymentAndOwnerFiltersBeforeClampedLimit() {
+        when(jobs.selectList(any())).thenAnswer(invocation -> {
+            LambdaQueryWrapper<HireUJobEntity> filter = invocation.getArgument(0);
+            assertThat(filter.getSqlSegment()).contains("status =", "deleted_at IS NULL",
+                    "hireu_accounts WHERE enabled = TRUE AND role = 'HR'", "city LIKE",
+                    "employment_type =", "skill_tags::text LIKE").endsWith("LIMIT 20");
+            assertThat(filter.getParamNameValuePairs().values()).contains(
+                    "%杭%", EmploymentType.INTERNSHIP, JobStatus.PUBLISHED, "Spring", "%Java%");
+            return List.of();
+        });
+
+        assertThat(service.searchPublished("Java", "Spring", " 杭 ", EmploymentType.INTERNSHIP, 45)).isEmpty();
+    }
+
+    @Test
+    void clampsNonPositiveSearchLimitToOne() {
+        service.searchPublished(null, null, null, null, 0);
+
+        verify(jobs).selectList(argThat(filter -> filter.getSqlSegment().endsWith("LIMIT 1")));
     }
 
     @Test

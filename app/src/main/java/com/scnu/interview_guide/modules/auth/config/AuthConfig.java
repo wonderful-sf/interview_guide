@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -21,16 +23,27 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AuthProperties.class)
 public class AuthConfig {
+    private static final List<IpAddressMatcher> ASSISTANT_TOOL_NETWORKS = List.of(
+            new IpAddressMatcher("127.0.0.1"), new IpAddressMatcher("::1"),
+            new IpAddressMatcher("10.0.0.0/8"), new IpAddressMatcher("172.16.0.0/12"),
+            new IpAddressMatcher("192.168.0.0/16"));
+    private static final AuthorizationManager<RequestAuthorizationContext> ASSISTANT_TOOL_ACCESS =
+            (authentication, context) -> new AuthorizationDecision(isAssistantToolPeer(context.getRequest().getRemoteAddr()));
+
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
@@ -55,6 +68,7 @@ public class AuthConfig {
         var endpoints = PathPatternRequestMatcher.withDefaults();
         var login = endpoints.matcher(HttpMethod.POST, "/api/auth/login");
         var register = endpoints.matcher(HttpMethod.POST, "/api/auth/register");
+        var assistantTools = endpoints.matcher("/internal/v1/assistant-tools/**");
         var trust = new AuthenticationTrustResolverImpl();
         var security = http
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -63,19 +77,22 @@ public class AuthConfig {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .securityContext(context -> context.securityContextRepository(sessions))
                 .csrf(config -> config.csrfTokenRepository(csrf)
+                        .ignoringRequestMatchers(assistantTools)
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .exceptionHandling(config -> config
-                        .authenticationEntryPoint((request, response, error) -> writeError(json, response, ErrorCode.UNAUTHORIZED))
+                        .authenticationEntryPoint((request, response, error) -> writeError(json, response,
+                                assistantTools.matches(request) ? ErrorCode.FORBIDDEN : ErrorCode.UNAUTHORIZED))
                         .accessDeniedHandler((request, response, error) -> {
                             // 未登录业务请求（含无 CSRF 的写操作）也应明确提示登录。
                             boolean publicAuth = login.matches(request) || register.matches(request);
                             boolean signedIn = trust.isAuthenticated(SecurityContextHolder.getContext().getAuthentication());
-                            ErrorCode code = !signedIn && !publicAuth
+                            ErrorCode code = !assistantTools.matches(request) && !signedIn && !publicAuth
                                     ? ErrorCode.UNAUTHORIZED : ErrorCode.FORBIDDEN;
                             writeError(json, response, code);
                         }))
                 .authorizeHttpRequests(auth -> {
                     auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                            .requestMatchers(assistantTools).access(ASSISTANT_TOOL_ACCESS)
                             .requestMatchers(HttpMethod.GET, "/api/auth/session", "/actuator/health").permitAll()
                             .requestMatchers(login, register).permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
@@ -121,6 +138,17 @@ public class AuthConfig {
                 });
         security.addFilterBefore(new AccountSessionFilter(accounts, json), AuthorizationFilter.class);
         return security.build();
+    }
+
+    private static boolean isAssistantToolPeer(String remoteAddress) {
+        if (remoteAddress == null) return false;
+        try {
+            // 仅使用连接来源地址。IPv4 映射地址也按其实际 IPv4 网段判断。
+            String literal = InetAddress.ofLiteral(remoteAddress).getHostAddress();
+            return ASSISTANT_TOOL_NETWORKS.stream().anyMatch(network -> network.matches(literal));
+        } catch (IllegalArgumentException error) {
+            return false;
+        }
     }
 
     @Bean

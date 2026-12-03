@@ -35,8 +35,8 @@ import java.util.regex.Pattern;
 public class InterviewSkillService {
 
     public static final String CUSTOM_SKILL_ID = "custom";
-
-    private static final int MIN_JD_LENGTH = 50;
+    public static final String CUSTOM_SKILL_NAME = "自定义面试（JD 解析）";
+    public static final int MIN_JD_LENGTH = 50;
     private static final int MAX_CATEGORY_LABEL_LENGTH = 50;
     private static final int MAX_CATEGORY_KEY_LENGTH = 50;
 
@@ -144,7 +144,7 @@ public class InterviewSkillService {
         long matchedCount = categories.stream().filter(c -> c.ref() != null && !c.ref().isBlank()).count();
         log.info("构建自定义 Skill: {} 个分类, {} 个匹配到参考文件", categories.size(), matchedCount);
 
-        return new SkillDTO(CUSTOM_SKILL_ID, "自定义面试（JD 解析）",
+        return new SkillDTO(CUSTOM_SKILL_ID, CUSTOM_SKILL_NAME,
             "基于职位描述提取的面试方向", categories,
             false, jdText, null, null);
     }

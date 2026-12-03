@@ -130,11 +130,21 @@ public class ResumePersistenceService {
 
     /** 文件选择仅查询标识与名称。 */
     public List<ResumeEntity> findFiles(Long accountId) {
-        return resumeMapper.selectList(forAccount(accountId)
+        return resumeMapper.selectList(filesByAccount(accountId));
+    }
+
+    /** 仅读取该账号最近上传的文件简历标识与文件名。 */
+    public Optional<ResumeEntity> findLatestFile(Long accountId) {
+        return Optional.ofNullable(resumeMapper.selectOne(filesByAccount(accountId).last("LIMIT 1")));
+    }
+
+    /** 按上传时间排序，排除没有原始文件的简历记录。 */
+    private LambdaQueryWrapper<ResumeEntity> filesByAccount(Long accountId) {
+        return forAccount(accountId)
                 .select(ResumeEntity::getId, ResumeEntity::getOriginalFilename)
                 .isNotNull(ResumeEntity::getStorageKey)
                 .ne(ResumeEntity::getStorageKey, "")
-                .orderByDesc(ResumeEntity::getUploadedAt, ResumeEntity::getId));
+                .orderByDesc(ResumeEntity::getUploadedAt, ResumeEntity::getId);
     }
 
     /**

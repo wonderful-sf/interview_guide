@@ -35,6 +35,8 @@ public class InterviewSessionService {
     private InterviewSessionDTO createInternal(Long accountId, CreateInterviewRequest request) {
         var prior = persistence.findByRequestId(request.requestId());
         if (prior.isPresent()) {
+            if (request.accountScoped() && !Objects.equals(prior.get().getAccountId(), accountId))
+                throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
             persistence.requireAccessible(prior.get().getSessionId(), accountId);
             return dto(prior.get());
         }
@@ -50,10 +52,10 @@ public class InterviewSessionService {
         if (request.difficulty() != null && !Set.of("junior", "mid", "senior").contains(request.difficulty()))
             throw new BusinessException(ErrorCode.BAD_REQUEST, "面试难度不正确");
         var generated = questions.generateQuestionsBySkill(request.skillId(), request.difficulty(), text,
-                request.questionCount(), persistence.historical(request.skillId(), request.resumeId()),
+                request.questionCount(), persistence.historical(accountId, request.skillId(), request.resumeId()),
                 request.customCategories(), request.jdText());
         if (generated.isEmpty()) throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
-        return dto(persistence.create(request, text, generated));
+        return dto(persistence.create(accountId, request, text, generated));
     }
 
     /** 题库入口复用文字面试，保存已抽出的题面，不经过AI生成或简历幂等逻辑。 */

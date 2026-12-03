@@ -12,6 +12,7 @@ public class InterviewSessionEntity {
     private Long id;
     private String sessionId;
     private String requestId;
+    private Long accountId;
     private Long resumeId;
     private String resumeText;
     private String skillId;

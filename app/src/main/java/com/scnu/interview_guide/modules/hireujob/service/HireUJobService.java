@@ -11,6 +11,7 @@ import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import com.scnu.interview_guide.modules.hireujob.dto.JobRequest;
 import com.scnu.interview_guide.modules.hireujob.dto.JobView;
 import com.scnu.interview_guide.modules.hireujob.entity.HireUJobEntity;
+import com.scnu.interview_guide.modules.hireujob.enums.EmploymentType;
 import com.scnu.interview_guide.modules.hireujob.enums.JobStatus;
 import com.scnu.interview_guide.modules.hireujob.mapper.HireUJobMapper;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +35,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class HireUJobService {
-    private static final int MAX_LIST_SIZE = 200;
+    private static final int MAX_LIST_SIZE = 20;
 
     private final HireUJobMapper jobs;
     private final AccountMapper accounts;
@@ -42,18 +43,28 @@ public class HireUJobService {
 
     /** 按岗位名称、描述或技术标签搜索，并可按单个技术标签筛选。 */
     public List<JobView> searchPublished(String query, String skillTag) {
+        return searchPublished(query, skillTag, null, null, MAX_LIST_SIZE);
+    }
+
+    /** 在截取结果前筛选城市、用工类型及活跃 HR 的已发布岗位。 */
+    public List<JobView> searchPublished(String query, String skillTag, String city,
+                                         EmploymentType employmentType, int limit) {
         String text = StringUtils.hasText(query) ? query.trim() : null;
         String selectedTag = StringUtils.hasText(skillTag) ? skillTag.trim() : null;
+        String selectedCity = StringUtils.hasText(city) ? city.trim() : null;
         LambdaQueryWrapper<HireUJobEntity> filter = Wrappers.<HireUJobEntity>lambdaQuery()
                 .eq(HireUJobEntity::getStatus, JobStatus.PUBLISHED)
                 .isNull(HireUJobEntity::getDeletedAt)
+                .inSql(HireUJobEntity::getHrAccountId, "SELECT id FROM hireu_accounts WHERE enabled = TRUE AND role = 'HR'")
+                .like(selectedCity != null, HireUJobEntity::getCity, selectedCity)
+                .eq(employmentType != null, HireUJobEntity::getEmploymentType, employmentType)
                 .apply(selectedTag != null, "skill_tags @> jsonb_build_array({0})", selectedTag)
                 .and(text != null, nested -> nested.like(HireUJobEntity::getTitle, text)
                         .or().like(HireUJobEntity::getDescription, text)
                         .or().like(HireUJobEntity::getCity, text)
-                        .or().like(HireUJobEntity::getSkillTagsJson, text))
-                .orderByDesc(HireUJobEntity::getCreatedAt)
-                .last("LIMIT " + MAX_LIST_SIZE);
+                        .or().apply("skill_tags::text LIKE {0}", "%" + text + "%"))
+                .orderByDesc(HireUJobEntity::getCreatedAt, HireUJobEntity::getId)
+                .last("LIMIT " + Math.clamp(limit, 1, MAX_LIST_SIZE));
         return toViews(jobs.selectList(filter));
     }
 

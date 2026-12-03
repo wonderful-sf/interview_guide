@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.interview.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CategoryDTO;
 import jakarta.validation.constraints.*;
 import java.util.List;
@@ -14,5 +15,17 @@ public record CreateInterviewRequest(
         String difficulty,
         List<CategoryDTO> customCategories,
         String jdText,
-        @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestId
-) {}
+        @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestId,
+        @JsonIgnore Boolean accountScoped
+) {
+    public CreateInterviewRequest {
+        if (accountScoped == null) accountScoped = false;
+    }
+
+    public CreateInterviewRequest(String resumeText, int questionCount, Long resumeId, Boolean forceCreate,
+                                  String skillId, String difficulty, List<CategoryDTO> customCategories,
+                                  String jdText, String requestId) {
+        this(resumeText, questionCount, resumeId, forceCreate, skillId, difficulty, customCategories,
+                jdText, requestId, false);
+    }
+}

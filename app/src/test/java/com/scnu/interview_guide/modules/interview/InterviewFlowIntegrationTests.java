@@ -120,6 +120,37 @@ class InterviewFlowIntegrationTests {
         assertThat(detail.path("answers").get(1).path("score").asInt()).isZero();
     }
 
+    @Test void assistantStartsFreshResumeInterviewAndReusesItOnlyForTheSameRequest() throws Exception {
+        Long accountId = http.accountId();
+        Long resumeId = jdbc.queryForObject("""
+                INSERT INTO resumes (account_id, file_hash, original_filename, storage_key, resume_text, uploaded_at)
+                VALUES (?, ?, '求职助手测试.pdf', 'resume/phase1', 'Java 项目经验', CURRENT_TIMESTAMP) RETURNING id
+                """, Long.class, accountId, UUID.randomUUID().toString());
+        resumeIds.add(resumeId);
+        String previous = create(UUID.randomUUID().toString(), resumeId).path("sessionId").asText();
+        String body = mapper.writeValueAsString(Map.of("accountId", accountId, "skillId", "java-backend",
+                "questionCount", 3, "useResume", true, "requestId", UUID.randomUUID().toString()));
+        var internalRequest = HttpRequest.newBuilder(URI.create(url("/internal/v1/assistant-tools/mock-interviews")))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        var client = HttpClient.newHttpClient();
+
+        var first = mapper.readTree(client.send(internalRequest, HttpResponse.BodyHandlers.ofString()).body());
+        assertThat(first.path("code").asInt()).as(first.toString()).isEqualTo(200);
+        var card = first.path("data");
+        String newSession = card.path("sessionId").asText();
+        ids.add(newSession);
+        assertThat(newSession).isNotBlank().isNotEqualTo(previous);
+        assertThat(card.path("resumeLabel").asText()).isEqualTo("求职助手测试.pdf");
+        assertThat(persistence.require(newSession).getAccountId()).isEqualTo(accountId);
+        assertThat(request("GET", path(newSession, ""), null).path("code").asInt()).isEqualTo(200);
+
+        int calls = ai.questionCalls.get();
+        var retry = mapper.readTree(client.send(internalRequest, HttpResponse.BodyHandlers.ofString()).body());
+        assertThat(retry.path("data")).isEqualTo(card);
+        assertThat(ai.questionCalls).hasValue(calls);
+    }
+
     @Test void failingEvaluationRetriesFourTimesAndNeverSavesFakeReport() throws Exception {
         ai.failEvaluation.set(true);
         String id = create(UUID.randomUUID().toString(), null).path("sessionId").asText();

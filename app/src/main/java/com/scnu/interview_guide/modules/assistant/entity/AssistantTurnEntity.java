@@ -14,4 +14,6 @@ public class AssistantTurnEntity {
     private Integer turnNumber;
     private String question;
     private String answer;
+    private String intent;
+    private String cardsJson;
 }

@@ -15,5 +15,6 @@ public class AssistantSessionEntity {
     private Long accountId;
     private String title;
     private Integer turnCount;
+    private String pendingInterruptJson;
     private LocalDateTime updatedAt;
 }

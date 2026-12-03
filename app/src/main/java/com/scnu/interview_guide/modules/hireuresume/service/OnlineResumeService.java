@@ -32,8 +32,20 @@ public class OnlineResumeService {
 
     /** 获取当前求职者的在线简历；首次进入时返回空表单。 */
     public OnlineResumeView getMine(AccountPrincipal candidate) {
-        OnlineResumeEntity resume = findByCandidate(candidate.id());
-        return resume == null ? empty(candidate.id()) : toView(resume, requireCandidate(candidate.id()));
+        AccountEntity account = requireCandidate(candidate.id());
+        OnlineResumeView resume = findMine(account);
+        return resume == null ? empty(account) : resume;
+    }
+
+    /** 读取活跃求职者保存的在线简历，未填写时返回空。 */
+    public OnlineResumeView findMine(Long candidateId) {
+        return findMine(requireCandidate(candidateId));
+    }
+
+    /** 使用已验证的账号读取简历，避免重复查询账号。 */
+    private OnlineResumeView findMine(AccountEntity account) {
+        OnlineResumeEntity resume = findByCandidate(account.getId());
+        return resume == null ? null : toView(resume, account);
     }
 
     /** 保存在线简历；填写至少一项求职意向后默认公开。 */
@@ -129,9 +141,8 @@ public class OnlineResumeService {
                 read(resume.getEducationExperiences(), new TypeReference<>() {}), resume.isPublicResume(), resume.getUpdatedAt());
     }
 
-    private OnlineResumeView empty(Long candidateId) {
-        AccountEntity account = requireCandidate(candidateId);
-        return new OnlineResumeView(null, candidateId, account.getNickname(), null, null, null, null,
+    private OnlineResumeView empty(AccountEntity account) {
+        return new OnlineResumeView(null, account.getId(), account.getNickname(), null, null, null, null,
                 List.of(), List.of(), List.of(), List.of(), List.of(), true, null);
     }
 

@@ -57,7 +57,7 @@ public class InterviewPersistenceService {
                 .orderByDesc(InterviewSessionEntity::getCreatedAt));
     }
 
-    /** 文件简历关联的面试仅向该文件的上传者开放。 */
+    /** 助手面试按账号隔离，旧会话沿用文件简历归属。 */
     public void requireAccessible(String id, Long accountId) {
         if (!sessions.exists(visibleTo(accountId).eq(InterviewSessionEntity::getSessionId, id))) {
             throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
@@ -71,13 +71,15 @@ public class InterviewPersistenceService {
 
     private LambdaQueryWrapper<InterviewSessionEntity> visibleTo(Long accountId) {
         return new LambdaQueryWrapper<InterviewSessionEntity>().and(query -> query
-                .isNull(InterviewSessionEntity::getResumeId)
-                .or().apply("resume_id IN (SELECT id FROM resumes WHERE account_id = {0})", accountId));
+                .eq(InterviewSessionEntity::getAccountId, accountId)
+                .or(legacy -> legacy.isNull(InterviewSessionEntity::getAccountId).and(resume -> resume
+                        .isNull(InterviewSessionEntity::getResumeId)
+                        .or().apply("resume_id IN (SELECT id FROM resumes WHERE account_id = {0})", accountId))));
     }
 
     /** 获取出题去重所需的历史摘要，限制最近二十个会话。 */
-    public List<HistoricalQuestion> historical(String skillId, Long resumeId) {
-        var query = new LambdaQueryWrapper<InterviewSessionEntity>().eq(InterviewSessionEntity::getSkillId, skillId);
+    public List<HistoricalQuestion> historical(Long accountId, String skillId, Long resumeId) {
+        var query = visibleTo(accountId).eq(InterviewSessionEntity::getSkillId, skillId);
         if (resumeId == null) query.isNull(InterviewSessionEntity::getResumeId);
         else query.eq(InterviewSessionEntity::getResumeId, resumeId);
         var previous = sessions.selectList(query.orderByDesc(InterviewSessionEntity::getCreatedAt).last("LIMIT 20"));
@@ -87,8 +89,9 @@ public class InterviewPersistenceService {
 
     /** 出题成功后短事务保存会话，不把模型请求放入事务。 */
     @Transactional
-    public InterviewSessionEntity create(CreateInterviewRequest request, String resumeText, List<InterviewQuestionDTO> questions) {
-        return insertSession(request,resumeText,questions,null,null);
+    public InterviewSessionEntity create(Long accountId, CreateInterviewRequest request, String resumeText,
+                                         List<InterviewQuestionDTO> questions) {
+        return insertSession(request, resumeText, questions, null, null, request.accountScoped() ? accountId : null);
     }
 
     /** 保存知识库抽题结果及来源，不依赖原题记录，删除或重建题库不影响面试。 */
@@ -96,13 +99,14 @@ public class InterviewPersistenceService {
     public InterviewSessionEntity createFromQuestions(List<InterviewQuestionDTO> questions,String skillId,
             String difficulty,Long knowledgeBaseId,String category) {
         var request=new CreateInterviewRequest("",questions.size(),null,null,skillId,difficulty,null,null,null);
-        return insertSession(request,"",questions,knowledgeBaseId,category);
+        return insertSession(request,"",questions,knowledgeBaseId,category,null);
     }
 
     /** 两种创建入口共用持久化字段和题面快照，调用方负责事务。 */
     private InterviewSessionEntity insertSession(CreateInterviewRequest request,String resumeText,List<InterviewQuestionDTO> questions,
-            Long knowledgeBaseId,String category) {
+            Long knowledgeBaseId,String category,Long accountId) {
         InterviewSessionEntity e = new InterviewSessionEntity();
+        e.setAccountId(accountId);
         e.setKnowledgeBaseId(knowledgeBaseId); e.setInterviewCategory(category);
         e.setSourceType(knowledgeBaseId!=null ? "KNOWLEDGE_BASE" : request.resumeId()==null ? "GENERAL" : "RESUME");
         e.setSessionId(UUID.randomUUID().toString().replace("-", "").substring(0, 16));
