@@ -16,11 +16,13 @@ from app.core.generation import GenerationRequest, complete_text
 from app.core.model_client import NonBlank
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
 from app.modules.assistants.checkpoints import delete_thread
-from app.modules.assistants.schemas import CandidateInput, CandidateResumeInput, HistoryTurn, ThreadId
+from app.modules.assistants.schemas import CandidateDone, CandidateInput, CandidateResumeInput, HistoryTurn, ThreadId
 
 router = APIRouter(prefix="/internal/v1/ai")
+DONE_SCHEMA = CandidateDone.model_json_schema(mode="serialization", by_alias=True)
+DONE_SCHEMA["properties"]["cards"]["items"] = DONE_SCHEMA.pop("$defs")["AssistantCard"]
 STREAM_RESPONSES = {
-    200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+    200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}, "x-done-payload-schema": DONE_SCHEMA},
     503: {"description": "助手会话存储未配置"},
 }
 
@@ -121,6 +123,9 @@ async def candidate_events(
         elif creating and turn.decision == "confirm":
             # 创建节点失败时重试已确认的参数和 requestId。
             graph_input = None
+        elif creating:
+            config = await graph.aupdate_state(config, {"interview_draft": None}, as_node="confirm_interview")
+            graph_input = None
         else:
             yield sse("error", {"code": 409, "message": "当前没有待确认的模拟面试。"})
             return
@@ -152,10 +157,13 @@ async def candidate_events(
     if pending is not None:
         yield sse("interrupt", pending)
         return
-    yield sse("done", {
-        "answer": state["answer"], "intent": state["intent"], "cards": state["cards"],
-        "needClarification": state["need_clarification"], "clarifyQuestion": state["clarify_question"],
-    })
+    result = CandidateDone(
+        answer=state["answer"], intent=state["intent"], cards=state["cards"],
+        need_clarification=state["need_clarification"], clarify_question=state["clarify_question"],
+    )
+    payload = result.model_dump(by_alias=True, exclude={"cards"})
+    payload["cards"] = [card.model_dump(by_alias=True, exclude_none=True) for card in result.cards]
+    yield sse("done", payload)
 
 
 def sse(event: str, payload: dict) -> str:

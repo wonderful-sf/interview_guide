@@ -14,7 +14,7 @@ from app.core.generation import GenerationRequest, stream_text, structured_resul
 from app.core.model_client import chat_model
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
 from app.modules.assistants.schemas import (
-    Intent, JobMatches, JobSummary, KnowledgeSource, KnowledgeSourcesCard, MockInterviewRequest, RouteDecision,
+    AssistantCard, Intent, JobMatches, JobSummary, KnowledgeSource, MockInterviewRequest, RouteDecision,
 )
 from app.modules.knowledgebase import service as knowledge_service, vectors
 from app.modules.knowledgebase.schemas import AnswerInput, HistoryMessage
@@ -100,7 +100,7 @@ async def knowledge_qa_node(state: CandidateAgentState, runtime: Runtime[Candida
     runtime.stream_writer({"event": "stage", "stage": Intent.KNOWLEDGE_QA.value})
     hits = await vectors.search(
         context.request,
-        VectorQuery(query=state["question"], kbIds=state["completed_kb_ids"], topK=6,
+        VectorQuery(query=state["slots"].get("query") or state["question"], kbIds=state["completed_kb_ids"], topK=6,
                     minScore=0.28, timeoutMs=context.options.timeout_ms),
     )
     if not hits.chunks:
@@ -124,7 +124,11 @@ async def knowledge_qa_node(state: CandidateAgentState, runtime: Runtime[Candida
     )
     model = await chat_model(context.request, context.options)
     answer = await emit_chunks(runtime.stream_writer, knowledge_service.answer_chunks(model, options))
-    card = KnowledgeSourcesCard(sources=sources).model_dump(by_alias=True)
+    card = AssistantCard(
+        type="KNOWLEDGE_SOURCES", title="知识库来源", summary=f"本次检索引用了 {len(sources)} 个片段。",
+        url="/knowledgebase/chat", action_label="前往知识库问答",
+        meta={"sources": [source.model_dump(by_alias=True) for source in sources]},
+    ).model_dump(by_alias=True, exclude_none=True)
     return {"answer": answer, "cards": [card]}
 
 
@@ -202,10 +206,12 @@ async def job_match_node(state: CandidateAgentState, runtime: Runtime[CandidateR
         reason = match.reason if match else "来自本次岗位搜索结果。"
         missing = match.missing_skills if match and resume else []
         parts.append(f"{index}. **{job.title}**（{job.city}） · {reason}\n")
-        cards.append({
-            "type": "JOB_RECOMMENDATION", "title": job.title, "summary": reason, "url": f"/jobs/{job.id}",
-            "meta": {"jobId": job.id, "missingSkills": missing},
-        })
+        salary = "薪资面议" if job.salary_negotiable else f"{job.salary_min:g}–{job.salary_max:g} 元/月"
+        cards.append(AssistantCard(
+            type="JOB_RECOMMENDATION", title=job.title, subtitle=f"{job.city} · {salary}",
+            summary=reason, url=f"/jobs/{job.id}", action_label="查看岗位",
+            meta={"jobId": job.id, "missingSkills": missing},
+        ).model_dump(by_alias=True, exclude_none=True))
     if resume is None:
         parts.append("\n完善在线简历后，我可以结合你的经历和技能给出更具体的匹配建议。")
     for part in parts:
@@ -284,16 +290,16 @@ async def create_interview_node(state: CandidateAgentState, runtime: Runtime[Can
     )
     answer = f"模拟面试已创建，共 {created.total_questions} 题。"
     runtime.stream_writer({"event": "chunk", "text": answer})
-    card = {
-        "type": "MOCK_INTERVIEW", "title": created.skill_name, "summary": answer,
-        "url": f"/interview/session/{created.session_id}", "actionLabel": "进入模拟面试",
-        "meta": created.model_dump(by_alias=True),
-    }
+    card = AssistantCard(
+        type="MOCK_INTERVIEW", title=created.skill_name, summary=answer,
+        url=f"/interview/session/{created.session_id}", action_label="进入模拟面试",
+        meta={**created.model_dump(by_alias=True), "resumeSource": draft["resumeSource"]},
+    ).model_dump(by_alias=True, exclude_none=True)
     return {"answer": answer, "cards": [card], "interview_draft": None}
 
 
 async def cancel_node(_state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
-    return emit_answer(runtime.stream_writer, "CANCELLED", "已取消创建模拟面试。")
+    return {**emit_answer(runtime.stream_writer, "CANCELLED", "已取消创建模拟面试。"), "interview_draft": None}
 
 
 def save_turn_node(state: CandidateAgentState) -> CandidateAgentState:

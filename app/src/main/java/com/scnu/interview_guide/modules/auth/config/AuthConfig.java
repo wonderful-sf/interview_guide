@@ -113,8 +113,13 @@ public class AuthConfig {
                             .requestMatchers(HttpMethod.HEAD, "/api/hireu/conversations/{id}/resume/file",
                                     "/api/hireu/conversations/{id}/resume.pdf").hasRole("HR")
                             .requestMatchers("/api/hireu/conversations/**").hasAnyRole("HR", "CANDIDATE")
+                            .requestMatchers(HttpMethod.POST, "/api/assistant/sessions/{id}/messages/stream",
+                                    "/api/assistant/sessions/{id}/confirm/stream").hasRole("CANDIDATE")
+                            .requestMatchers(HttpMethod.POST, "/api/assistant/sessions/{id}/messages").hasRole("HR")
                             .requestMatchers("/api/assistant/sessions", "/api/assistant/sessions/**")
                             .hasAnyRole("HR", "CANDIDATE")
+                            .requestMatchers("/api/interview/sessions/{id:[a-f0-9]{16}}",
+                                    "/api/interview/sessions/{id:[a-f0-9]{16}}/**").hasRole("CANDIDATE")
                             .requestMatchers("/api/admin/accounts/**").hasRole("ADMIN")
                             .requestMatchers("/api/llm-provider", "/api/llm-provider/**").hasRole("ADMIN")
                             .requestMatchers("/api/rag-chat/sessions", "/api/rag-chat/sessions/**")

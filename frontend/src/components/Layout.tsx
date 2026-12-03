@@ -1,10 +1,10 @@
-import {Link, Outlet, useLocation, useNavigate} from 'react-router-dom';
+import {Link, matchPath, Outlet, useLocation, useNavigate} from 'react-router-dom';
 import {motion} from 'framer-motion';
 import {BookOpen, BriefcaseBusiness, Calendar, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Database, FileStack, LogOut, MessageSquare, Moon, Settings, ShieldCheck, Sparkles, Sun, UserRound, Users, Workflow,} from 'lucide-react';
 import {useTheme} from '../hooks/useTheme';
 import {useEffect, useRef, useState} from 'react';
 import UnifiedInterviewModal, {type UnifiedInterviewConfig} from './UnifiedInterviewModal';
-import {ROUTES} from '../constants/routes';
+import {ROUTE_PATTERNS, ROUTES} from '../constants/routes';
 import {ROLE_HOME, ROLE_NAMES, useAuth} from '../auth/AuthContext';
 import {getErrorMessage} from '../api/request';
 
@@ -37,6 +37,7 @@ export default function Layout() {
     || currentPath === ROUTES.jobPlaza
     || currentPath === ROUTES.jobAssistant
     || currentPath.startsWith(`${ROUTES.jobPlaza}/`)
+    || Boolean(matchPath(ROUTE_PATTERNS.interviewSession, currentPath))
     || currentPath === ROUTES.messages
     || currentPath.startsWith(`${ROUTES.messages}/`)
     || currentPath === ROUTES.knowledgebase

@@ -145,6 +145,8 @@ class CandidateGraphTests(unittest.TestCase):
         frames = self.stream()
         self.assertEqual([card["meta"]["jobId"] for card in frames[-1][1]["cards"]], [9, 7])
         self.assertEqual(frames[-1][1]["cards"][0]["url"], "/jobs/9")
+        self.assertEqual(frames[-1][1]["cards"][0]["actionLabel"], "查看岗位")
+        self.assertEqual(frames[-1][1]["cards"][0]["subtitle"], "杭州 · 薪资面议")
         self.assertEqual(frames[-1][1]["cards"][0]["meta"]["missingSkills"], [])
         self.assertIn("完善在线简历", frames[-1][1]["answer"])
         self.assertNotIn("虚构岗位", str(frames))
@@ -236,6 +238,34 @@ class CandidateGraphTests(unittest.TestCase):
             experience_level="UNLIMITED", education_level="BACHELOR",
         )
 
+    def test_blank_model_slots_and_out_of_range_question_count_keep_interview_intent(self):
+        self.model.decision = {"intent": "MOCK_INTERVIEW", "clarify_question": "  ", "slots": {
+            "query": "", "city": "  ", "skill_tag": "", "skill_id": " ", "jd_text": "Java 后端开发",
+            "question_count": 30,
+        }}
+        event, pending = self.stream()[-1]
+        self.assertEqual(event, "interrupt")
+        self.assertEqual(pending["payload"]["questionCount"], 12)
+        self.model.decision["slots"]["question_count"] = 1
+        event, pending = self.stream(thread_id="low-question-count")[-1]
+        self.assertEqual(event, "interrupt")
+        self.assertEqual(pending["payload"]["questionCount"], 3)
+
+    def test_failed_creation_can_be_cancelled_and_chat_can_continue(self):
+        self.model.decision = {"intent": "MOCK_INTERVIEW", "slots": {"jd_text": "Java 后端开发"}}
+        self.assertEqual(self.stream()[-1][0], "interrupt")
+        self.java.create_mock_interview.side_effect = HTTPException(status_code=504)
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            self.assertEqual(self.resume("confirm")[-1][1]["code"], 504)
+
+        event, done = self.resume("cancel")[-1]
+        self.assertEqual(event, "done")
+        self.assertIn("已取消", done["answer"])
+        self.assertEqual(done["cards"], [])
+        self.java.create_mock_interview.assert_awaited_once()
+        self.model.decision = {"intent": "GENERAL_CHAT"}
+        self.assertEqual(self.stream(question="继续聊天")[-1][1]["intent"], "GENERAL_CHAT")
+
     def test_clarifies_without_running_selected_branch(self):
         self.model.decision = {
             "intent": "MOCK_INTERVIEW", "need_clarification": True, "clarify_question": "想练哪个方向？",
@@ -249,7 +279,7 @@ class CandidateGraphTests(unittest.TestCase):
         self.assertFalse(self.model.chat_inputs)
 
     def test_searches_knowledge_in_process_and_returns_reference_card(self):
-        self.model.decision = {"intent": "KNOWLEDGE_QA"}
+        self.model.decision = {"intent": "KNOWLEDGE_QA", "slots": {"query": "数据库事务 ACID"}}
         self.model.parts = ["事务保证原子性", " [S1]。"]
         self.java.get_profile_context.return_value = ProfileContext(completed_kb_ids=[11, 12])
         chunk_id = uuid4()
@@ -264,15 +294,16 @@ class CandidateGraphTests(unittest.TestCase):
         self.assertEqual(frames[1], ("stage", {"stage": "KNOWLEDGE_QA"}))
         self.assertIn("[S1]", frames[-1][1]["answer"])
         self.assertEqual(frames[-1][1]["cards"], [{
-            "type": "KNOWLEDGE_SOURCES", "url": "/knowledgebase/chat", "sources": [{
+            "type": "KNOWLEDGE_SOURCES", "title": "知识库来源", "summary": "本次检索引用了 1 个片段。",
+            "url": "/knowledgebase/chat", "actionLabel": "前往知识库问答", "meta": {"sources": [{
                 "ref": "S1", "chunkId": str(chunk_id), "kbId": 11, "name": "数据库笔记",
                 "filename": "db.md", "excerpt": "事务保证原子性。",
-            }],
+            }]},
         }])
         self.search.assert_awaited_once()
         query = self.search.await_args.args[1]
         self.assertEqual(query.kbIds, [11, 12])
-        self.assertEqual(query.query, "知识库里事务有什么特性？")
+        self.assertEqual(query.query, "数据库事务 ACID")
         self.assertIn("[S1] 来源：数据库笔记", self.model.chat_inputs[0][-1].content)
 
     def test_missing_knowledge_falls_back_to_general_chat_without_vector_search(self):

@@ -71,6 +71,10 @@ class InternalAssistantToolPersistenceTests {
                 .isInstanceOf(BusinessException.class);
         assertThat(interviews.listVisibleTo(other)).extracting(InterviewSessionEntity::getSessionId)
                 .doesNotContain(created.getSessionId());
+        var legacy = interviews.create(owner, new CreateInterviewRequest("",
+                6, null, false, "system-design", "mid", null, null, null), "", List.of());
+        assertThatThrownBy(() -> interviews.requireAccessible(legacy.getSessionId(), owner))
+                .isInstanceOf(BusinessException.class);
     }
 
     @Test

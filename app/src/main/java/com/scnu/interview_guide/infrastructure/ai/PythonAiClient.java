@@ -5,10 +5,12 @@ import com.scnu.interview_guide.common.exception.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.client.reactive.JdkClientHttpConnector;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Component;
 import org.springframework.util.Assert;
 import org.springframework.web.client.RestClient;
@@ -17,6 +19,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
 
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +36,7 @@ import java.util.regex.Pattern;
 public class PythonAiClient {
     private static final Duration RESPONSE_MARGIN = Duration.ofSeconds(5);
     private static final int ERROR_BODY_LIMIT = 4096;
+    private static final String ASSISTANT_PATH = "/internal/v1/ai/assistant";
     private static final Pattern CREDENTIAL = Pattern.compile(
             "(?i)(Bearer +|[\\\"']?(?:api[_-]?key|password|token)[\\\"']?\\s*[:=]\\s*[\\\"']?)[^\\s\\\"',}]+");
 
@@ -119,6 +123,46 @@ public class PythonAiClient {
     /** 按当前分块策略将文档切分成带来源的文本。 */
     public List<VectorChunk> splitKnowledgeDocument(SplitRequest request) {
         return post(vectors, "/internal/v1/ai/knowledge-split", request, ChunkResult.class).chunks();
+    }
+
+    /** 开始求职助手对话，保留 Python SSE 的事件名。 */
+    public Flux<ServerSentEvent<JsonNode>> streamCandidateAssistant(
+            String threadId, Long accountId, String question, List<Map<String, String>> history) {
+        return assistantStream("/candidate/stream", new GenerationRequest(assistantTimeout().toMillis(),
+                Map.of("threadId", threadId, "accountId", accountId, "question", question, "history", history)));
+    }
+
+    /** 使用扁平请求体恢复已暂停的求职助手会话。 */
+    public Flux<ServerSentEvent<JsonNode>> resumeCandidateAssistant(
+            String threadId, Long accountId, String decision, String difficulty, Integer questionCount) {
+        return assistantStream("/candidate/resume", new AssistantResumeRequest(
+                assistantTimeout().toMillis(), threadId, accountId, decision, difficulty, questionCount));
+    }
+
+    /** 清理已删除助手会话的 Checkpoint。 */
+    public void deleteAssistantThread(String threadId) {
+        exchange(modelTests, HttpMethod.DELETE, ASSISTANT_PATH + "/threads/" + threadId, null, Void.class, false);
+    }
+
+    private Duration assistantTimeout() {
+        return properties.getTextGenerationTimeout().compareTo(Duration.ofSeconds(165)) > 0
+                ? Duration.ofSeconds(165) : properties.getTextGenerationTimeout();
+    }
+
+    private Flux<ServerSentEvent<JsonNode>> assistantStream(String path, Object body) {
+        return Flux.defer(() -> {
+            String requestId = UUID.randomUUID().toString();
+            return streams.post().uri(ASSISTANT_PATH + path)
+                    .header("X-Request-Id", requestId)
+                    .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
+                    .bodyValue(body).retrieve()
+                    .bodyToFlux(new ParameterizedTypeReference<ServerSentEvent<String>>() {})
+                    .timeout(assistantTimeout().plus(RESPONSE_MARGIN))
+                    .filter(event -> event.event() != null && event.data() != null)
+                    .map(event -> ServerSentEvent.builder(json.readTree(event.data())).event(event.event()).build())
+                    .doOnError(error -> log.warn("Python 助手流式请求失败: requestId={}, path={}, errorType={}",
+                            requestId, path, error.getClass().getSimpleName()));
+        });
     }
 
     /** 写入同一批次的待激活向量，Python 不修改文档任务状态。 */
@@ -231,6 +275,9 @@ public class PythonAiClient {
     private record ResumeAnalysisRequest(long timeoutMs, String resumeText, String attemptId) {}
 
     private record GenerationRequest(long timeoutMs, Map<String, ?> input) {}
+
+    private record AssistantResumeRequest(long timeoutMs, String threadId, Long accountId,
+                                          String decision, String difficulty, Integer questionCount) {}
 
     public record SplitRequest(String kbId, String sourceName, String sourceFilename, String text,
                                int chunkSize, int chunkOverlap, int minChunkLengthToEmbed, int maxNumChunks) {}

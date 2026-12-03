@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.common.exception.*;
 import com.scnu.interview_guide.infrastructure.redis.InterviewSessionCache;
+import com.scnu.interview_guide.modules.auth.config.AuthProperties;
 import com.scnu.interview_guide.modules.interview.dto.*;
 import com.scnu.interview_guide.modules.interview.entity.*;
 import com.scnu.interview_guide.modules.interview.mapper.*;
@@ -23,6 +24,7 @@ public class InterviewPersistenceService {
     private final InterviewAnswerMapper answers;
     private final ObjectMapper mapper;
     private final InterviewSessionCache cache;
+    private final AuthProperties auth;
 
     /** 按业务会话编号查询，不存在则返回业务错误。 */
     public InterviewSessionEntity require(String id) {
@@ -57,9 +59,11 @@ public class InterviewPersistenceService {
                 .orderByDesc(InterviewSessionEntity::getCreatedAt));
     }
 
-    /** 助手面试按账号隔离，旧会话沿用文件简历归属。 */
+    /** 按账号访问个人面试，启用共享工作台时兼容旧会话。 */
     public void requireAccessible(String id, Long accountId) {
-        if (!sessions.exists(visibleTo(accountId).eq(InterviewSessionEntity::getSessionId, id))) {
+        var scope = auth.isSharedWorkspaceEnabled() ? visibleTo(accountId)
+                : new LambdaQueryWrapper<InterviewSessionEntity>().eq(InterviewSessionEntity::getAccountId, accountId);
+        if (!sessions.exists(scope.eq(InterviewSessionEntity::getSessionId, id))) {
             throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
         }
     }

@@ -5,6 +5,7 @@ interface StreamSseOptions {
   url: string;
   init: RequestInit;
   onMessage: (chunk: string) => void;
+  onEvent?: (name: string, data: string) => void;
   onComplete: () => void;
   onError: (error: Error) => void;
   trimDataPrefixSpace?: boolean;
@@ -179,6 +180,10 @@ function processEventBlock(block: string, options: StreamSseOptions): void {
   }
 
   const content = dataParts.join(options.dataJoiner ?? '\n');
+  if (eventName && options.onEvent) {
+    options.onEvent(eventName, content);
+    return;
+  }
   if (eventName?.toLowerCase() === 'error') {
     const parsed = parseJsonObject(content);
     const businessError = parsed ? getBusinessEventError(parsed) : null;

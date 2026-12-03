@@ -91,6 +91,34 @@ class PythonAiClientTests {
     }
 
     @Test
+    void usesNamedAssistantFramesAndTheDistinctSendAndResumeRequestShapes() {
+        String base = "/internal/v1/ai/assistant";
+        server.createContext(base + "/candidate/stream", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            reply(exchange, 200, "event: stage\ndata: {\"stage\":\"ROUTING\"}\n\n"
+                    + "event: chunk\ndata: {\"text\":\"回答\"}\n\n"
+                    + "event: interrupt\ndata: {\"actionType\":\"MOCK_INTERVIEW\"}\n\n");
+        });
+        server.createContext(base + "/candidate/resume", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            reply(exchange, 200, "event: done\ndata: {\"answer\":\"完成\"}\n\n");
+        });
+        var frames = client.streamCandidateAssistant("assistant-session-7", 10L, "模拟面试", List.of())
+                .collectList().block(Duration.ofSeconds(5));
+        assertThat(frames).extracting(frame -> frame.event()).containsExactly("stage", "chunk", "interrupt");
+        assertThat(frames.get(1).data().path("text").asText()).isEqualTo("回答");
+        assertThat(recordedBody.get().path("input").path("threadId").asText()).isEqualTo("assistant-session-7");
+        assertThat(recordedBody.get().path("timeoutMs").asInt()).isPositive();
+
+        var done = client.resumeCandidateAssistant("assistant-session-7", 10L, "confirm", "senior", 8)
+                .blockLast(Duration.ofSeconds(5));
+        assertThat(done.event()).isEqualTo("done");
+        assertThat(recordedBody.get().has("input")).isFalse();
+        assertThat(recordedBody.get().path("decision").asText()).isEqualTo("confirm");
+        assertThat(recordedBody.get().path("questionCount").asInt()).isEqualTo(8);
+    }
+
+    @Test
     void sendsNumericKnowledgeBaseIdsForVectorSearch() {
         server.createContext("/internal/v1/ai/knowledge-vector-search",
                 exchange -> reply(exchange, 200, "{\"chunks\":[]}"));

@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator
 from pydantic.alias_generators import to_camel
 
 from app.core.model_client import NonBlank, TimedCall
@@ -28,6 +28,9 @@ class CandidateInput(WireModel):
 
 
 Difficulty = Literal["junior", "mid", "senior"]
+OptionalText = Annotated[NonBlank | None, BeforeValidator(
+    lambda value: None if isinstance(value, str) and not value.strip() else value
+)]
 
 
 class CandidateResumeInput(TimedCall, WireModel):
@@ -47,22 +50,27 @@ class Intent(StrEnum):
 
 
 class RouteSlots(BaseModel):
-    query: NonBlank | None = None
-    city: NonBlank | None = None
-    skill_tag: NonBlank | None = None
+    query: OptionalText = None
+    city: OptionalText = None
+    skill_tag: OptionalText = None
     employment_type: Literal["FULL_TIME", "INTERNSHIP"] | None = None
     target_job_id: int | None = Field(default=None, gt=0)
-    skill_id: NonBlank | None = None
-    jd_text: NonBlank | None = None
+    skill_id: OptionalText = None
+    jd_text: OptionalText = None
     difficulty: Difficulty | None = None
-    question_count: int | None = Field(default=None, ge=3, le=12)
+    question_count: int | None = Field(default=None, gt=0)
     use_resume: bool | None = None
+
+    @field_validator("question_count")
+    @classmethod
+    def clamp_question_count(cls, value: int | None) -> int | None:
+        return min(12, max(3, value)) if value is not None else None
 
 
 class RouteDecision(BaseModel):
     intent: Intent = Intent.GENERAL_CHAT
     need_clarification: bool = False
-    clarify_question: NonBlank | None = Field(default=None, max_length=500)
+    clarify_question: OptionalText = Field(default=None, max_length=500)
     slots: RouteSlots = Field(default_factory=RouteSlots)
 
 
@@ -153,7 +161,19 @@ class KnowledgeSource(WireModel):
     excerpt: str
 
 
-class KnowledgeSourcesCard(WireModel):
-    type: Literal["KNOWLEDGE_SOURCES"] = "KNOWLEDGE_SOURCES"
-    url: Literal["/knowledgebase/chat"] = "/knowledgebase/chat"
-    sources: list[KnowledgeSource]
+class AssistantCard(WireModel):
+    type: Literal["JOB_RECOMMENDATION", "MOCK_INTERVIEW", "KNOWLEDGE_SOURCES"]
+    title: str
+    subtitle: str | None = None
+    summary: str
+    url: str
+    action_label: str
+    meta: dict
+
+
+class CandidateDone(WireModel):
+    answer: str
+    intent: Intent
+    cards: list[AssistantCard]
+    need_clarification: bool
+    clarify_question: str | None

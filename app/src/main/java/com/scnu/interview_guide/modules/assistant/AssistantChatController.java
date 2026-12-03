@@ -7,8 +7,11 @@ import com.scnu.interview_guide.modules.assistant.service.AssistantChatService;
 import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -51,5 +54,18 @@ public class AssistantChatController {
     public Result<Reply> send(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id,
                                @Valid @RequestBody SendRequest input) {
         return Result.success(service.send(account, id, input));
+    }
+
+    @PostMapping(value = "/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 30, interval = 1, timeUnit = TimeUnit.MINUTES)
+    public Flux<ServerSentEvent<String>> stream(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id,
+                                               @Valid @RequestBody SendRequest input) {
+        return service.stream(account.id(), id, input);
+    }
+
+    @PostMapping(value = "/{id}/confirm/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> confirm(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id,
+                                                @Valid @RequestBody ConfirmRequest input) {
+        return service.confirm(account.id(), id, input);
     }
 }

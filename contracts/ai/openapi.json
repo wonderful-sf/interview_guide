@@ -2078,7 +2078,101 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "x-done-payload-schema": {
+              "properties": {
+                "answer": {
+                  "title": "Answer",
+                  "type": "string"
+                },
+                "cards": {
+                  "items": {
+                    "properties": {
+                      "actionLabel": {
+                        "title": "Actionlabel",
+                        "type": "string"
+                      },
+                      "meta": {
+                        "additionalProperties": true,
+                        "title": "Meta",
+                        "type": "object"
+                      },
+                      "subtitle": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "title": "Subtitle"
+                      },
+                      "summary": {
+                        "title": "Summary",
+                        "type": "string"
+                      },
+                      "title": {
+                        "title": "Title",
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "JOB_RECOMMENDATION",
+                          "MOCK_INTERVIEW",
+                          "KNOWLEDGE_SOURCES"
+                        ],
+                        "title": "Type",
+                        "type": "string"
+                      },
+                      "url": {
+                        "title": "Url",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "title",
+                      "summary",
+                      "url",
+                      "actionLabel",
+                      "meta"
+                    ],
+                    "title": "AssistantCard",
+                    "type": "object"
+                  },
+                  "title": "Cards",
+                  "type": "array"
+                },
+                "clarifyQuestion": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Clarifyquestion"
+                },
+                "intent": {
+                  "$ref": "#/$defs/Intent"
+                },
+                "needClarification": {
+                  "title": "Needclarification",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "answer",
+                "intent",
+                "cards",
+                "needClarification",
+                "clarifyQuestion"
+              ],
+              "title": "CandidateDone",
+              "type": "object"
+            }
           },
           "422": {
             "content": {
@@ -2149,7 +2243,101 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "x-done-payload-schema": {
+              "properties": {
+                "answer": {
+                  "title": "Answer",
+                  "type": "string"
+                },
+                "cards": {
+                  "items": {
+                    "properties": {
+                      "actionLabel": {
+                        "title": "Actionlabel",
+                        "type": "string"
+                      },
+                      "meta": {
+                        "additionalProperties": true,
+                        "title": "Meta",
+                        "type": "object"
+                      },
+                      "subtitle": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "title": "Subtitle"
+                      },
+                      "summary": {
+                        "title": "Summary",
+                        "type": "string"
+                      },
+                      "title": {
+                        "title": "Title",
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "JOB_RECOMMENDATION",
+                          "MOCK_INTERVIEW",
+                          "KNOWLEDGE_SOURCES"
+                        ],
+                        "title": "Type",
+                        "type": "string"
+                      },
+                      "url": {
+                        "title": "Url",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "title",
+                      "summary",
+                      "url",
+                      "actionLabel",
+                      "meta"
+                    ],
+                    "title": "AssistantCard",
+                    "type": "object"
+                  },
+                  "title": "Cards",
+                  "type": "array"
+                },
+                "clarifyQuestion": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Clarifyquestion"
+                },
+                "intent": {
+                  "$ref": "#/$defs/Intent"
+                },
+                "needClarification": {
+                  "title": "Needclarification",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "answer",
+                "intent",
+                "cards",
+                "needClarification",
+                "clarifyQuestion"
+              ],
+              "title": "CandidateDone",
+              "type": "object"
+            }
           },
           "422": {
             "content": {
