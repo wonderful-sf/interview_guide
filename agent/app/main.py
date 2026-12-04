@@ -7,12 +7,13 @@ os.environ.setdefault("LANGSMITH_TRACING", "false")
 os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.common.dependencies import trace_request
 from app.common.schemas import ErrorResponse
+from app.common.security import verify_internal_token
 from app.core.config import JAVA_INTERNAL_BASE_URL
 from app.modules.assistants.candidate.graph import build_candidate_graph
 from app.modules.assistants.checkpoints import open_checkpointer
@@ -51,17 +52,19 @@ internal_errors = {
     422: {"model": ErrorResponse, "description": "请求字段无效"},
     500: {"model": ErrorResponse, "description": "AI 服务执行失败"},
 }
-app.include_router(providers_router, responses=internal_errors)
-app.include_router(resume_router, responses=internal_errors)
+# 所有 /internal/v1/** 业务路由统一挂载内部令牌依赖；/health 探针不挂载，保持可用。
+internal_auth = [Depends(verify_internal_token)]
+app.include_router(providers_router, responses=internal_errors, dependencies=internal_auth)
+app.include_router(resume_router, responses=internal_errors, dependencies=internal_auth)
 generation_errors = {
     **internal_errors,
     502: {"model": ErrorResponse, "description": "模型调用或结果校验失败"},
     504: {"model": ErrorResponse, "description": "模型调用超时"},
 }
-app.include_router(invite_router, responses=generation_errors)
-app.include_router(interview_router, responses=generation_errors)
-app.include_router(knowledge_router, responses=generation_errors)
-app.include_router(assistant_router, responses=generation_errors)
+app.include_router(invite_router, responses=generation_errors, dependencies=internal_auth)
+app.include_router(interview_router, responses=generation_errors, dependencies=internal_auth)
+app.include_router(knowledge_router, responses=generation_errors, dependencies=internal_auth)
+app.include_router(assistant_router, responses=generation_errors, dependencies=internal_auth)
 
 
 @app.exception_handler(RequestValidationError)

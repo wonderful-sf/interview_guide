@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap');
 @plugin "@tailwindcss/typography";
 
 /* 启用深色模式 - 使用 class 策略 */

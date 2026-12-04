@@ -157,9 +157,12 @@ export default function Interview({
   };
 
   const handleSubmitAnswer = async () => {
+    // 提交中再次触发（Enter 连按、双击按钮）必须直接忽略，避免同一答案被追加两次。
+    if (isSubmitting) return;
     if (!answer.trim() || !session || !currentQuestion) return;
 
     setIsSubmitting(true);
+    setError('');
 
     const userMessage: Message = {
       type: 'user',
@@ -188,6 +191,11 @@ export default function Interview({
         onInterviewComplete();
       }
     } catch (err) {
+      // 失败时撤回乐观追加的用户气泡，否则重试会在界面上留下两条相同回答。
+      setMessages(prev => {
+        const index = prev.lastIndexOf(userMessage);
+        return index < 0 ? prev : [...prev.slice(0, index), ...prev.slice(index + 1)];
+      });
       setError('提交答案失败，请重试');
       console.error(err);
     } finally {
@@ -280,6 +288,21 @@ export default function Interview({
         animate={{ opacity: 1 }}
         transition={{ duration: 0.3 }}
       >
+        {error && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError('')}
+              className="rounded-lg px-2 py-1 text-xs font-medium text-red-700 underline-offset-2 hover:underline dark:text-red-200"
+            >
+              关闭
+            </button>
+          </div>
+        )}
         <InterviewChatPanel
           session={session}
           currentQuestion={currentQuestion}

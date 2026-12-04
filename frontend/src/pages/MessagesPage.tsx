@@ -75,6 +75,8 @@ export default function MessagesPage() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [resumePicker, setResumePicker] = useState<{ conversationId: number; responding: boolean } | null>(null);
   const latestConversation = useRef<Conversation | null>(null);
+  const currentId = useRef<number | null>(id);
+  currentId.current = id;
   const listRequestId = useRef(0);
   const messagesEndRef = useRef<HTMLSpanElement>(null);
   const lastScrolledMessageId = useRef<number>(0);
@@ -106,6 +108,9 @@ export default function MessagesPage() {
     setDetailError('');
     setActionError('');
     setResumePicker(null);
+    // 切会话时清空输入框和已打开的简历弹窗，避免把上一个会话的草稿或资料带到新会话。
+    setDraft('');
+    setProfileOpen(false);
     lastScrolledMessageId.current = 0;
     if (id === null) return;
     if (!Number.isSafeInteger(id) || id <= 0) return;
@@ -152,14 +157,18 @@ export default function MessagesPage() {
 
   async function runAction(action: () => Promise<Conversation>, showError: (message: string) => void = setActionError) {
     if (!id || busy) return false;
+    const actingId = id;
     setBusy(true);
     setActionError('');
     try {
-      updateConversation(await action());
+      const value = await action();
+      // 请求期间用户可能已经切到别的会话，此时不能把旧会话结果写回当前页面。
+      if (currentId.current !== actingId) return false;
+      updateConversation(value);
       void loadList();
       return true;
     } catch (reason) {
-      showError(getErrorMessage(reason));
+      if (currentId.current === actingId) showError(getErrorMessage(reason));
       return false;
     } finally {
       setBusy(false);
@@ -184,12 +193,13 @@ export default function MessagesPage() {
 
   async function downloadResume() {
     if (!id || busy) return;
+    const actingId = id;
     setBusy(true);
     setActionError('');
     try {
-      download(await hireuCommunicationApi.downloadResume(id), conversation?.sharedResumeFilename || 'HireU在线简历.pdf');
+      download(await hireuCommunicationApi.downloadResume(actingId), conversation?.sharedResumeFilename || 'HireU在线简历.pdf');
     } catch (reason) {
-      setActionError(getErrorMessage(reason));
+      if (currentId.current === actingId) setActionError(getErrorMessage(reason));
     } finally {
       setBusy(false);
     }

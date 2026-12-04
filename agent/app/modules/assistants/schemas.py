@@ -122,9 +122,25 @@ class JobDetail(JobSummary):
 
 
 class JobMatch(BaseModel):
+    """真实模型偶尔会多给或留空字段，这里只做轻量清洗，避免整轮 502。"""
+
     job_id: int
-    reason: NonBlank = Field(max_length=180)
-    missing_skills: list[NonBlank] = Field(default_factory=list, max_length=8)
+    reason: NonBlank = Field(max_length=300)
+    missing_skills: list[NonBlank] = Field(default_factory=list)
+
+    @field_validator("missing_skills", mode="before")
+    @classmethod
+    def drop_blank_items(cls, value: object) -> object:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str) and item.strip()]
+        return value
+
+    @field_validator("missing_skills")
+    @classmethod
+    def cap_missing_skills(cls, value: list[str]) -> list[str]:
+        return value[:8]
 
 
 class JobMatches(BaseModel):

@@ -4,6 +4,8 @@ import httpx
 from fastapi import HTTPException
 from pydantic import TypeAdapter
 
+from app.common.security import configured_token
+from app.core.config import INTERNAL_TOKEN_HEADER
 from app.modules.assistants.schemas import (
     CandidateSummary,
     HrContext,
@@ -87,8 +89,12 @@ class JavaAssistantClient:
         self, method: str, path: str, result_type: type[T], request_id: str, timeout: float, **kwargs: Any,
     ) -> T:
         try:
+            headers = {"X-Request-Id": request_id}
+            token = configured_token()
+            if token:
+                headers[INTERNAL_TOKEN_HEADER] = token
             response = await self.http.request(
-                method, self.base_url + path, headers={"X-Request-Id": request_id}, timeout=timeout, **kwargs,
+                method, self.base_url + path, headers=headers, timeout=timeout, **kwargs,
             )
             response.raise_for_status()
             body = response.json()

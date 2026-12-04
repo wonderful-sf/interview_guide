@@ -29,7 +29,11 @@ GREETING_USER = (PROMPTS / "hr-greeting-user.st").read_text(encoding="utf-8")
 HISTORY_LIMIT = 5
 CANDIDATE_FILTERS = ("job_id", "skill_tags", "query")
 RELAX_ORDER = ("job_id", "skill_tags")
-CANDIDATE_ORDINAL = re.compile(r"第\s*(\d{1,2}|[一二两三四五六七八九十])\s*(?:个|位|份|名)\s*(?:候选人|人选)?")
+# 序号必须指向人；「第2个岗位」「第一个方向」这类非候选人名词不能被当成候选人序号。
+CANDIDATE_ORDINAL = re.compile(
+    r"第\s*(\d{1,2}|[一二两三四五六七八九十])\s*(?:个|位|份|名)\s*(?:候选人|人选)?"
+    r"(?!\s*(?:岗位|职位|工作|问题|方向|简历|次|轮))"
+)
 
 
 async def load_hr_context_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
@@ -266,6 +270,8 @@ async def prepare_conversation_node(state: HrAgentState, runtime: Runtime[HrRunC
             **emit_answer(runtime.stream_writer, "CONVERSATION_REUSED", message),
             "cards": [conversation_card(candidate.existing_conversation_id, True, job["title"],
                                         candidate.display_name, message)],
+            # 复用已有会话必须显式清掉澄清标记，否则 after_prepare 会误路由进 CLARIFY 覆盖正文。
+            "need_clarification": False, "clarify_question": None,
             "conversation_draft": None, "active_job_id": job["id"],
         }
 
@@ -292,9 +298,9 @@ def conversation_card(conversation_id: int, reused: bool, title: str, subtitle: 
     ).model_dump(by_alias=True, exclude_none=True)
 
 
-def confirm_conversation_node(state: HrAgentState) -> HrAgentState:
-    draft = state["conversation_draft"]
-    choice = interrupt({
+def conversation_payload(state: HrAgentState, draft: dict) -> dict:
+    """确认卡载荷；岗位下拉永远以本 HR 当前在招岗位为准。"""
+    return {
         "actionType": "START_CONVERSATION",
         "title": "确认发起沟通",
         "summary": f"{draft['candidateName']} · {draft['jobTitle']}",
@@ -304,10 +310,20 @@ def confirm_conversation_node(state: HrAgentState) -> HrAgentState:
             "publishedJobs": [{"id": job["id"], "title": job["title"], "city": job["city"]}
                               for job in state["published_jobs"]],
         },
-    })
+    }
+
+
+def confirm_conversation_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
+    draft = state["conversation_draft"]
+    choice = interrupt(conversation_payload(state, draft))
     if choice["decision"] == "cancel":
         return {"conversation_draft": None}
-    return {"conversation_draft": {**draft, **{key: choice[key] for key in ("jobId", "greeting") if key in choice}}}
+    edited = {key: choice[key] for key in ("jobId", "greeting") if key in choice}
+    # 岗位必须仍属于本 HR。HTTP 入口已在 router 提前校验并给出明确提示，
+    # 这里保留同一规则作为直接调用图时的兜底，避免用他人岗位推进到创建节点。
+    if not any(job["id"] == edited.get("jobId", draft["jobId"]) for job in state["published_jobs"]):
+        raise HTTPException(status_code=400, detail="所选岗位不在你在招的岗位列表中，请重新选择后再确认。")
+    return {"conversation_draft": {**draft, **edited}}
 
 
 async def create_conversation_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
@@ -327,6 +343,8 @@ async def create_conversation_node(state: HrAgentState, runtime: Runtime[HrRunCo
     runtime.stream_writer({"event": "chunk", "text": answer})
     return {
         "answer": answer, "conversation_draft": None,
+        # 记住本次沟通使用的岗位，后续「继续联系其他人」默认沿用同一岗位。
+        "active_job_id": draft["jobId"],
         "cards": [conversation_card(created.conversation_id, created.reused, created.job_title,
                                     created.candidate_name, answer)],
     }

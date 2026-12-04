@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 from langgraph.types import StreamWriter, interrupt
 
+from app.common.error_logging import log
 from app.core.generation import GenerationRequest, stream_text, structured_result
 from app.core.model_client import chat_model
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
@@ -28,7 +29,11 @@ JOB_MATCH_SYSTEM = (PROMPTS / "candidate-job-match-system.st").read_text(encodin
 JOB_MATCH_USER = (PROMPTS / "candidate-job-match-user.st").read_text(encoding="utf-8")
 HISTORY_LIMIT = 5
 JOB_FILTERS = ("query", "city", "employment_type", "skill_tag")
-JOB_ORDINAL = re.compile(r"第\s*(\d{1,2}|[一二两三四五六七八九十])\s*(?:个|份|条|岗位|职位)")
+# 序号必须指向岗位；「第一个方向」「第2份简历」这类非岗位名词不能被当成推荐岗位。
+JOB_ORDINAL = re.compile(
+    r"第\s*(\d{1,2}|[一二两三四五六七八九十])\s*(?:个|份|条|岗位|职位)"
+    r"(?!\s*(?:方向|简历|问题|技能|次|轮))"
+)
 
 
 async def load_profile_node(
@@ -193,13 +198,30 @@ async def job_match_node(state: CandidateAgentState, runtime: Runtime[CandidateR
         question=state["question"], resume=json.dumps(resume, ensure_ascii=False),
         jobs=json.dumps(state["found_jobs"], ensure_ascii=False),
     )
-    matches = await structured_result(context.request, context.options, JOB_MATCH_SYSTEM, user, JobMatches)
+    try:
+        matches = await structured_result(context.request, context.options, JOB_MATCH_SYSTEM, user, JobMatches)
+    except HTTPException as error:
+        # 模型偶尔给出不合规 JSON：降级为按搜索顺序展示真实岗位，不把整轮打成 502。
+        if not isinstance(error.__cause__, OutputParserException):
+            raise
+        log.warning("岗位匹配结果无法解析，降级为按搜索顺序展示: requestId=%s",
+                    context.request.state.request_id)
+        matches = None
     ranked = {}
-    for match in matches.recommendations:
-        if match.job_id in jobs:
-            ranked.setdefault(match.job_id, match)
-    if not ranked:
+    if matches is None:
+        # 解析失败没有推荐语义，直接列出本次检索到的岗位。
         ranked = dict.fromkeys(jobs)
+    else:
+        for match in matches.recommendations:
+            if match.job_id in jobs:
+                ranked.setdefault(match.job_id, match)
+        if not matches.recommendations:
+            # 与 HR 助手一致：模型显式给出空推荐时尊重空列表语义，不强行推出全部搜索结果。
+            message = "暂时没有找到匹配度足够高的岗位。你可以补充技能方向、换个关键词，或放宽城市和用工类型。"
+            writer({"event": "chunk", "text": message})
+            return {"answer": message, "cards": [], "last_recommended_jobs": []}
+        if not ranked:
+            ranked = dict.fromkeys(jobs)
 
     parts = []
     cards = []

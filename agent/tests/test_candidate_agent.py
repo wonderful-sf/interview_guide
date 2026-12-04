@@ -8,6 +8,7 @@ from uuid import uuid4
 import httpx
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
@@ -21,7 +22,8 @@ from app.modules.assistants.candidate import nodes
 from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.router import stream_assistant_turn
 from app.modules.assistants.schemas import (
-    CandidateInput, JobDetail, JobSummary, MockInterviewRequest, MockInterviewResult, ProfileContext,
+    CandidateInput, JobDetail, JobMatch, JobMatches, JobSummary, MockInterviewRequest, MockInterviewResult,
+    ProfileContext,
 )
 from app.modules.knowledgebase.vector_schemas import VectorChunk, VectorChunks
 
@@ -229,12 +231,34 @@ class CandidateGraphTests(unittest.TestCase):
         frames = self.resume("confirm", difficulty="senior", questionCount=12)
         self.assertEqual(frames[-1][0], "done")
         first, second = [call.args[0] for call in self.java.create_mock_interview.await_args_list]
+        # OPT-04：重试时带到确认卡的新修改必须写回草稿，不能静默沿用旧参数。
+        self.assertNotEqual(first, second)
+        self.assertEqual((first.difficulty, first.question_count), ("mid", 7))
+        self.assertEqual((second.difficulty, second.question_count), ("senior", 12))
+        # requestId 仍是首次确认时保存的幂等键，重试不会创建第二份面试。
+        self.assertEqual(first.request_id, second.request_id)
+        self.assertEqual(first.resume_selection, second.resume_selection)
+
+    def test_failed_confirm_retry_without_edits_keeps_the_saved_parameters(self):
+        self.model.decision = {"intent": "MOCK_INTERVIEW", "slots": {"jd_text": "Java 后端开发"}}
+        self.assertEqual(self.stream()[-1][0], "interrupt")
+        self.java.create_mock_interview.side_effect = [
+            HTTPException(status_code=504),
+            MockInterviewResult(session_id="retry", skill_name="Java", difficulty="mid", total_questions=6),
+        ]
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            self.assertEqual(self.resume("confirm")[-1][1]["code"], 504)
+
+        frames = self.resume("confirm")
+
+        self.assertEqual(frames[-1][0], "done")
+        first, second = [call.args[0] for call in self.java.create_mock_interview.await_args_list]
         self.assertEqual(first, second)
-        self.assertEqual(first.question_count, 7)
 
     def test_job_search_passes_account_and_excludes_communicated_jobs(self):
         self.model.decision = {"intent": "JOB_SEARCH", "slots": {"query": "Java", "exclude_communicated": True}}
         self.java.search_jobs.return_value = [self.job(9, communicated=True, conversation_id=77)]
+        self.model.matches = [{"job_id": 9, "reason": "符合搜索条件"}]
 
         frames = self.stream()
 
@@ -245,6 +269,54 @@ class CandidateGraphTests(unittest.TestCase):
         self.assertEqual(frames[-1][1]["cards"][0]["meta"], {
             "jobId": 9, "missingSkills": [], "communicated": True, "conversationId": 77,
         })
+
+    def test_empty_model_recommendations_does_not_force_unrelated_jobs(self):
+        self.model.decision = {"intent": "JOB_SEARCH", "slots": {"query": "Java"}}
+        self.java.search_jobs.return_value = [self.job(7), self.job(9)]
+        self.model.matches = []
+
+        frames = self.stream()
+
+        # OPT-07：模型显式给出空推荐时尊重空列表语义，与 HR 助手一致。
+        self.assertIn("暂时没有找到匹配度", frames[-1][1]["answer"])
+        self.assertEqual(frames[-1][1]["cards"], [])
+        snapshot = self.client.portal.call(app.state.candidate_graph.aget_state, self.thread_config())
+        self.assertEqual(snapshot.values["last_recommended_jobs"], [])
+
+    def test_unparsable_job_match_degrades_without_internal_server_error(self):
+        self.model.decision = {"intent": "JOB_SEARCH", "slots": {"query": "Java"}}
+        self.java.search_jobs.return_value = [self.job(7)]
+        real = nodes.structured_result
+
+        async def failing(request, options, system, user, result_type):
+            if result_type is JobMatches:
+                self.raise_parser_failure()
+            return await real(request, options, system, user, result_type)
+
+        with patch.object(nodes, "structured_result", failing):
+            with self.assertLogs("uvicorn.error.hireu", level="WARNING"):
+                frames = self.stream()
+
+        # 解析失败降级为真实搜索结果，不把整轮打成 502。
+        self.assertEqual(frames[-1][0], "done")
+        self.assertNotIn("error", [event for event, _ in frames])
+        self.assertEqual([card["meta"]["jobId"] for card in frames[-1][1]["cards"]], [7])
+
+    @staticmethod
+    def raise_parser_failure() -> None:
+        """模拟模型返回不合规 JSON：structured_result 抛出带 OutputParserException 原因的 502。"""
+        try:
+            raise OutputParserException("synthetic parse failure")
+        except OutputParserException as cause:
+            raise HTTPException(status_code=502, detail="模型结果无效") from cause
+
+    def test_job_ordinal_does_not_hijack_direction_references(self):
+        # OPT-05：「第一个方向」是面试方向，不是推荐岗位序号。
+        self.assertEqual(nodes.JOB_ORDINAL.search("第一个方向想练 Spring"), None)
+        self.assertEqual(nodes.JOB_ORDINAL.search("第一份简历也帮我看看"), None)
+        self.assertIsNotNone(nodes.JOB_ORDINAL.search("第二个岗位"))
+        self.assertEqual(nodes.JOB_ORDINAL.search("第二个岗位").group(1), "二")
+        self.assertEqual(nodes.JOB_ORDINAL.search("第 3 个").group(1), "3")
 
     @staticmethod
     def job(job_id, *, communicated=False, conversation_id=None):
@@ -403,6 +475,31 @@ class CandidateGraphTests(unittest.TestCase):
     @staticmethod
     def thread_config(thread_id="candidate-17"):
         return {"configurable": {"thread_id": thread_id}}
+
+
+class JobMatchToleranceTests(unittest.TestCase):
+    def test_blank_and_null_model_output_is_cleaned_instead_of_rejected(self):
+        match = JobMatch.model_validate({
+            "job_id": 9, "reason": "  岗位注重后端工程化与稳定性建设，符合你的在线简历方向  ",
+            "missing_skills": ["Redis", " ", "", None, "Kafka"],
+        })
+        self.assertEqual(match.missing_skills, ["Redis", "Kafka"])
+        self.assertEqual(JobMatch.model_validate({"job_id": 9, "reason": "匹配"}).missing_skills, [])
+        self.assertEqual(JobMatch.model_validate({"job_id": 9, "reason": "匹配", "missing_skills": None})
+                         .missing_skills, [])
+        # reason 放宽到 300 字符，超出上限仍拒绝。
+        self.assertEqual(len(JobMatch.model_validate({"job_id": 9, "reason": "长" * 300}).reason), 300)
+        with self.assertRaises(ValueError):
+            JobMatch.model_validate({"job_id": 9, "reason": "长" * 301})
+        with self.assertRaises(ValueError):
+            JobMatch.model_validate({"job_id": 9, "reason": "   "})
+        # 超长技能列表截断而不是整轮失败。
+        self.assertEqual(
+            JobMatch.model_validate({"job_id": 9, "reason": "匹配", "missing_skills": [f"s{i}" for i in range(20)]})
+            .missing_skills,
+            [f"s{i}" for i in range(8)],
+        )
+        self.assertEqual(JobMatches.model_validate({"recommendations": []}).recommendations, [])
 
 
 class CheckpointLifespanTests(unittest.TestCase):

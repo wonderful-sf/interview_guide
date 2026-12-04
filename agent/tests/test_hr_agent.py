@@ -300,8 +300,11 @@ class HrGraphTests(unittest.TestCase):
         frames = self.resume("confirm", greeting="重试时的招呼语")
         self.assertEqual(frames[-1][0], "done")
         first, second = [call.args[0] for call in self.java.start_hr_conversation.await_args_list]
-        self.assertEqual(first, second)
+        # OPT-04：重试携带的新招呼语必须写回草稿，不能静默丢弃。
+        self.assertNotEqual(first, second)
         self.assertEqual(first.greeting, self.model.greeting)
+        self.assertEqual(second.greeting, "重试时的招呼语")
+        self.assertEqual((first.job_id, second.job_id), (9, 9))
 
         # 另一个线程里失败后选择取消，仍可继续对话。
         self.java.get_hr_context.return_value = HrContext(published_jobs=[self.job(9)])
@@ -323,11 +326,76 @@ class HrGraphTests(unittest.TestCase):
         self.java.get_hr_candidate.return_value = self.candidate(13, name="小航")
         self.assertEqual(self.stream(question="联系第一个候选人")[-1][0], "interrupt")
 
-        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
-            frames = self.resume("confirm", jobId=999)
+        event, payload = self.resume("confirm", jobId=999)[-1]
 
-        self.assertEqual(frames[-1][1]["code"], 403)
+        # 非法岗位在续跑前就被拦下并给出明确说明，不会推进到创建节点形成 403 死锁。
+        self.assertEqual(event, "error")
+        self.assertEqual(payload["code"], 400)
+        self.assertIn("不在你在招的岗位列表", payload["message"])
         self.java.start_hr_conversation.assert_not_called()
+        # 失败后仍可用合法岗位继续确认，而不是被卡死。
+        self.java.start_hr_conversation.return_value = HrConversationResult(
+            conversation_id=99, reused=False, status="ACTIVE", candidate_name="小航", job_title="Go 后端",
+        )
+        frames = self.resume("confirm", jobId=21)
+        self.assertEqual(frames[-1][0], "done")
+        self.assertEqual(self.java.start_hr_conversation.await_args.args[0].job_id, 21)
+
+    def test_successful_creation_remembers_the_job_for_the_next_turn(self):
+        self.recommend_two_candidates()
+        self.model.decision = {"intent": "START_CONVERSATION"}
+        self.java.get_hr_candidate.return_value = self.candidate(13, name="小航")
+        self.assertEqual(self.stream(question="联系第一个候选人")[-1][0], "interrupt")
+        self.java.start_hr_conversation.return_value = HrConversationResult(
+            conversation_id=99, reused=False, status="ACTIVE", candidate_name="小航", job_title="Go 后端",
+        )
+
+        self.assertEqual(self.resume("confirm", jobId=21)[-1][0], "done")
+
+        snapshot = self.client.portal.call(app.state.hr_graph.aget_state, self.thread_config())
+        self.assertEqual(snapshot.values["active_job_id"], 21)
+
+    def test_reused_conversation_is_not_rerouted_to_clarify(self):
+        # OPT-03：上一轮遗留的澄清标记不能让复用会话的结果被 CLARIFY 覆盖。
+        self.java.get_hr_context.return_value = HrContext(published_jobs=[self.job(9)])
+        self.client.portal.call(app.state.hr_graph.aupdate_state, self.thread_config("hr-reuse"), {
+            "account_id": 5, "need_clarification": True, "clarify_question": "你想用哪个岗位？",
+            "conversation_draft": None,
+        })
+        self.model.decision = {"intent": "START_CONVERSATION", "slots": {"candidate_id": 101}}
+        self.java.get_hr_candidate.return_value = self.candidate(101, communicated=True, existing=88)
+
+        frames = self.stream(thread_id="hr-reuse", question="帮我用第2个岗位联系候选人101")
+
+        self.assertNotIn(("stage", {"stage": "CLARIFY"}), frames)
+        self.assertIn(("stage", {"stage": "CONVERSATION_REUSED"}), frames)
+        self.assertEqual(frames[-1][0], "done")
+        done = frames[-1][1]
+        self.assertFalse(done["needClarification"])
+        self.assertIsNone(done["clarifyQuestion"])
+        self.assertIn("已就「Java 后端」沟通过", done["answer"])
+        self.assertEqual(done["cards"][0]["url"], "/messages/88")
+        snapshot = self.client.portal.call(app.state.hr_graph.aget_state, self.thread_config("hr-reuse"))
+        self.assertFalse(snapshot.values["need_clarification"])
+        self.assertIsNone(snapshot.values["clarify_question"])
+        self.assertEqual(snapshot.values["active_job_id"], 9)
+
+    def test_hr_job_and_candidate_ordinals_do_not_cross_match(self):
+        # HR 侧只解析候选人序号，「第2个岗位」「第一个方向」都不能命中。
+        self.assertIsNone(nodes.ordinal_index("帮我用第2个岗位联系候选人101"))
+        self.assertIsNone(nodes.ordinal_index("第一个方向想练 Spring"))
+        self.assertEqual(nodes.ordinal_index("联系第2个候选人"), 2)
+        self.assertEqual(nodes.ordinal_index("第一个"), 1)
+
+    def test_job_ordinal_does_not_override_model_candidate_id(self):
+        self.java.get_hr_context.return_value = HrContext(published_jobs=[self.job(9), self.job(21, "Go 后端")])
+        self.model.decision = {"intent": "START_CONVERSATION", "slots": {"job_id": 21, "candidate_id": 101}}
+        self.java.get_hr_candidate.return_value = self.candidate(101, communicated=True, existing=88)
+
+        frames = self.stream(question="帮我用第2个岗位联系候选人101")
+
+        self.assertEqual(frames[-1][0], "done")
+        self.java.get_hr_candidate.assert_awaited_once_with(5, 101, job_id=21, request_id=REQUEST_ID, timeout=2)
 
     def test_ordinal_reference_wins_over_a_model_supplied_candidate_id(self):
         self.recommend_two_candidates()

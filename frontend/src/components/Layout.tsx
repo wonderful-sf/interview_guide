@@ -22,6 +22,22 @@ interface NavGroup {
   items: NavItem[];
 }
 
+/**
+ * 页面切换动画的分组键：同一模块内的子路由（会话切换、创建/进行中的面试）共用一个 key，
+ * 避免每次切会话都把整页卸载重建造成闪烁和重复拉取。
+ */
+function routeGroupKey(pathname: string) {
+  const within = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
+  if (within(ROUTES.knowledgebaseChat)) return 'knowledgebase-chat';
+  if (within(ROUTES.knowledgebase)) return 'knowledgebase';
+  if (within(ROUTES.messages)) return 'messages';
+  if (within(ROUTES.interview)) return 'interview';
+  if (within('/interview-hub')) return 'interview';
+  if (within(ROUTES.resumeHistory)) return 'history';
+  if (within(ROUTES.jobPlaza)) return 'jobs';
+  return pathname;
+}
+
 export default function Layout() {
   const location = useLocation();
   const currentPath = location.pathname;
@@ -315,7 +331,7 @@ export default function Layout() {
         </header>
         <div className="p-2 sm:p-6 lg:p-10">
           <motion.div
-            key={currentPath}
+            key={routeGroupKey(currentPath)}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}

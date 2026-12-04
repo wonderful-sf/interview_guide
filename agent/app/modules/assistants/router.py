@@ -40,6 +40,22 @@ CANDIDATE = Role("CANDIDATE", "candidate_graph", CandidateRunContext, CandidateD
                  {"decision", "difficulty", "question_count"})
 HR = Role("HR", "hr_graph", HrRunContext, HrDone, "found_candidates", "conversation_draft",
           "confirm_conversation", ("create_conversation",), {"decision", "job_id", "greeting"})
+# 确认卡上的可编辑字段：创建失败后重试时，这些修改必须写回草稿而不是静默丢弃。
+CANDIDATE_EDITABLE = (("difficulty", "difficulty"), ("question_count", "questionCount"))
+HR_EDITABLE = (("job_id", "jobId"), ("greeting", "greeting"))
+
+
+def edited_draft(role: Role, turn: CandidateResumeInput | HrResumeInput,
+                 draft: dict | None) -> dict | None:
+    """把确认卡重试携带的修改合并进服务器草稿；字段名统一转成草稿使用的驼峰键。"""
+    if not draft:
+        return None
+    fields = CANDIDATE_EDITABLE if role is CANDIDATE else HR_EDITABLE
+    merged = dict(draft)
+    for request_field, draft_key in fields:
+        if request_field in turn.model_fields_set:
+            merged[draft_key] = getattr(turn, request_field)
+    return merged
 
 
 def role_of(options: GenerationRequest | CandidateResumeInput | HrResumeInput) -> Role:
@@ -109,6 +125,7 @@ async def stream_assistant_turn(
         log.exception("Assistant stream failed: requestId=%s role=%s", request.state.request_id, role.name)
         status = error.status_code if isinstance(error, HTTPException) else 500
         message = {
+            400: "所选参数无效，请重新选择后再确认",
             403: "无法访问该助手会话",
             409: "知识库配置有更新，请重试",
             502: "助手暂时无法生成回复，请重试",
@@ -133,10 +150,20 @@ async def assistant_events(
     creating = snapshot.next == role.creating
     if isinstance(turn, (CandidateResumeInput, HrResumeInput)):
         if snapshot.interrupts:
+            # 确认卡上改过的岗位必须先校验归属，否则会在创建节点变成 403 并卡住整条会话。
+            if role is HR and turn.job_id is not None and not any(
+                    job["id"] == turn.job_id for job in state.get("published_jobs", [])):
+                yield sse("error", {"code": 400,
+                                    "message": "所选岗位不在你在招的岗位列表中，请重新选择后再确认。"})
+                return
             decision = turn.model_dump(include=role.resume_fields, by_alias=True, exclude_none=True)
             graph_input = Command(resume=decision)
         elif creating and turn.decision == "confirm":
-            # 创建节点失败时重试已确认的参数。
+            # 创建节点失败后重试；若确认卡带回了新的可编辑字段，先写回草稿再以 None 续跑。
+            current = state.get(role.draft)
+            merged = edited_draft(role, turn, current)
+            if merged is not None and merged != current:
+                config = await graph.aupdate_state(config, {role.draft: merged}, as_node=role.confirm_node)
             graph_input = None
         elif creating:
             config = await graph.aupdate_state(config, {role.draft: None}, as_node=role.confirm_node)
