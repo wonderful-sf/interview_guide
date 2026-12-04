@@ -3,6 +3,8 @@ package com.scnu.interview_guide.modules.auth.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.common.result.Result;
+import com.scnu.interview_guide.infrastructure.ai.AiServiceProperties;
+import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
 import com.scnu.interview_guide.modules.auth.security.AccountSessionFilter;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
@@ -32,17 +34,17 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AuthProperties.class)
+@EnableConfigurationProperties({AuthProperties.class, AiServiceProperties.class})
 public class AuthConfig {
     private static final List<IpAddressMatcher> ASSISTANT_TOOL_NETWORKS = List.of(
             new IpAddressMatcher("127.0.0.1"), new IpAddressMatcher("::1"),
             new IpAddressMatcher("10.0.0.0/8"), new IpAddressMatcher("172.16.0.0/12"),
             new IpAddressMatcher("192.168.0.0/16"));
-    private static final AuthorizationManager<RequestAuthorizationContext> ASSISTANT_TOOL_ACCESS =
-            (authentication, context) -> new AuthorizationDecision(isAssistantToolPeer(context.getRequest().getRemoteAddr()));
 
     @Bean
     PasswordEncoder passwordEncoder() {
@@ -64,11 +66,17 @@ public class AuthConfig {
                                       AccountMapper accounts,
                                       HttpSessionSecurityContextRepository sessions,
                                       HttpSessionCsrfTokenRepository csrf,
-                                      AuthProperties properties) throws Exception {
+                                      AuthProperties properties,
+                                      AiServiceProperties aiService) throws Exception {
         var endpoints = PathPatternRequestMatcher.withDefaults();
         var login = endpoints.matcher(HttpMethod.POST, "/api/auth/login");
         var register = endpoints.matcher(HttpMethod.POST, "/api/auth/register");
         var assistantTools = endpoints.matcher("/internal/v1/assistant-tools/**");
+        AuthorizationManager<RequestAuthorizationContext> assistantToolAccess =
+                (authentication, context) -> new AuthorizationDecision(
+                        isAssistantToolPeer(context.getRequest().getRemoteAddr())
+                                && matchesInternalToken(aiService, context.getRequest()
+                                .getHeader(PythonAiClient.INTERNAL_TOKEN_HEADER)));
         var trust = new AuthenticationTrustResolverImpl();
         var security = http
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -92,7 +100,7 @@ public class AuthConfig {
                         }))
                 .authorizeHttpRequests(auth -> {
                     auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                            .requestMatchers(assistantTools).access(ASSISTANT_TOOL_ACCESS)
+                            .requestMatchers(assistantTools).access(assistantToolAccess)
                             .requestMatchers(HttpMethod.GET, "/api/auth/session", "/actuator/health").permitAll()
                             .requestMatchers(login, register).permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
@@ -124,6 +132,8 @@ public class AuthConfig {
                             .requestMatchers("/api/llm-provider", "/api/llm-provider/**").hasRole("ADMIN")
                             .requestMatchers("/api/rag-chat/sessions", "/api/rag-chat/sessions/**")
                             .hasAnyRole("ADMIN", "CANDIDATE")
+                            .requestMatchers(HttpMethod.POST, "/api/knowledgebase-interviews/sessions")
+                            .hasRole("CANDIDATE")
                             .requestMatchers(HttpMethod.POST, "/api/knowledgebase/query", "/api/knowledgebase/query/stream")
                             .hasAnyRole("ADMIN", "CANDIDATE")
                             .requestMatchers(HttpMethod.GET, "/api/knowledgebase/list", "/api/knowledgebase/categories",
@@ -154,6 +164,14 @@ public class AuthConfig {
         } catch (IllegalArgumentException error) {
             return false;
         }
+    }
+
+    /** 未配置内部令牌时保持本地无鉴权运行；配置后缺失或不匹配一律拒绝，并使用常量时间比对。 */
+    private static boolean matchesInternalToken(AiServiceProperties aiService, String provided) {
+        if (!aiService.isTokenEnabled()) return true;
+        if (provided == null) return false;
+        return MessageDigest.isEqual(aiService.getInternalToken().getBytes(StandardCharsets.UTF_8),
+                provided.getBytes(StandardCharsets.UTF_8));
     }
 
     @Bean

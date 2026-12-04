@@ -58,14 +58,43 @@ class HireUJobServiceTests {
         when(jobs.selectList(any())).thenAnswer(invocation -> {
             LambdaQueryWrapper<HireUJobEntity> filter = invocation.getArgument(0);
             assertThat(filter.getSqlSegment()).contains("status =", "deleted_at IS NULL",
-                    "hireu_accounts WHERE enabled = TRUE AND role = 'HR'", "city LIKE",
-                    "employment_type =", "skill_tags::text LIKE").endsWith("LIMIT 45");
+                    "hireu_accounts WHERE enabled = TRUE AND role = 'HR'", "strpos(lower(city),",
+                    "employment_type =", "jsonb_array_elements_text(skill_tags)").endsWith("LIMIT 45");
+            // 关键词与标签都转小写后按参数绑定，不会把用户输入当成 LIKE 通配符。
             assertThat(filter.getParamNameValuePairs().values()).contains(
-                    "%杭%", EmploymentType.INTERNSHIP, JobStatus.PUBLISHED, "Spring", "%Java%");
+                    "杭", EmploymentType.INTERNSHIP, JobStatus.PUBLISHED, "spring", "java");
             return List.of();
         });
 
         assertThat(service.searchPublished("Java", "Spring", " 杭 ", EmploymentType.INTERNSHIP, 45)).isEmpty();
+    }
+
+    @Test
+    void keywordAndTagSearchAreCaseInsensitiveAndWildcardSafe() {
+        when(jobs.selectList(any())).thenAnswer(invocation -> {
+            LambdaQueryWrapper<HireUJobEntity> filter = invocation.getArgument(0);
+            String sql = filter.getSqlSegment();
+            // lower(col) 上做 strpos：小写 java 必须能命中 Java；% 不再是 LIKE 通配符。
+            assertThat(sql).contains("strpos(lower(title),", "strpos(lower(COALESCE(description, '')),",
+                            "strpos(lower(COALESCE(city, '')),", "WHERE lower(t) =")
+                    .doesNotContain("LIKE");
+            assertThat(filter.getParamNameValuePairs().values()).contains("java", "100%");
+            return List.of();
+        });
+
+        service.searchPublished("Java", "100%", null, null, 10);
+    }
+
+    @Test
+    void jobSalaryColumnsAreAlwaysWrittenSoNegotiableEditCanClearThem() {
+        var info = TableInfoHelper.getTableInfo(HireUJobEntity.class);
+        for (String column : List.of("salary_min", "salary_max")) {
+            var field = info.getFieldList().stream()
+                    .filter(item -> column.equals(item.getColumn())).findFirst().orElseThrow();
+            // 默认 NOT_NULL 策略会把 null 从 SET 中剔除，导致固定薪资改成面议时违反 V19 约束。
+            assertThat(field.getUpdateStrategy())
+                    .isEqualTo(com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS);
+        }
     }
 
     @Test

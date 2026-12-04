@@ -73,7 +73,10 @@ class InternalAssistantToolPersistenceTests {
                 .doesNotContain(created.getSessionId());
         var legacy = interviews.create(owner, new CreateInterviewRequest("",
                 6, null, false, "system-design", "mid", null, null, null), "", List.of());
-        assertThatThrownBy(() -> interviews.requireAccessible(legacy.getSessionId(), owner))
+        // 新规则：登录求职者创建的会话一律写入归属，其他求职者同样无法访问。
+        assertThat(interviews.require(legacy.getSessionId()).getAccountId()).isEqualTo(owner);
+        interviews.requireAccessible(legacy.getSessionId(), owner);
+        assertThatThrownBy(() -> interviews.requireAccessible(legacy.getSessionId(), other))
                 .isInstanceOf(BusinessException.class);
     }
 

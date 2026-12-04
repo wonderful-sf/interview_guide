@@ -31,15 +31,18 @@ class PythonAiClientTests {
     private final AtomicReference<JsonNode> recordedBody = new AtomicReference<>();
     private final AtomicReference<String> recordedAuthorization = new AtomicReference<>();
     private final AtomicReference<String> recordedRequestId = new AtomicReference<>();
+    private final AtomicReference<String> recordedInternalToken = new AtomicReference<>();
     private HttpServer server;
     private PythonAiClient client;
+    private AiServiceProperties service;
 
     @BeforeEach
     void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var properties = new PythonAiProperties();
         properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
-        client = new PythonAiClient(properties);
+        service = new AiServiceProperties();
+        client = new PythonAiClient(properties, service);
         server.start();
     }
 
@@ -193,12 +196,41 @@ class PythonAiClientTests {
         }
     }
 
+    @Test
+    void omitsInternalTokenHeaderWhenNoTokenIsConfigured() {
+        server.createContext("/internal/v1/ai/knowledge-vector-search",
+                exchange -> reply(exchange, 200, "{\"chunks\":[]}"));
+
+        client.searchKnowledgeVectors("事务", List.of(1L), 3, 0.28);
+
+        assertThat(recordedInternalToken.get()).isNull();
+    }
+
+    @Test
+    void sendsConfiguredInternalTokenOnJsonAndStreamingCalls() {
+        service.setInternalToken("local-test-token");
+        server.createContext("/internal/v1/ai/knowledge-vector-search",
+                exchange -> reply(exchange, 200, "{\"chunks\":[]}"));
+        server.createContext("/internal/v1/ai/assistant/candidate/stream", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            reply(exchange, 200, "event: done\ndata: {\"answer\":\"完成\"}\n\n");
+        });
+
+        client.searchKnowledgeVectors("事务", List.of(1L), 3, 0.28);
+        assertThat(recordedInternalToken.get()).isEqualTo("local-test-token");
+
+        client.streamCandidateAssistant("assistant-session-11", 10L, "你好", List.of())
+                .blockLast(Duration.ofSeconds(5));
+        assertThat(recordedInternalToken.get()).isEqualTo("local-test-token");
+    }
+
     private void reply(HttpExchange exchange, int status, String content) throws IOException {
         try (exchange) {
             byte[] requestBody = exchange.getRequestBody().readAllBytes();
             recordedBody.set(requestBody.length == 0 ? null : json.readTree(requestBody));
             recordedAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             recordedRequestId.set(exchange.getRequestHeaders().getFirst("X-Request-Id"));
+            recordedInternalToken.set(exchange.getRequestHeaders().getFirst(PythonAiClient.INTERNAL_TOKEN_HEADER));
             byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
             if (!exchange.getResponseHeaders().containsKey("Content-Type")) {
                 exchange.getResponseHeaders().set("Content-Type", "application/json");

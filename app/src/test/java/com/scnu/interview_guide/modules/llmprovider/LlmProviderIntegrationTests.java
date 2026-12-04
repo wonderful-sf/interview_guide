@@ -236,7 +236,7 @@ class LlmProviderIntegrationTests {
         create("test-evaluate", "evaluation-model");
         var question = com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO.fromQuestionBank(
                 0, "事务问题", "MYSQL", "MySQL", "事务", "题库标准答案", List.of("原子性"), "按要点评分", "来源");
-        var session = interviews.createFromQuestions(List.of(question), "knowledge-base", "mid", 9999L, "MySQL");
+        var session = interviews.createFromQuestions(List.of(question), "knowledge-base", "mid", 9999L, "MySQL", null);
         try {
             var report = evaluation.evaluateInterview(session.getSessionId(), "", List.of(question), "knowledge-base");
             assertThat(requests.getLast().path("model").asText()).isEqualTo("evaluation-model");

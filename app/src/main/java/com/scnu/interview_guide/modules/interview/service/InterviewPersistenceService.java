@@ -91,19 +91,19 @@ public class InterviewPersistenceService {
                 .map(q -> new HistoricalQuestion(q.question(), q.type(), q.topicSummary())).limit(100).toList();
     }
 
-    /** 出题成功后短事务保存会话，不把模型请求放入事务。 */
+    /** 出题成功后短事务保存会话，不把模型请求放入事务；登录账号始终写入归属，避免产生越权可见的无主会话。 */
     @Transactional
     public InterviewSessionEntity create(Long accountId, CreateInterviewRequest request, String resumeText,
                                          List<InterviewQuestionDTO> questions) {
-        return insertSession(request, resumeText, questions, null, null, request.accountScoped() ? accountId : null);
+        return insertSession(request, resumeText, questions, null, null, accountId);
     }
 
     /** 保存知识库抽题结果及来源，不依赖原题记录，删除或重建题库不影响面试。 */
     @Transactional
     public InterviewSessionEntity createFromQuestions(List<InterviewQuestionDTO> questions,String skillId,
-            String difficulty,Long knowledgeBaseId,String category) {
+            String difficulty,Long knowledgeBaseId,String category,Long accountId) {
         var request=new CreateInterviewRequest("",questions.size(),null,null,skillId,difficulty,null,null,null);
-        return insertSession(request,"",questions,knowledgeBaseId,category,null);
+        return insertSession(request,"",questions,knowledgeBaseId,category,accountId);
     }
 
     /** 两种创建入口共用持久化字段和题面快照，调用方负责事务。 */

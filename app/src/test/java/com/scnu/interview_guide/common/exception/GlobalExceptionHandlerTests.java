@@ -17,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -108,7 +110,38 @@ class GlobalExceptionHandlerTests {
         mockMvc.perform(get("/test-errors/argument"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(400))
-                .andExpect(jsonPath("$.message").value("参数不合法"));
+                .andExpect(jsonPath("$.message").value("请求参数不合法"));
+    }
+
+    @Test
+    @DisplayName("SSE 接口在流启动前失败时仍返回 JSON 而非 406 空响应体")
+    void sseEndpointFailureStillReturnsJson() throws Exception {
+        mockMvc.perform(post("/test-errors/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message", containsString("问题数量不能为空")));
+
+        mockMvc.perform(post("/test-errors/stream-business")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value(9001))
+                .andExpect(jsonPath("$.message").value("面试日程不存在"));
+    }
+
+    @Test
+    @DisplayName("非预期 IllegalArgumentException 只返回固定中文提示，不透传内部消息")
+    void unexpectedIllegalArgumentDoesNotLeakImplementationDetail() throws Exception {
+        mockMvc.perform(get("/test-errors/argument-internal"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value("请求参数不合法"));
     }
 
     @Test
@@ -170,6 +203,9 @@ class GlobalExceptionHandlerTests {
     @RestController
     static class ErrorTestController {
 
+        /** 仅用于 SSE 参数校验失败的请求体。 */
+        record StreamRequest(@jakarta.validation.constraints.NotBlank(message = "问题数量不能为空") String question) {}
+
         @GetMapping("/test-errors/business")
         public void business() {
             throw new BusinessException(
@@ -186,6 +222,23 @@ class GlobalExceptionHandlerTests {
         @GetMapping("/test-errors/argument")
         public void argument() {
             throw new IllegalArgumentException("参数不合法");
+        }
+
+        @GetMapping("/test-errors/argument-internal")
+        public void internalArgument() {
+            throw new IllegalArgumentException("内部 SQL 解析失败: relation is not indexed");
+        }
+
+        /** 返回 text/event-stream 的接口，模拟 SSE 在流启动前的参数校验失败。 */
+        @PostMapping(value = "/test-errors/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+        public org.springframework.http.ResponseEntity<Object> stream(
+                @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody StreamRequest request) {
+            return org.springframework.http.ResponseEntity.ok("data: ok\n\n");
+        }
+
+        @PostMapping("/test-errors/stream-business")
+        public org.springframework.http.ResponseEntity<Object> streamBusiness() {
+            throw new BusinessException(ErrorCode.INTERVIEW_SCHEDULE_NOT_FOUND, "面试日程不存在");
         }
 
         @GetMapping("/test-errors/unknown")

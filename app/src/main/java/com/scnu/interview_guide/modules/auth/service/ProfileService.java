@@ -84,10 +84,14 @@ public class ProfileService {
         if (!currentMatches) throw new BusinessException(ErrorCode.UNAUTHORIZED, "当前密码不正确");
         AccountPolicy.validateNewPassword(request.newPassword());
 
-        account.setPasswordHash(passwords.encode(request.newPassword()));
-        account.setSessionVersion(account.getSessionVersion() + 1);
-        account.setUpdatedAt(LocalDateTime.now());
-        if (mapper.updateById(account) != 1) {
+        LocalDateTime now = LocalDateTime.now();
+        // 只写密码相关列，避免覆盖并发头像更新等无关字段。
+        if (mapper.update(null, Wrappers.<AccountEntity>lambdaUpdate()
+                .eq(AccountEntity::getId, account.getId())
+                .eq(AccountEntity::isEnabled, true)
+                .set(AccountEntity::getPasswordHash, passwords.encode(request.newPassword()))
+                .set(AccountEntity::getSessionVersion, account.getSessionVersion() + 1)
+                .set(AccountEntity::getUpdatedAt, now)) != 1) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "更新密码失败");
         }
     }
@@ -102,12 +106,9 @@ public class ProfileService {
         AccountEntity account = requireAccount(principal.id());
         String previousKey = account.getAvatarKey();
         String newKey = storage.uploadFile(file, "avatars", contentType);
-        account.setAvatarKey(newKey);
-        account.setAvatarContentType(contentType);
-        account.setAvatarVersion(account.getAvatarVersion() + 1);
-        account.setUpdatedAt(LocalDateTime.now());
         try {
-            if (mapper.updateById(account) != 1) {
+            // 上传期间账号可能已停用或被改动，只写头像列，不覆盖 enabled/sessionVersion/passwordHash。
+            if (!saveAvatar(account.getId(), newKey, contentType, account.getAvatarVersion() + 1)) {
                 throw new BusinessException(ErrorCode.INTERNAL_ERROR, "保存头像信息失败");
             }
         } catch (RuntimeException saveError) {
@@ -120,24 +121,20 @@ public class ProfileService {
             throw saveError;
         }
         deletePreviousAvatar(previousKey);
-        return toProfileView(account);
+        return toProfileView(requireAccount(principal.id()));
     }
 
-    /** 清除当前账号头像。 */
+    /** 清除当前账号头像，数据库列必须真正写成 NULL 并清理旧对象。 */
     public ProfileView deleteAvatar(AccountPrincipal principal) {
         AccountEntity account = requireAccount(principal.id());
         String previousKey = account.getAvatarKey();
         if (previousKey == null) return toProfileView(account);
 
-        account.setAvatarKey(null);
-        account.setAvatarContentType(null);
-        account.setAvatarVersion(account.getAvatarVersion() + 1);
-        account.setUpdatedAt(LocalDateTime.now());
-        if (mapper.updateById(account) != 1) {
+        if (!saveAvatar(account.getId(), null, null, account.getAvatarVersion() + 1)) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "清除头像失败");
         }
         deletePreviousAvatar(previousKey);
-        return toProfileView(account);
+        return toProfileView(requireAccount(principal.id()));
     }
 
     /** 下载当前账号的私有头像。 */
@@ -152,6 +149,17 @@ public class ProfileService {
             throw new BusinessException(ErrorCode.NOT_FOUND, "头像不存在");
         }
         return new AvatarContent(storage.downloadFile(account.getAvatarKey()), account.getAvatarContentType());
+    }
+
+    /** 只更新头像三列，账号已停用时返回 false 由调用方回滚新对象。 */
+    private boolean saveAvatar(Long accountId, String avatarKey, String contentType, Long avatarVersion) {
+        return mapper.update(null, Wrappers.<AccountEntity>lambdaUpdate()
+                .eq(AccountEntity::getId, accountId)
+                .eq(AccountEntity::isEnabled, true)
+                .set(AccountEntity::getAvatarKey, avatarKey)
+                .set(AccountEntity::getAvatarContentType, contentType)
+                .set(AccountEntity::getAvatarVersion, avatarVersion)
+                .set(AccountEntity::getUpdatedAt, LocalDateTime.now())) == 1;
     }
 
     private AccountEntity requireAccount(Long id) {

@@ -26,7 +26,8 @@ public interface OnlineResumeMapper extends BaseMapper<OnlineResumeEntity> {
               AND a.enabled = TRUE
               AND a.role = 'CANDIDATE'
             <if test="keyword != null">
-              AND (r.job_intentions::text ILIKE #{keyword} OR r.skill_tags::text ILIKE #{keyword}
+              AND (r.full_name ILIKE #{keyword} OR r.job_intentions::text ILIKE #{keyword}
+                   OR r.skill_tags::text ILIKE #{keyword}
                    OR r.work_experiences::text ILIKE #{keyword} OR r.project_experiences::text ILIKE #{keyword})
             </if>
             <if test="requireTags and tags != null and tags.size() &gt; 0">

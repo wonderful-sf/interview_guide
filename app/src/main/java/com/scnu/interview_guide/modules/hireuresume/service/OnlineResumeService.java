@@ -21,6 +21,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -78,13 +82,16 @@ public class OnlineResumeService {
         return toView(resume, requireCandidate(candidate.id()));
     }
 
-    /** 搜索已公开且填写了求职意向的在线简历。 */
+    /** 搜索已公开且填写了求职意向的在线简历；活跃求职者筛选前移到 SQL 截断前。 */
     public List<OnlineResumeView> searchForHr(String query, String tag) {
         String keyword = StringUtils.hasText(query) ? query.trim() : null;
         String selectedTag = StringUtils.hasText(tag) ? tag.trim() : null;
         LambdaQueryWrapper<OnlineResumeEntity> filter = Wrappers.<OnlineResumeEntity>lambdaQuery()
                 .eq(OnlineResumeEntity::isPublicResume, true)
                 .apply("job_intentions <> '[]'::jsonb")
+                // 在 SQL LIMIT 之前排除停用或非求职者账号，避免取满后才在内存过滤并产生 TOCTOU。
+                .inSql(OnlineResumeEntity::getCandidateAccountId,
+                        "SELECT id FROM hireu_accounts WHERE enabled = TRUE AND role = 'CANDIDATE'")
                 .apply(keyword != null, "(full_name ILIKE {0} OR job_intentions::text ILIKE {0} "
                         + "OR skill_tags::text ILIKE {0} OR work_experiences::text ILIKE {0} "
                         + "OR project_experiences::text ILIKE {0})", "%" + keyword + "%")
@@ -92,28 +99,37 @@ public class OnlineResumeService {
                         + "OR skill_tags @> jsonb_build_array({0}))", selectedTag)
                 .orderByDesc(OnlineResumeEntity::getUpdatedAt)
                 .last("LIMIT " + MAX_RESULTS);
-        return resumes.selectList(filter).stream()
-                .filter(resume -> activeCandidate(resume.getCandidateAccountId()) != null)
-                .map(resume -> toView(resume, requireCandidate(resume.getCandidateAccountId())))
-                .toList();
+        List<OnlineResumeEntity> rows = resumes.selectList(filter);
+        if (rows.isEmpty()) return List.of();
+        // 批量一次查询账号信息组装视图，消除逐条 selectById 的 1 + 2N 查询。
+        List<Long> ids = rows.stream().map(OnlineResumeEntity::getCandidateAccountId).distinct().toList();
+        Map<Long, AccountEntity> owners = accounts.selectByIds(ids).stream()
+                .filter(AccountEntity::isEnabled)
+                .filter(account -> account.getRole() == AccountRole.CANDIDATE)
+                .collect(Collectors.toMap(AccountEntity::getId, Function.identity()));
+        return rows.stream().map(resume -> {
+            AccountEntity account = owners.get(resume.getCandidateAccountId());
+            return account == null ? null : toView(resume, account);
+        }).filter(Objects::nonNull).toList();
     }
 
-    /** 获取 HR 可见的求职者在线简历，不返回联系方式。 */
+    /** 获取 HR 可见的求职者在线简历，不返回联系方式；账号信息只查询一次。 */
     public OnlineResumeView getPublicForHr(Long candidateId) {
         OnlineResumeEntity resume = findByCandidate(candidateId);
-        if (resume == null || !resume.isPublicResume() || activeCandidate(candidateId) == null
-                || readTags(resume.getJobIntentions()).isEmpty()) {
+        if (resume == null || !resume.isPublicResume() || readTags(resume.getJobIntentions()).isEmpty()) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "在线简历不存在或未公开");
         }
-        return toView(resume, requireCandidate(candidateId));
+        AccountEntity account = activeCandidate(candidateId);
+        if (account == null) throw new BusinessException(ErrorCode.NOT_FOUND, "在线简历不存在或未公开");
+        return toView(resume, account);
     }
 
     /** 在聊天页面展示仍公开的在线简历；联系方式始终由沟通服务单独授权。 */
     public OnlineResumeView getVisibleForConversation(Long candidateId) {
         OnlineResumeEntity resume = findByCandidate(candidateId);
-        if (resume == null || !resume.isPublicResume() || activeCandidate(candidateId) == null
-                || readTags(resume.getJobIntentions()).isEmpty()) return null;
-        return toView(resume, requireCandidate(candidateId));
+        if (resume == null || !resume.isPublicResume() || readTags(resume.getJobIntentions()).isEmpty()) return null;
+        AccountEntity account = activeCandidate(candidateId);
+        return account == null ? null : toView(resume, account);
     }
 
     private OnlineResumeEntity findByCandidate(Long id) {

@@ -45,13 +45,16 @@ public class InterviewSessionService {
         });
     }
 
-    /** 按创建入口检查旧会话归属。 */
+    /** 按创建入口检查旧会话归属；新会话一律写入账号，重放时也必须属于当前账号。 */
     private Optional<InterviewSessionEntity> findReplay(Long accountId, String requestId, boolean accountScoped) {
         var prior = persistence.findByRequestId(requestId);
         if (prior.isPresent()) {
+            boolean ownedByCaller = Objects.equals(prior.get().getAccountId(), accountId);
             if (accountScoped) {
-                if (!Objects.equals(prior.get().getAccountId(), accountId))
-                    throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
+                if (!ownedByCaller) throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
+            } else if (prior.get().getAccountId() != null) {
+                // 已绑定账号的历史会话只允许原账号重放，不能再当作通用练习。
+                if (!ownedByCaller) throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
             } else {
                 persistence.requireAccessible(prior.get().getSessionId(), accountId);
             }
@@ -89,11 +92,11 @@ public class InterviewSessionService {
 
     public record CreatedSession(InterviewSessionEntity session, String filename) {}
 
-    /** 题库入口复用文字面试，保存已抽出的题面，不经过AI生成或简历幂等逻辑。 */
+    /** 题库入口复用文字面试，保存已抽出的题面，不经过AI生成或简历幂等逻辑；登录账号写入会话归属。 */
     public InterviewSessionDTO createSessionFromQuestions(List<InterviewQuestionDTO> questions,
-            String skillId,String difficulty,Long knowledgeBaseId,String category) {
+            String skillId,String difficulty,Long knowledgeBaseId,String category,Long accountId) {
         if(questions==null || questions.isEmpty()) throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_NOT_FOUND);
-        return dto(persistence.createFromQuestions(questions,skillId,difficulty,knowledgeBaseId,category));
+        return dto(persistence.createFromQuestions(questions,skillId,difficulty,knowledgeBaseId,category,accountId));
     }
 
     /** 查询会话并合并已持久化的草稿与评分。 */

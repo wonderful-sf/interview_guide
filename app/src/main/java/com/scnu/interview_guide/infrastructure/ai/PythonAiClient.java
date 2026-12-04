@@ -37,10 +37,13 @@ public class PythonAiClient {
     private static final Duration RESPONSE_MARGIN = Duration.ofSeconds(5);
     private static final int ERROR_BODY_LIMIT = 4096;
     private static final String ASSISTANT_PATH = "/internal/v1/ai/assistant";
+    /** Java 与 Python 共用的内部服务令牌请求头；未配置令牌时不发送。 */
+    public static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
     private static final Pattern CREDENTIAL = Pattern.compile(
             "(?i)(Bearer +|[\\\"']?(?:api[_-]?key|password|token)[\\\"']?\\s*[:=]\\s*[\\\"']?)[^\\s\\\"',}]+");
 
     private final PythonAiProperties properties;
+    private final AiServiceProperties service;
     private final RestClient modelTests;
     private final RestClient scoring;
     private final RestClient generation;
@@ -48,8 +51,9 @@ public class PythonAiClient {
     private final WebClient streams;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public PythonAiClient(PythonAiProperties properties) {
+    public PythonAiClient(PythonAiProperties properties, AiServiceProperties service) {
         this.properties = properties;
+        this.service = service;
         Assert.hasText(properties.getBaseUrl(), "Python AI 服务地址不能为空");
         var http = HttpClient.newBuilder()
                 .connectTimeout(properties.getConnectTimeout())
@@ -84,8 +88,10 @@ public class PythonAiClient {
             String path = "/internal/v1/ai/knowledge-answer-stream";
             Duration timeout = properties.getTextGenerationTimeout();
             var request = new GenerationRequest(timeout.toMillis(), input);
-            return streams.post().uri(path)
-                    .header("X-Request-Id", requestId)
+            var streamRequest = streams.post().uri(path)
+                    .header("X-Request-Id", requestId);
+            if (service.isTokenEnabled()) streamRequest.header(INTERNAL_TOKEN_HEADER, service.getInternalToken());
+            return streamRequest
                     .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
                     .bodyValue(request).retrieve()
                     .onStatus(status -> !status.is2xxSuccessful(), response ->
@@ -168,6 +174,9 @@ public class PythonAiClient {
             String requestId = UUID.randomUUID().toString();
             return streams.post().uri(ASSISTANT_PATH + path)
                     .header("X-Request-Id", requestId)
+                    .headers(headers -> {
+                        if (service.isTokenEnabled()) headers.set(INTERNAL_TOKEN_HEADER, service.getInternalToken());
+                    })
                     .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
                     .bodyValue(body).retrieve()
                     .bodyToFlux(new ParameterizedTypeReference<ServerSentEvent<String>>() {})
@@ -232,6 +241,7 @@ public class PythonAiClient {
         try {
             var request = client.method(method).uri(path)
                     .header("X-Request-Id", requestId);
+            if (service.isTokenEnabled()) request.header(INTERNAL_TOKEN_HEADER, service.getInternalToken());
             if (payload != null) request.contentType(MediaType.APPLICATION_JSON).body(payload);
             T result = request.retrieve()
                     .onStatus(status -> !status.is2xxSuccessful(), (ignored, response) -> {

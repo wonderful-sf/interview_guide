@@ -40,7 +40,7 @@ public class KnowledgeBaseInterviewService {
     }
 
     /** 创建时重新检查容量，随机主问题及其追问，并保存独立题目快照。 */
-    public InterviewSessionDTO createSession(CreateRequest request) {
+    public InterviewSessionDTO createSession(CreateRequest request, Long accountId) {
         validateCounts(request.mainQuestionCount(),request.followUpCount());
         String category=KnowledgeBaseQuestionService.text(request.category());
         String difficulty=KnowledgeBaseQuestionService.difficulty(request.difficulty());
@@ -55,7 +55,7 @@ public class KnowledgeBaseInterviewService {
         Collections.shuffle(selected);
         var questions=buildQuestions(selected.subList(0,request.mainQuestionCount()),request.followUpCount());
         return sessions.createSessionFromQuestions(questions,"knowledge-base",difficulty,
-                request.knowledgeBaseId(),category);
+                request.knowledgeBaseId(),category,accountId);
     }
 
     /** 同一条数据库查询读取已启用题目，空白追问不计入可用数量。 */

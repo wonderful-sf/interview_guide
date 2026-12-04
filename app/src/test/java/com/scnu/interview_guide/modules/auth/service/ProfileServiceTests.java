@@ -2,6 +2,7 @@ package com.scnu.interview_guide.modules.auth.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.scnu.interview_guide.common.exception.BusinessException;
 import com.scnu.interview_guide.modules.auth.dto.AccountView;
 import com.scnu.interview_guide.modules.auth.dto.ProfileUpdateRequest;
 import com.scnu.interview_guide.modules.auth.dto.PasswordChangeRequest;
@@ -25,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -90,14 +92,31 @@ class ProfileServiceTests {
         when(mapper.selectById(11L)).thenReturn(account);
         when(passwords.matches("old-password", "old-hash")).thenReturn(true);
         when(passwords.encode("Ab1234")).thenReturn("new-hash");
-        when(mapper.updateById(account)).thenReturn(1);
+        when(mapper.update(isNull(), any())).thenReturn(1);
 
         service.changePassword(new AccountPrincipal(11L, AccountRole.CANDIDATE, 2),
                 new PasswordChangeRequest("old-password", "Ab1234"));
 
-        assertThat(account.getPasswordHash()).isEqualTo("new-hash");
-        assertThat(account.getSessionVersion()).isEqualTo(3L);
-        verify(mapper).updateById(account);
+        // 只写密码相关列，并在 WHERE 中限定账号仍处于启用状态。
+        verify(mapper).update(isNull(), argThat(update -> update.getSqlSet().contains("password_hash=")
+                && update.getSqlSet().contains("session_version=")
+                && !update.getSqlSet().contains("avatar_key")
+                && update.getSqlSegment().contains("enabled =")));
+        verify(mapper, never()).updateById(any(AccountEntity.class));
+    }
+
+    @Test
+    void passwordChangeFailsWhenTheAccountWasDisabledConcurrently() {
+        when(mapper.selectById(11L)).thenReturn(account);
+        when(passwords.matches("old-password", "old-hash")).thenReturn(true);
+        when(passwords.encode("Ab1234")).thenReturn("new-hash");
+        when(mapper.update(isNull(), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.changePassword(
+                new AccountPrincipal(11L, AccountRole.CANDIDATE, 2),
+                new PasswordChangeRequest("old-password", "Ab1234")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("更新密码失败");
     }
 
     @Test
@@ -111,5 +130,84 @@ class ProfileServiceTests {
                 .hasMessage("当前密码不正确");
 
         verify(mapper, org.mockito.Mockito.never()).updateById(any(AccountEntity.class));
+        verify(mapper, org.mockito.Mockito.never()).update(isNull(), any());
+    }
+
+    @Test
+    void deleteAvatarWritesNullColumnsAndRemovesTheStoredObject() {
+        account.setAvatarKey("avatars/old-key.png");
+        account.setAvatarContentType("image/png");
+        account.setAvatarVersion(3L);
+        when(mapper.selectById(11L)).thenReturn(account);
+        when(mapper.update(isNull(), any())).thenReturn(1);
+        when(accounts.getAccountView(11L)).thenReturn(new AccountView(
+                11L, "old_name", "用户old_name", AccountRole.CANDIDATE, null));
+
+        service.deleteAvatar(new AccountPrincipal(11L, AccountRole.CANDIDATE, 2));
+
+        // 关键是真正 SET avatar_key = NULL：改用 updateById 会被 NOT_NULL 策略丢弃。
+        verify(mapper, never()).updateById(any(AccountEntity.class));
+        verify(mapper).update(isNull(), argThat(update -> update.getSqlSet().contains("avatar_key=")
+                && update.getSqlSet().contains("avatar_content_type=")
+                && update.getSqlSet().contains("avatar_version=")
+                && update.getSqlSegment().contains("enabled =")));
+        verify(storage).deleteFile("avatars/old-key.png");
+    }
+
+    @Test
+    void deleteAvatarWithoutStoredKeyDoesNotTouchTheDatabase() {
+        when(mapper.selectById(11L)).thenReturn(account);
+        when(accounts.getAccountView(11L)).thenReturn(new AccountView(
+                11L, "old_name", "用户old_name", AccountRole.CANDIDATE, null));
+
+        service.deleteAvatar(new AccountPrincipal(11L, AccountRole.CANDIDATE, 2));
+
+        verify(mapper, never()).update(isNull(), any());
+        verify(storage, never()).deleteFile(any());
+    }
+
+    @Test
+    void avatarUploadOnlyWritesAvatarColumnsSoConcurrentChangesSurvive() {
+        account.setAvatarKey("avatars/old-key.png");
+        when(mapper.selectById(11L)).thenReturn(account);
+        when(mapper.update(isNull(), any())).thenReturn(1);
+        when(storage.uploadFile(any(), org.mockito.ArgumentMatchers.eq("avatars"),
+                org.mockito.ArgumentMatchers.eq("image/png"))).thenReturn("avatars/new-key.png");
+        when(accounts.getAccountView(11L)).thenReturn(new AccountView(
+                11L, "old_name", "用户old_name", AccountRole.CANDIDATE, "http://avatar/new"));
+        var file = new org.springframework.mock.web.MockMultipartFile(
+                "file", "avatar.png", "image/png", pngBytes());
+
+        service.updateAvatar(new AccountPrincipal(11L, AccountRole.CANDIDATE, 2), file);
+
+        // 上传期间可能发生的停用、改密、会话版本递增不能被旧快照覆盖。
+        verify(mapper, never()).updateById(any(AccountEntity.class));
+        verify(mapper).update(isNull(), argThat(update -> {
+            String set = update.getSqlSet();
+            return set.contains("avatar_key=") && set.contains("avatar_content_type=")
+                    && set.contains("avatar_version=")
+                    && !set.contains("password_hash") && !set.contains("session_version")
+                    && update.getSqlSegment().contains("enabled =");
+        }));
+        verify(storage).deleteFile("avatars/old-key.png");
+    }
+
+    @Test
+    void avatarUploadCleansTheNewObjectWhenTheAccountWasDisabledMeanwhile() {
+        when(mapper.selectById(11L)).thenReturn(account);
+        when(mapper.update(isNull(), any())).thenReturn(0);
+        when(storage.uploadFile(any(), any(), any())).thenReturn("avatars/orphan.png");
+        var file = new org.springframework.mock.web.MockMultipartFile(
+                "file", "avatar.png", "image/png", pngBytes());
+
+        assertThatThrownBy(() -> service.updateAvatar(new AccountPrincipal(11L, AccountRole.CANDIDATE, 2), file))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("保存头像信息失败");
+
+        verify(storage).deleteFile("avatars/orphan.png");
+    }
+
+    private static byte[] pngBytes() {
+        return new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     }
 }

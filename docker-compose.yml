@@ -77,7 +77,11 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      JAVA_INTERNAL_BASE_URL: ${JAVA_INTERNAL_BASE_URL:-http://app:8080}
+      # 容器内固定使用服务名访问 Java；.env 的本地地址和本地库连接不能覆盖容器值。
+      JAVA_INTERNAL_BASE_URL: http://app:8080
+      HIREU_AI_DATABASE_URL: ""
+      # 内部令牌：.env 未配置时为空，保持无鉴权运行；配置后 Java 与 Python 双向强制校验。
+      HIREU_INTERNAL_TOKEN: ${HIREU_INTERNAL_TOKEN:-}
       APP_AI_CONFIG_ENCRYPTION_KEY_FILE: /app/storage/provider-encryption.key
     volumes:
       - app_storage:/app/storage
@@ -112,6 +116,7 @@ services:
       REDIS_PORT: 6379
       APP_STORAGE_ENDPOINT: http://minio:9000
       HIREU_AI_SERVICE_URL: http://agent-service:8001
+      HIREU_INTERNAL_TOKEN: ${HIREU_INTERNAL_TOKEN:-}
       APP_AI_CONFIG_ENCRYPTION_KEY: ""
       AI_BAILIAN_API_KEY: ""
       EMBEDDING_API_KEY: ""

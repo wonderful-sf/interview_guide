@@ -59,20 +59,27 @@ public class HireUJobService {
         String text = StringUtils.hasText(query) ? query.trim() : null;
         String selectedTag = StringUtils.hasText(skillTag) ? skillTag.trim() : null;
         String selectedCity = StringUtils.hasText(city) ? city.trim() : null;
+        // 统一转小写并用 strpos 匹配，小写关键词能命中 “Java”，用户输入的 % 和 _ 也不会变成通配符。
+        String textPattern = text == null ? null : text.toLowerCase(Locale.ROOT);
+        String cityPattern = selectedCity == null ? null : selectedCity.toLowerCase(Locale.ROOT);
+        String tagPattern = selectedTag == null ? null : selectedTag.toLowerCase(Locale.ROOT);
         LambdaQueryWrapper<HireUJobEntity> filter = Wrappers.<HireUJobEntity>lambdaQuery()
                 .eq(HireUJobEntity::getStatus, JobStatus.PUBLISHED)
                 .isNull(HireUJobEntity::getDeletedAt)
                 .inSql(HireUJobEntity::getHrAccountId, "SELECT id FROM hireu_accounts WHERE enabled = TRUE AND role = 'HR'")
-                .like(selectedCity != null, HireUJobEntity::getCity, selectedCity)
+                .apply(cityPattern != null, "strpos(lower(city), {0}) > 0", cityPattern)
                 .eq(employmentType != null, HireUJobEntity::getEmploymentType, employmentType)
-                .apply(selectedTag != null, "skill_tags @> jsonb_build_array({0})", selectedTag)
+                .apply(tagPattern != null, "EXISTS (SELECT 1 FROM jsonb_array_elements_text(skill_tags) t "
+                        + "WHERE lower(t) = {0})", tagPattern)
                 .apply(excludeCommunicated && candidateAccountId != null,
                         "NOT EXISTS (SELECT 1 FROM hireu_conversations c WHERE c.job_id = hireu_jobs.id "
                                 + "AND c.candidate_account_id = {0})", candidateAccountId)
-                .and(text != null, nested -> nested.like(HireUJobEntity::getTitle, text)
-                        .or().like(HireUJobEntity::getDescription, text)
-                        .or().like(HireUJobEntity::getCity, text)
-                        .or().apply("skill_tags::text LIKE {0}", "%" + text + "%"))
+                .and(textPattern != null, nested -> nested
+                        .apply("strpos(lower(title), {0}) > 0", textPattern)
+                        .or().apply("strpos(lower(COALESCE(description, '')), {0}) > 0", textPattern)
+                        .or().apply("strpos(lower(COALESCE(city, '')), {0}) > 0", textPattern)
+                        .or().apply("EXISTS (SELECT 1 FROM jsonb_array_elements_text(skill_tags) t "
+                                + "WHERE strpos(lower(t), {0}) > 0)", textPattern))
                 .orderByDesc(HireUJobEntity::getCreatedAt, HireUJobEntity::getId)
                 .last("LIMIT " + Math.clamp(limit, 1, MAX_LIST_SIZE));
         return toViews(jobs.selectList(filter));
