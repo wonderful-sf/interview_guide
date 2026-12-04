@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ArrowUp, BookOpen, Briefcase, ClipboardCheck, FileText, Loader2, MessageSquare,
+  ArrowUp, BookOpen, Briefcase, ClipboardCheck, FileText, Loader2,
   PanelLeft, Pencil, Sparkles, SquarePen, Trash2, Users,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -57,7 +57,7 @@ const examples = {
   HR: [
     { icon: Users, label: '帮我为在招岗位筛选合适的候选人', question: '帮我为在招岗位筛选合适的候选人' },
     { icon: FileText, label: '帮我起草一份 Java 后端岗位 JD', question: '帮我起草一份 Java 后端岗位 JD' },
-    { icon: MessageSquare, label: '给第一个候选人发个招呼', question: '给第一个候选人发个招呼' },
+    { icon: ClipboardCheck, label: '帮我准备一份 Java 后端面试提纲', question: '帮我准备一份 Java 后端面试提纲' },
   ],
 };
 

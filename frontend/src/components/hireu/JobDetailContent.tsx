@@ -34,16 +34,17 @@ export default function JobDetailContent({ job, onBack, onCommunicate, communica
           <p className="mt-2 text-lg font-semibold text-rose-600 dark:text-rose-400">{formatMonthlySalary(job)}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {job.conversationId != null && (
+          {job.conversationId != null ? (
             <Link to={ROUTES.messageConversation(job.conversationId)}
-              className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">
+              className="inline-flex min-h-10 items-center rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700">
               继续沟通
             </Link>
+          ) : (
+            <button type="button" onClick={onCommunicate} disabled={!onCommunicate || communicating}
+              className="min-h-10 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60">
+              {communicating ? '正在发起' : '立即沟通'}
+            </button>
           )}
-          <button type="button" onClick={onCommunicate} disabled={!onCommunicate || communicating}
-            className="min-h-10 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60">
-            {communicating ? '正在发起' : '立即沟通'}
-          </button>
         </div>
       </div>
       <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600 dark:text-slate-300">

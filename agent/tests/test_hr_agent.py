@@ -144,6 +144,10 @@ class HrGraphTests(unittest.TestCase):
         self.model.decision = {"intent": "CANDIDATE_SEARCH", "slots": {
             "query": "后端", "job_id": 9, "skill_tags": ["Go"],
         }}
+        self.model.matches = [
+            {"candidate_id": 12, "reason": "有后端开发经验", "matched_skills": ["Go"],
+             "verify_questions": ["Go 并发实践？", "线上排障经历？"]},
+        ]
         self.java.search_hr_candidates.side_effect = [[], [self.candidate(12)]]
 
         frames = self.stream()
@@ -177,6 +181,18 @@ class HrGraphTests(unittest.TestCase):
         self.assertIn("暂时没有找到", frames[-1][1]["answer"])
         self.assertEqual(frames[-1][1]["cards"], [])
         self.assertFalse(self.model.match_inputs)
+
+    def test_empty_model_recommendations_does_not_force_unrelated_candidates(self):
+        self.model.decision = {"intent": "CANDIDATE_SEARCH", "slots": {"job_id": 9}}
+        self.java.search_hr_candidates.return_value = [self.candidate(12)]
+        self.model.matches = []
+
+        frames = self.stream()
+
+        self.assertIn("暂时没有找到", frames[-1][1]["answer"])
+        self.assertEqual(frames[-1][1]["cards"], [])
+        snapshot = self.client.portal.call(app.state.hr_graph.aget_state, self.thread_config())
+        self.assertEqual(snapshot.values["last_recommended_candidates"], [])
 
     def test_ordinal_reference_drafts_greeting_then_creates_with_edited_values(self):
         self.recommend_two_candidates()

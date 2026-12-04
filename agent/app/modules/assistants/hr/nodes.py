@@ -167,6 +167,10 @@ async def candidate_match_node(state: HrAgentState, runtime: Runtime[HrRunContex
         candidates=json.dumps(state["found_candidates"], ensure_ascii=False),
     )
     matches = await structured_result(context.request, context.options, MATCH_SYSTEM, user, CandidateMatches)
+    if not matches.recommendations:
+        message = "暂时没有找到符合条件的候选人。你可以换一个关键词、减少技能条件，或先看看未沟通过的其他人选。"
+        writer({"event": "chunk", "text": message})
+        return {"answer": message, "cards": [], "last_recommended_candidates": []}
     ranked: dict[int, object] = {}
     for match in matches.recommendations:
         if match.candidate_id in candidates:
