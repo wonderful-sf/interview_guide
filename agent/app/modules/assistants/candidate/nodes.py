@@ -155,14 +155,15 @@ async def emit_chunks(writer: StreamWriter, chunks: AsyncIterator[str]) -> str:
 
 async def job_search_node(state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
     runtime.stream_writer({"event": "stage", "stage": Intent.JOB_SEARCH.value})
-    return {"found_jobs": await search_jobs(state["slots"], runtime.context)}
+    return {"found_jobs": await search_jobs(state["slots"], runtime.context, state["account_id"])}
 
 
-async def search_jobs(slots: dict, context: CandidateRunContext) -> list[dict]:
+async def search_jobs(slots: dict, context: CandidateRunContext, account_id: int) -> list[dict]:
     jobs = await context.java_client.search_jobs(
         q=slots.get("query"), city=slots.get("city"), employment_type=slots.get("employment_type"),
-        skill_tag=slots.get("skill_tag"), limit=10, request_id=context.request.state.request_id,
-        timeout=min(5, context.options.timeout_seconds),
+        skill_tag=slots.get("skill_tag"), limit=10, candidate_account_id=account_id,
+        exclude_communicated=bool(slots.get("exclude_communicated")),
+        request_id=context.request.state.request_id, timeout=min(5, context.options.timeout_seconds),
     )
     return [job.model_dump() for job in jobs]
 
@@ -172,7 +173,10 @@ async def relax_search_node(state: CandidateAgentState, runtime: Runtime[Candida
     relaxed_key = next(key for key in ("skill_tag", "employment_type", "city") if slots.get(key))
     del slots[relaxed_key]
     runtime.stream_writer({"event": "stage", "stage": "RELAX_SEARCH"})
-    return {"found_jobs": await search_jobs(slots, runtime.context), "search_relaxed": True}
+    return {
+        "found_jobs": await search_jobs(slots, runtime.context, state["account_id"]),
+        "search_relaxed": True,
+    }
 
 
 async def job_match_node(state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
@@ -207,10 +211,12 @@ async def job_match_node(state: CandidateAgentState, runtime: Runtime[CandidateR
         missing = match.missing_skills if match and resume else []
         parts.append(f"{index}. **{job.title}**（{job.city}） · {reason}\n")
         salary = "薪资面议" if job.salary_negotiable else f"{job.salary_min:g}–{job.salary_max:g} 元/月"
+        meta = {"jobId": job.id, "missingSkills": missing, "communicated": job.communicated}
+        if job.conversation_id is not None:
+            meta["conversationId"] = job.conversation_id
         cards.append(AssistantCard(
             type="JOB_RECOMMENDATION", title=job.title, subtitle=f"{job.city} · {salary}",
-            summary=reason, url=f"/jobs/{job.id}", action_label="查看岗位",
-            meta={"jobId": job.id, "missingSkills": missing},
+            summary=reason, url=f"/jobs/{job.id}", action_label="查看岗位", meta=meta,
         ).model_dump(by_alias=True, exclude_none=True))
     if resume is None:
         parts.append("\n完善在线简历后，我可以结合你的经历和技能给出更具体的匹配建议。")

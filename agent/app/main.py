@@ -16,6 +16,7 @@ from app.common.schemas import ErrorResponse
 from app.core.config import JAVA_INTERNAL_BASE_URL
 from app.modules.assistants.candidate.graph import build_candidate_graph
 from app.modules.assistants.checkpoints import open_checkpointer
+from app.modules.assistants.hr.graph import build_hr_graph
 from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.router import router as assistant_router
 from app.modules.interview.router import router as interview_router
@@ -38,8 +39,9 @@ async def lifespan(app: FastAPI):
             override = getattr(app.state, "checkpoint_saver_override", None)
             async with open_checkpointer(override) as checkpointer:
                 app.state.checkpointer = checkpointer
-                app.state.candidate_thread_locks = WeakValueDictionary()
+                app.state.assistant_thread_locks = WeakValueDictionary()
                 app.state.candidate_graph = build_candidate_graph(checkpointer) if checkpointer is not None else None
+                app.state.hr_graph = build_hr_graph(checkpointer) if checkpointer is not None else None
                 yield
 
 

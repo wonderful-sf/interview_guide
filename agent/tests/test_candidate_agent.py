@@ -19,7 +19,7 @@ from app.core import generation
 from app.main import app
 from app.modules.assistants.candidate import nodes
 from app.modules.assistants.java_client import JavaAssistantClient
-from app.modules.assistants.router import stream_candidate_turn
+from app.modules.assistants.router import stream_assistant_turn
 from app.modules.assistants.schemas import (
     CandidateInput, JobDetail, JobSummary, MockInterviewRequest, MockInterviewResult, ProfileContext,
 )
@@ -201,7 +201,9 @@ class CandidateGraphTests(unittest.TestCase):
 
         self.assertIn("放宽一项", frames[-1][1]["answer"])
         self.assertIn("Redis", self.model.match_inputs[0][-1].content)
-        self.assertEqual(frames[-1][1]["cards"][0]["meta"], {"jobId": 9, "missingSkills": ["Java"]})
+        self.assertEqual(frames[-1][1]["cards"][0]["meta"], {
+            "jobId": 9, "missingSkills": ["Java"], "communicated": False,
+        })
         self.assertEqual(self.java.search_jobs.await_count, 2)
 
     def test_cancels_pending_interview_without_java_creation(self):
@@ -230,12 +232,27 @@ class CandidateGraphTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first.question_count, 7)
 
+    def test_job_search_passes_account_and_excludes_communicated_jobs(self):
+        self.model.decision = {"intent": "JOB_SEARCH", "slots": {"query": "Java", "exclude_communicated": True}}
+        self.java.search_jobs.return_value = [self.job(9, communicated=True, conversation_id=77)]
+
+        frames = self.stream()
+
+        self.java.search_jobs.assert_awaited_once_with(
+            q="Java", city=None, employment_type=None, skill_tag=None, limit=10,
+            candidate_account_id=17, exclude_communicated=True, request_id=REQUEST_ID, timeout=2,
+        )
+        self.assertEqual(frames[-1][1]["cards"][0]["meta"], {
+            "jobId": 9, "missingSkills": [], "communicated": True, "conversationId": 77,
+        })
+
     @staticmethod
-    def job(job_id):
+    def job(job_id, *, communicated=False, conversation_id=None):
         return JobSummary(
             id=job_id, title=f"Java 岗位 {job_id}", city="杭州", employment_type="INTERNSHIP",
             salary_negotiable=True, skill_tags=["Java"], description="需要 Java",
             experience_level="UNLIMITED", education_level="BACHELOR",
+            communicated=communicated, conversation_id=conversation_id,
         )
 
     def test_blank_model_slots_and_out_of_range_question_count_keep_interview_intent(self):
@@ -404,6 +421,9 @@ class CheckpointLifespanTests(unittest.TestCase):
             self.assertEqual(client.post(BASE + "/candidate/stream", json={
                 "timeoutMs": 2000, "input": {"threadId": "candidate-1", "accountId": 1, "question": "你好"},
             }).status_code, 503)
+            self.assertEqual(client.post(BASE + "/hr/stream", json={
+                "timeoutMs": 2000, "input": {"threadId": "hr-1", "accountId": 1, "question": "你好"},
+            }).status_code, 503)
             self.assertEqual(client.delete(BASE + "/threads/candidate-1").status_code, 503)
 
 
@@ -416,7 +436,7 @@ class StreamContextTests(unittest.IsolatedAsyncioTestCase):
         previous = State()
         token = request_state.set(previous)
         try:
-            stream = stream_candidate_turn(request, options)
+            stream = stream_assistant_turn(request, options)
             self.assertIn("event: stage", await anext(stream))
             self.assertIs(request_state.get(), request.state)
             await stream.aclose()
@@ -465,6 +485,7 @@ class JavaAssistantClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(request.headers["x-request-id"] == REQUEST_ID for request in requests))
         self.assertEqual(dict(requests[1].url.params), {
             "q": "Java", "city": "杭州", "employmentType": "INTERNSHIP", "limit": "10",
+            "excludeCommunicated": "false",
         })
         self.assertEqual(json.loads(requests[3].content)["requestId"], "interview-request-1")
 

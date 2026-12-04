@@ -2,95 +2,111 @@ import json
 from asyncio import Lock
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
-from pathlib import Path
-from typing import Literal
+from dataclasses import dataclass
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.types import Command
-from pydantic import BaseModel, Field
 
 from app.common.error_logging import log, request_state
-from app.core.generation import GenerationRequest, complete_text
-from app.core.model_client import NonBlank
+from app.core.generation import GenerationRequest
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
 from app.modules.assistants.checkpoints import delete_thread
-from app.modules.assistants.schemas import CandidateDone, CandidateInput, CandidateResumeInput, HistoryTurn, ThreadId
+from app.modules.assistants.hr.state import HrAgentState, HrRunContext
+from app.modules.assistants.schemas import (
+    CandidateDone, CandidateInput, CandidateResumeInput, HrDone, HrInput, HrResumeInput, ThreadId, WireModel,
+)
 
 router = APIRouter(prefix="/internal/v1/ai")
-DONE_SCHEMA = CandidateDone.model_json_schema(mode="serialization", by_alias=True)
-DONE_SCHEMA["properties"]["cards"]["items"] = DONE_SCHEMA.pop("$defs")["AssistantCard"]
-STREAM_RESPONSES = {
-    200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}, "x-done-payload-schema": DONE_SCHEMA},
-    503: {"description": "助手会话存储未配置"},
-}
-
-PROMPT_DIR = Path(__file__).with_name("prompts")
-PROMPTS = {
-    role: (PROMPT_DIR / f"{role.lower()}-system.st").read_text(encoding="utf-8")
-    for role in ("CANDIDATE", "HR")
-}
 
 
-class AssistantInput(BaseModel):
-    role: Literal["CANDIDATE", "HR"]
-    question: NonBlank = Field(max_length=4000)
-    history: list[HistoryTurn] = Field(max_length=5)
+@dataclass(frozen=True, slots=True)
+class Role:
+    """两种助手共用同一套 SSE 协议，只在图和确认流程上不同。"""
+
+    name: str
+    graph: str
+    context: type
+    done: type[WireModel]
+    found: str
+    draft: str
+    confirm_node: str
+    creating: tuple[str, ...]
+    resume_fields: set[str]
 
 
-class AssistantReply(BaseModel):
-    text: str
+CANDIDATE = Role("CANDIDATE", "candidate_graph", CandidateRunContext, CandidateDone, "found_jobs",
+                 "interview_draft", "confirm_interview", ("create_interview",),
+                 {"decision", "difficulty", "question_count"})
+HR = Role("HR", "hr_graph", HrRunContext, HrDone, "found_candidates", "conversation_draft",
+          "confirm_conversation", ("create_conversation",), {"decision", "job_id", "greeting"})
 
 
-@router.post("/assistant-reply")
-async def reply(options: GenerationRequest[AssistantInput], request: Request) -> AssistantReply:
-    context = options.input
-    messages = [SystemMessage(content=PROMPTS[context.role])]
-    for turn in context.history:
-        messages.extend([HumanMessage(content=turn.question), AIMessage(content=turn.answer)])
-    messages.append(HumanMessage(content=context.question))
-
-    answer = (await complete_text(request, options, messages)).strip()
-    if not answer:
-        raise HTTPException(status_code=502, detail="模型未返回有效回复")
-    return AssistantReply(text=answer)
+def role_of(options: GenerationRequest | CandidateResumeInput | HrResumeInput) -> Role:
+    if isinstance(options, (CandidateResumeInput, HrResumeInput)):
+        return HR if isinstance(options, HrResumeInput) else CANDIDATE
+    return HR if isinstance(options.input, HrInput) else CANDIDATE
 
 
-@router.post("/assistant/candidate/stream", response_class=StreamingResponse, responses=STREAM_RESPONSES)
+def stream_responses(role: Role) -> dict:
+    schema = role.done.model_json_schema(mode="serialization", by_alias=True)
+    definitions = schema.get("$defs", {})
+    schema["properties"]["cards"]["items"] = definitions.pop("AssistantCard")
+    if not definitions:
+        schema.pop("$defs", None)
+    return {
+        200: {"content": {"text/event-stream": {"schema": {"type": "string"}}},
+              "x-done-payload-schema": schema},
+        503: {"description": "助手会话存储未配置"},
+    }
+
+
+@router.post("/assistant/candidate/stream", response_class=StreamingResponse, responses=stream_responses(CANDIDATE))
 async def candidate_stream(options: GenerationRequest[CandidateInput], request: Request) -> StreamingResponse:
-    return candidate_response(request, options)
+    return assistant_response(request, options)
 
 
-@router.post("/assistant/candidate/resume", response_class=StreamingResponse, responses=STREAM_RESPONSES)
+@router.post("/assistant/candidate/resume", response_class=StreamingResponse, responses=stream_responses(CANDIDATE))
 async def candidate_resume(options: CandidateResumeInput, request: Request) -> StreamingResponse:
-    return candidate_response(request, options)
+    return assistant_response(request, options)
 
 
-def candidate_response(request: Request, options: GenerationRequest[CandidateInput] | CandidateResumeInput) -> StreamingResponse:
-    if request.app.state.candidate_graph is None:
+@router.post("/assistant/hr/stream", response_class=StreamingResponse, responses=stream_responses(HR))
+async def hr_stream(options: GenerationRequest[HrInput], request: Request) -> StreamingResponse:
+    return assistant_response(request, options)
+
+
+@router.post("/assistant/hr/resume", response_class=StreamingResponse, responses=stream_responses(HR))
+async def hr_resume(options: HrResumeInput, request: Request) -> StreamingResponse:
+    return assistant_response(request, options)
+
+
+def assistant_response(request: Request, options: GenerationRequest | CandidateResumeInput
+                       | HrResumeInput) -> StreamingResponse:
+    if getattr(request.app.state, CANDIDATE.graph) is None:
         raise HTTPException(status_code=503, detail="助手会话存储未配置")
     return StreamingResponse(
-        stream_candidate_turn(request, options), media_type="text/event-stream",
+        stream_assistant_turn(request, options), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
-async def stream_candidate_turn(
-    request: Request, options: GenerationRequest[CandidateInput] | CandidateResumeInput,
+async def stream_assistant_turn(
+    request: Request, options: GenerationRequest | CandidateResumeInput | HrResumeInput,
 ) -> AsyncGenerator[str, None]:
+    role = role_of(options)
     context_token = request_state.set(request.state)
     try:
-        resuming = isinstance(options, CandidateResumeInput)
+        resuming = isinstance(options, (CandidateResumeInput, HrResumeInput))
         if not resuming:
             yield sse("stage", {"stage": "ROUTING"})
         turn = options if resuming else options.input
-        lock = request.app.state.candidate_thread_locks.setdefault(turn.thread_id, Lock())
-        async with lock, aclosing(candidate_events(request, options, turn)) as events:
+        lock = request.app.state.assistant_thread_locks.setdefault(turn.thread_id, Lock())
+        async with lock, aclosing(assistant_events(request, options, turn, role)) as events:
             async for event in events:
                 yield event
     except Exception as error:
-        log.exception("Candidate assistant stream failed: requestId=%s", request.state.request_id)
+        log.exception("Assistant stream failed: requestId=%s role=%s", request.state.request_id, role.name)
         status = error.status_code if isinstance(error, HTTPException) else 500
         message = {
             403: "无法访问该助手会话",
@@ -103,46 +119,45 @@ async def stream_candidate_turn(
         request_state.reset(context_token)
 
 
-async def candidate_events(
-    request: Request, options: GenerationRequest[CandidateInput] | CandidateResumeInput,
-    turn: CandidateInput | CandidateResumeInput,
+async def assistant_events(
+    request: Request, options: GenerationRequest | CandidateResumeInput | HrResumeInput,
+    turn: CandidateInput | CandidateResumeInput | HrInput | HrResumeInput, role: Role,
 ) -> AsyncGenerator[str, None]:
-    graph = request.app.state.candidate_graph
+    graph = getattr(request.app.state, role.graph)
     config = {"configurable": {"thread_id": turn.thread_id}}
     snapshot = await graph.aget_state(config)
-    state: CandidateAgentState = snapshot.values
+    state: CandidateAgentState | HrAgentState = snapshot.values
     if state.get("account_id") not in (None, turn.account_id):
         raise HTTPException(status_code=403, detail="无法访问该助手会话")
 
-    creating = snapshot.next == ("create_interview",)
-    if isinstance(turn, CandidateResumeInput):
+    creating = snapshot.next == role.creating
+    if isinstance(turn, (CandidateResumeInput, HrResumeInput)):
         if snapshot.interrupts:
-            decision = turn.model_dump(include={"decision", "difficulty", "question_count"},
-                                       by_alias=True, exclude_none=True)
+            decision = turn.model_dump(include=role.resume_fields, by_alias=True, exclude_none=True)
             graph_input = Command(resume=decision)
         elif creating and turn.decision == "confirm":
-            # 创建节点失败时重试已确认的参数和 requestId。
+            # 创建节点失败时重试已确认的参数。
             graph_input = None
         elif creating:
-            config = await graph.aupdate_state(config, {"interview_draft": None}, as_node="confirm_interview")
+            config = await graph.aupdate_state(config, {role.draft: None}, as_node=role.confirm_node)
             graph_input = None
         else:
-            yield sse("error", {"code": 409, "message": "当前没有待确认的模拟面试。"})
+            yield sse("error", {"code": 409, "message": "当前没有待确认的操作。"})
             return
     else:
         if snapshot.interrupts:
             yield sse("interrupt", snapshot.interrupts[0].value)
             return
         if creating:
-            yield sse("error", {"code": 409, "message": "请继续创建已确认的模拟面试。"})
+            yield sse("error", {"code": 409, "message": "请继续完成已确认的操作。"})
             return
         graph_input = {
             "account_id": turn.account_id, "question": turn.question,
             "history": state.get("history", [item.model_dump() for item in turn.history]),
-            "found_jobs": [], "search_relaxed": False, "interview_draft": None, "answer": "", "cards": [],
+            role.found: [], role.draft: None, "search_relaxed": False, "answer": "", "cards": [],
         }
 
-    runtime = CandidateRunContext(request, options, request.app.state.java_assistant_client)
+    runtime = role.context(request, options, request.app.state.java_assistant_client)
     pending = None
     async with aclosing(graph.astream(
         graph_input, config, context=runtime, stream_mode=["custom", "values", "updates"], durability="sync",
@@ -157,7 +172,7 @@ async def candidate_events(
     if pending is not None:
         yield sse("interrupt", pending)
         return
-    result = CandidateDone(
+    result = role.done(
         answer=state["answer"], intent=state["intent"], cards=state["cards"],
         need_clarification=state["need_clarification"], clarify_question=state["clarify_question"],
     )
@@ -177,7 +192,7 @@ async def delete_assistant_thread(thread_id: ThreadId, request: Request) -> Resp
     saver = request.app.state.checkpointer
     if saver is None:
         raise HTTPException(status_code=503, detail="助手会话存储未配置")
-    lock = request.app.state.candidate_thread_locks.setdefault(thread_id, Lock())
+    lock = request.app.state.assistant_thread_locks.setdefault(thread_id, Lock())
     async with lock:
         await delete_thread(saver, thread_id)
     return Response(status_code=204)

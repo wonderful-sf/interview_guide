@@ -252,18 +252,10 @@ class PhaseOneTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ProviderCreate(id="bad", baseUrl=invalid, apiKey=PROVIDER_KEY, model="demo-chat")
 
-    def test_assistant_passes_role_and_ordered_history_to_the_chat_model(self):
-        path = "/internal/v1/ai/assistant-reply"
-        history = [{"question": "第一问", "answer": "第一答"}]
-        for role, label in (("CANDIDATE", "求职助手"), ("HR", "招聘助手")):
-            response = self.post(path, input={"role": role, "question": "继续解释", "history": history})
-            self.assertEqual(response.status_code, 200)
-            self.assertTrue(response.json()["text"].strip())
-            messages = self.provider.requests[-1][2]["messages"]
-            self.assertIn(label, messages[0]["content"])
-            self.assertEqual([(message["role"], message["content"]) for message in messages[1:]],
-                             [("user", "第一问"), ("assistant", "第一答"), ("user", "继续解释")])
-        self.assertEqual(self.post(path, input={"role": "ADMIN", "question": "你好", "history": []}).status_code, 422)
+    def test_deprecated_sync_assistant_reply_is_removed(self):
+        response = self.post("/internal/v1/ai/assistant-reply",
+                             input={"role": "CANDIDATE", "question": "继续解释", "history": []})
+        self.assertEqual(response.status_code, 404)
 
     def test_recursive_split_retains_text_and_source_metadata(self):
         settings = {

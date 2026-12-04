@@ -60,6 +60,7 @@ class RouteSlots(BaseModel):
     difficulty: Difficulty | None = None
     question_count: int | None = Field(default=None, gt=0)
     use_resume: bool | None = None
+    exclude_communicated: bool | None = None
 
     @field_validator("question_count")
     @classmethod
@@ -112,6 +113,8 @@ class JobSummary(WireModel):
     description: str
     experience_level: str
     education_level: str
+    communicated: bool = False
+    conversation_id: int | None = None
 
 
 class JobDetail(JobSummary):
@@ -162,7 +165,8 @@ class KnowledgeSource(WireModel):
 
 
 class AssistantCard(WireModel):
-    type: Literal["JOB_RECOMMENDATION", "MOCK_INTERVIEW", "KNOWLEDGE_SOURCES"]
+    type: Literal["JOB_RECOMMENDATION", "MOCK_INTERVIEW", "KNOWLEDGE_SOURCES",
+                  "CANDIDATE_RECOMMENDATION", "CONVERSATION"]
     title: str
     subtitle: str | None = None
     summary: str
@@ -174,6 +178,104 @@ class AssistantCard(WireModel):
 class CandidateDone(WireModel):
     answer: str
     intent: Intent
+    cards: list[AssistantCard]
+    need_clarification: bool
+    clarify_question: str | None
+
+
+class HrIntent(StrEnum):
+    GENERAL_CHAT = "GENERAL_CHAT"
+    CANDIDATE_SEARCH = "CANDIDATE_SEARCH"
+    START_CONVERSATION = "START_CONVERSATION"
+
+
+class HrInput(WireModel):
+    thread_id: ThreadId
+    account_id: AccountId
+    question: NonBlank = Field(max_length=4000)
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=5)
+
+
+class HrResumeInput(TimedCall, WireModel):
+    timeout_ms: int = Field(default=120_000, alias="timeoutMs", gt=0, strict=True)
+    thread_id: ThreadId
+    account_id: AccountId
+    decision: Literal["confirm", "cancel"]
+    job_id: int | None = Field(default=None, gt=0)
+    greeting: OptionalText = Field(default=None, max_length=500)
+
+
+class HrRouteSlots(BaseModel):
+    query: OptionalText = None
+    skill_tags: list[NonBlank] = Field(default_factory=list, max_length=10)
+    job_id: int | None = Field(default=None, gt=0)
+    candidate_id: int | None = Field(default=None, gt=0)
+    exclude_communicated: bool | None = None
+    greeting_hint: OptionalText = Field(default=None, max_length=200)
+
+
+class HrRouteDecision(BaseModel):
+    intent: HrIntent = HrIntent.GENERAL_CHAT
+    need_clarification: bool = False
+    clarify_question: OptionalText = Field(default=None, max_length=500)
+    slots: HrRouteSlots = Field(default_factory=HrRouteSlots)
+
+
+class HrContext(WireModel):
+    published_jobs: list[JobSummary]
+
+
+class CandidateSummary(WireModel):
+    """HR 助手可见的脱敏候选人摘要，不含手机号和微信号。"""
+
+    candidate_account_id: int
+    display_name: str
+    gender: str | None = None
+    age: int | None = None
+    job_intentions: list[str] = Field(default_factory=list)
+    skill_tags: list[str] = Field(default_factory=list)
+    work_experiences: list[dict] = Field(default_factory=list)
+    project_experiences: list[dict] = Field(default_factory=list)
+    education_experiences: list[dict] = Field(default_factory=list)
+    communicated: bool = False
+    communicated_job_ids: list[int] = Field(default_factory=list)
+    existing_conversation_id: int | None = None
+    existing_conversation_status: str | None = None
+
+
+class CandidateMatch(BaseModel):
+    candidate_id: int
+    reason: NonBlank = Field(max_length=180)
+    matched_skills: list[NonBlank] = Field(default_factory=list, max_length=8)
+    verify_questions: list[NonBlank] = Field(min_length=2, max_length=3)
+
+
+class CandidateMatches(BaseModel):
+    recommendations: list[CandidateMatch] = Field(max_length=10)
+
+
+class GreetingDraft(BaseModel):
+    greeting: NonBlank = Field(max_length=200)
+
+
+class HrConversationRequest(WireModel):
+    hr_account_id: AccountId
+    candidate_id: AccountId
+    job_id: AccountId
+    greeting: OptionalText = Field(default=None, max_length=500)
+
+
+class HrConversationResult(WireModel):
+    conversation_id: int
+    reused: bool
+    status: str
+    candidate_name: str
+    job_title: str
+
+
+class HrDone(WireModel):
+    answer: str
+    intent: HrIntent
     cards: list[AssistantCard]
     need_clarification: bool
     clarify_question: str | None
