@@ -56,6 +56,9 @@ export interface HireUJob {
   status: JobStatus;
   createdAt: string;
   updatedAt: string;
+  /** 仅求职者视角有值：当前求职者是否已就该岗位发起过沟通。 */
+  communicated?: boolean;
+  conversationId?: number | null;
 }
 
 export interface JobInput {

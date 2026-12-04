@@ -9,6 +9,7 @@ import com.scnu.interview_guide.modules.assistant.entity.AssistantSessionEntity;
 import com.scnu.interview_guide.modules.assistant.entity.AssistantTurnEntity;
 import com.scnu.interview_guide.modules.assistant.mapper.AssistantSessionMapper;
 import com.scnu.interview_guide.modules.assistant.mapper.AssistantTurnMapper;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -107,41 +108,32 @@ public class AssistantChatService {
         }
     }
 
-    /** 先生成回答，再以短事务保存完整一轮，并校验会话版本。 */
-    public Reply send(AccountPrincipal account, Long id, SendRequest input) {
-        var session = requireSession(account.id(), id);
-        int previousCount = session.getTurnCount();
-        if (previousCount != input.expectedTurnCount()) throw staleSession();
-
-        String question = input.question().strip();
-        var output = pythonAi.generate("assistant-reply", Map.of(
-                "role", account.role().name(), "question", question,
-                "history", history(session)), ModelReply.class);
-        if (output == null || output.text() == null || output.text().isBlank()) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "助手未返回有效回复，请重试");
-        }
-
-        return saveTurn(session, question, new ModelDone(output.text().strip(), "GENERAL_CHAT", List.of()));
-    }
-
-    /** 开始流式回答，待确认会话必须先恢复。 */
-    public Flux<ServerSentEvent<String>> stream(Long accountId, Long id, SendRequest input) {
-        return runStream(accountId, id, session -> {
+    /** 开始流式回答，待确认会话必须先恢复；按账号角色分发到对应助手。 */
+    public Flux<ServerSentEvent<String>> stream(AccountPrincipal account, Long id, SendRequest input) {
+        return runStream(account.id(), id, session -> {
             if (session.getTurnCount() != input.expectedTurnCount()) throw staleSession();
             if (session.getPendingInterruptJson() != null)
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "请先确认或取消当前操作");
             String question = input.question().strip();
-            return relay(session, question, pythonAi.streamCandidateAssistant(threadId(id), accountId, question, history(session)));
+            boolean hr = account.role() == AccountRole.HR;
+            var upstream = hr
+                    ? pythonAi.streamHrAssistant(threadId(id), account.id(), question, history(session))
+                    : pythonAi.streamCandidateAssistant(threadId(id), account.id(), question, history(session));
+            return relay(session, question, upstream);
         });
     }
 
     /** 恢复人工确认；上游失败时保留原待确认数据。 */
-    public Flux<ServerSentEvent<String>> confirm(Long accountId, Long id, ConfirmRequest input) {
-        return runStream(accountId, id, session -> {
+    public Flux<ServerSentEvent<String>> confirm(AccountPrincipal account, Long id, ConfirmRequest input) {
+        return runStream(account.id(), id, session -> {
             var pending = pending(session);
             if (pending == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "当前没有待确认的操作");
-            return relay(session, pending.question(), pythonAi.resumeCandidateAssistant(
-                    threadId(id), accountId, input.decision(), input.difficulty(), input.questionCount()));
+            var upstream = account.role() == AccountRole.HR
+                    ? pythonAi.resumeHrAssistant(threadId(id), account.id(), input.decision(),
+                            input.jobId(), input.greeting())
+                    : pythonAi.resumeCandidateAssistant(threadId(id), account.id(), input.decision(),
+                            input.difficulty(), input.questionCount());
+            return relay(session, pending.question(), upstream);
         });
     }
 
@@ -275,5 +267,4 @@ public class AssistantChatService {
     private record ModelDone(String answer, String intent, List<Card> cards, boolean needClarification, String clarifyQuestion) {
         private ModelDone(String answer, String intent, List<Card> cards) { this(answer, intent, cards, false, null); }
     }
-    public record ModelReply(String text) {}
 }

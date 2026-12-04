@@ -5,6 +5,8 @@ import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.modules.assistant.dto.AssistantChatDTO.ConfirmRequest;
 import com.scnu.interview_guide.modules.assistant.dto.AssistantChatDTO.SendRequest;
 import com.scnu.interview_guide.modules.assistant.service.AssistantChatService;
+import com.scnu.interview_guide.modules.auth.enums.AccountRole;
+import com.scnu.interview_guide.modules.auth.security.AccountPrincipal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,7 @@ class AssistantChatStreamingTests {
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final String QUESTION = "准备模拟面试";
     private static final SendRequest SEND = new SendRequest(QUESTION, 0);
+    private static final ConfirmRequest CANCEL = new ConfirmRequest("cancel", null, null, null, null);
 
     @Autowired private AssistantChatService chat;
     @Autowired private JdbcTemplate jdbc;
@@ -45,21 +48,23 @@ class AssistantChatStreamingTests {
     @MockitoBean private PythonAiClient python;
     private long owner;
     private long other;
+    private long hr;
     private long id;
     private String thread;
 
     @BeforeEach
     void createSession() {
-        owner = createAccount();
-        other = createAccount();
+        owner = createAccount("CANDIDATE");
+        other = createAccount("CANDIDATE");
+        hr = createAccount("HR");
         id = chat.create(owner).id();
         thread = "assistant-session-" + id;
     }
 
     @AfterEach
     void removeTestAccounts() {
-        jdbc.update("DELETE FROM assistant_sessions WHERE account_id IN (?, ?)", owner, other);
-        jdbc.update("DELETE FROM hireu_accounts WHERE id IN (?, ?)", owner, other);
+        jdbc.update("DELETE FROM assistant_sessions WHERE account_id IN (?, ?, ?)", owner, other, hr);
+        jdbc.update("DELETE FROM hireu_accounts WHERE id IN (?, ?, ?)", owner, other, hr);
     }
 
     @Test
@@ -70,8 +75,8 @@ class AssistantChatStreamingTests {
         assertThat(detail.pendingInterrupt().question()).isEqualTo(QUESTION);
         assertThat(detail.pendingInterrupt().expectedTurnCount()).isZero();
         assertThat(detail.pendingInterrupt().payload()).containsEntry("questionCount", 6);
-        assertThat(frameNames(chat.stream(owner, id, SEND))).containsExactly("error");
-        var confirm = new ConfirmRequest("confirm", "senior", 8);
+        assertThat(frameNames(chat.stream(candidate(owner), id, SEND))).containsExactly("error");
+        var confirm = new ConfirmRequest("confirm", "senior", 8, null, null);
         when(python.resumeCandidateAssistant(thread, owner, "confirm", "senior", 8))
                 .thenReturn(Flux.just(frame("stage", """
                         {"stage":"CREATING_INTERVIEW"}
@@ -82,10 +87,10 @@ class AssistantChatStreamingTests {
                         [{"type":"MOCK_INTERVIEW","title":"Java","summary":"已创建","url":"/interview/session/42",
                           "actionLabel":"进入模拟面试","meta":{"sessionId":"42"}}]
                         """)));
-        assertThat(frameNames(chat.confirm(owner, id, confirm))).containsExactly("stage", "error");
+        assertThat(frameNames(chat.confirm(candidate(owner), id, confirm))).containsExactly("stage", "error");
         assertThat(chat.detail(owner, id)).isEqualTo(detail);
 
-        assertThat(frameNames(chat.confirm(owner, id, confirm))).containsExactly("done");
+        assertThat(frameNames(chat.confirm(candidate(owner), id, confirm))).containsExactly("done");
         var saved = chat.detail(owner, id);
         assertThat(saved.pendingInterrupt()).isNull();
         assertThat(saved.session().turnCount()).isEqualTo(1);
@@ -95,17 +100,49 @@ class AssistantChatStreamingTests {
             assertThat(turn.cards()).singleElement().satisfies(card ->
                     assertThat(card.url()).isEqualTo("/interview/session/42"));
         });
-        assertThat(frameNames(chat.stream(owner, id, SEND))).containsExactly("error");
+        assertThat(frameNames(chat.stream(candidate(owner), id, SEND))).containsExactly("error");
         verify(python, times(1)).streamCandidateAssistant(thread, owner, QUESTION, List.of());
     }
 
     @Test
+    void routesHrSessionsToTheHrStreamAndForwardsEditedJobAndGreeting() {
+        long hrSession = chat.create(hr).id();
+        String hrThread = "assistant-session-" + hrSession;
+        when(python.streamHrAssistant(hrThread, hr, QUESTION, List.of())).thenReturn(Flux.just(
+                frame("stage", "{\"stage\":\"START_CONVERSATION\"}"),
+                frame("interrupt", """
+                        {"actionType":"START_CONVERSATION","title":"确认发起沟通","summary":"小帆 · Java 后端",
+                         "payload":{"candidateId":13,"jobId":9,"greeting":"你好"}}
+                        """)));
+
+        assertThat(frameNames(chat.stream(hrPrincipal(), hrSession, SEND)))
+                .containsExactly("stage", "interrupt");
+        verify(python, never()).streamCandidateAssistant(anyString(), anyLong(), anyString(), anyList());
+        var pending = chat.detail(hr, hrSession).pendingInterrupt();
+        assertThat(pending.actionType()).isEqualTo("START_CONVERSATION");
+        assertThat(pending.payload()).containsEntry("candidateId", 13);
+
+        when(python.resumeHrAssistant(hrThread, hr, "confirm", 21L, "改过的招呼语"))
+                .thenReturn(Flux.just(done("已发起", """
+                        [{"type":"CONVERSATION","title":"Go 后端","summary":"已发起","url":"/messages/99",
+                          "actionLabel":"前往沟通","meta":{"conversationId":99,"reused":false}}]
+                        """)));
+        var confirm = new ConfirmRequest("confirm", null, null, 21L, "改过的招呼语");
+
+        assertThat(frameNames(chat.confirm(hrPrincipal(), hrSession, confirm))).containsExactly("done");
+        verify(python).resumeHrAssistant(hrThread, hr, "confirm", 21L, "改过的招呼语");
+        verify(python, never()).resumeCandidateAssistant(anyString(), anyLong(), anyString(), any(), any());
+        assertThat(chat.detail(hr, hrSession).turns()).singleElement().satisfies(turn ->
+                assertThat(turn.cards()).singleElement().satisfies(card ->
+                        assertThat(card.url()).isEqualTo("/messages/99")));
+    }
+
+    @Test
     void rejectsOtherAccountsAndConcurrentConfirmThenAllowsCancellationAndDeletesCheckpoint() throws Exception {
-        assertThat(frameNames(chat.stream(other, id, SEND))).containsExactly("error");
+        assertThat(frameNames(chat.stream(candidate(other), id, SEND))).containsExactly("error");
         verify(python, never()).streamCandidateAssistant(anyString(), anyLong(), anyString(), anyList());
         arrangeInterrupt();
-        var cancel = new ConfirmRequest("cancel", null, null);
-        assertThat(frameNames(chat.confirm(other, id, cancel))).containsExactly("error");
+        assertThat(frameNames(chat.confirm(candidate(other), id, CANCEL))).containsExactly("error");
         assertThatThrownBy(() -> chat.delete(other, id)).isInstanceOf(BusinessException.class);
 
         var waiting = Sinks.<ServerSentEvent<JsonNode>>one();
@@ -114,9 +151,9 @@ class AssistantChatStreamingTests {
             entered.countDown();
             return waiting.asMono().flux();
         });
-        var first = chat.confirm(owner, id, cancel).collectList().toFuture();
+        var first = chat.confirm(candidate(owner), id, CANCEL).collectList().toFuture();
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
-        var otherConfirm = chat.confirm(other, id, cancel).collectList().block(TIMEOUT);
+        var otherConfirm = chat.confirm(candidate(other), id, CANCEL).collectList().block(TIMEOUT);
         assertThat(otherConfirm).singleElement().satisfies(frame -> {
             assertThat(frame.event()).isEqualTo("error");
             assertThat(json.readTree(frame.data()).path("code").asInt()).isEqualTo(404);
@@ -124,7 +161,7 @@ class AssistantChatStreamingTests {
         assertThatThrownBy(() -> chat.delete(other, id))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("会话不存在");
-        assertThat(frameNames(chat.confirm(owner, id, cancel))).containsExactly("error");
+        assertThat(frameNames(chat.confirm(candidate(owner), id, CANCEL))).containsExactly("error");
         assertThatThrownBy(() -> chat.delete(owner, id)).isInstanceOf(BusinessException.class);
         waiting.tryEmitValue(done("已取消", "[]")).orThrow();
         assertThat(first.get(5, TimeUnit.SECONDS)).extracting(ServerSentEvent::event).containsExactly("done");
@@ -147,7 +184,7 @@ class AssistantChatStreamingTests {
         when(python.resumeCandidateAssistant(thread, owner, "cancel", null, null))
                 .thenReturn(upstream.asFlux().doOnRequest(ignored -> subscribed.countDown()));
 
-        var browser = chat.confirm(owner, id, new ConfirmRequest("cancel", null, null)).subscribe();
+        var browser = chat.confirm(candidate(owner), id, CANCEL).subscribe();
         assertThat(subscribed.await(5, TimeUnit.SECONDS)).isTrue();
         browser.dispose();
         upstream.tryEmitNext(done("已取消", "[]")).orThrow();
@@ -167,7 +204,16 @@ class AssistantChatStreamingTests {
                         {"actionType":"MOCK_INTERVIEW","title":"面试草稿","summary":"Java",
                          "payload":{"questionCount":6}}
                         """)));
-        assertThat(frameNames(chat.stream(owner, id, SEND))).containsExactly("stage", "chunk", "interrupt");
+        assertThat(frameNames(chat.stream(candidate(owner), id, SEND)))
+                .containsExactly("stage", "chunk", "interrupt");
+    }
+
+    private static AccountPrincipal candidate(long accountId) {
+        return new AccountPrincipal(accountId, AccountRole.CANDIDATE, 0);
+    }
+
+    private AccountPrincipal hrPrincipal() {
+        return new AccountPrincipal(hr, AccountRole.HR, 0);
     }
 
     private ServerSentEvent<JsonNode> done(String answer, String cards) {
@@ -185,10 +231,10 @@ class AssistantChatStreamingTests {
         return frames.map(ServerSentEvent::event).collectList().block(TIMEOUT);
     }
 
-    private long createAccount() {
+    private long createAccount(String role) {
         return jdbc.queryForObject("""
                 INSERT INTO hireu_accounts (username, password_hash, nickname, role, enabled)
-                VALUES (?, 'test-only', '测试用户', 'CANDIDATE', TRUE) RETURNING id
-                """, Long.class, "p4-" + UUID.randomUUID().toString().substring(0, 16));
+                VALUES (?, 'test-only', '测试用户', ?, TRUE) RETURNING id
+                """, Long.class, "p4-" + UUID.randomUUID().toString().substring(0, 16), role);
     }
 }

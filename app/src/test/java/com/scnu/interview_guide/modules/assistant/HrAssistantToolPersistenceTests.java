@@ -96,6 +96,36 @@ class HrAssistantToolPersistenceTests {
     }
 
     @Test
+    void explicitSkillTagsRequireAMatchWhileJobDerivedTagsStaySoft() {
+        long hr = account("hr-explicit-tags", "HR", true);
+        LocalDateTime now = LocalDateTime.now();
+        long bySkill = account("cand-tag-skill", "CANDIDATE", true);
+        resume(bySkill, "标签命中", "[\"后端开发\"]", "[\"Java\"]", true, now);
+        long byExperience = account("cand-tag-experience", "CANDIDATE", true);
+        resume(byExperience, "经历命中", "[\"后端开发\"]", "[]", true, now);
+        jdbc.update("UPDATE hireu_candidate_resumes SET work_experiences = ?::jsonb "
+                + "WHERE candidate_account_id = ?", """
+                [{"company":"云原生科技","position":"后端工程师","startDate":null,"endDate":null,
+                  "current":true,"description":"主导 JAVA 微服务改造"}]""", byExperience);
+        // 更新时间最新但没有任何标签命中，显式标签筛选时必须被排除。
+        long miss = account("cand-tag-miss", "CANDIDATE", true);
+        resume(miss, "标签未命中", "[\"前端开发\"]", "[\"React\"]", true, now.plusDays(1));
+        long jobId = job(hr, "Java 后端", "[\"Java\"]", "PUBLISHED", now);
+
+        assertThat(hrTools.searchCandidates(hr, null, List.of("Java"), null, false, 20))
+                .extracting(AssistantCandidateSummary::candidateAccountId)
+                .containsExactlyInAnyOrder(bySkill, byExperience);
+        // 岗位自带标签只做软排序，不作为硬筛选条件。
+        assertThat(hrTools.searchCandidates(hr, null, null, jobId, false, 20))
+                .extracting(AssistantCandidateSummary::candidateAccountId)
+                .containsExactlyInAnyOrder(bySkill, byExperience, miss);
+        // 空白标签等价于未指定。
+        assertThat(hrTools.searchCandidates(hr, null, List.of("  ", ""), null, false, 20))
+                .extracting(AssistantCandidateSummary::candidateAccountId)
+                .containsExactlyInAnyOrder(bySkill, byExperience, miss);
+    }
+
+    @Test
     void anotherHrJobIdIsRejectedOnSearchAndDetail() {
         long owner = account("hr-job-owner", "HR", true);
         long other = account("hr-job-other", "HR", true);
@@ -204,7 +234,8 @@ class HrAssistantToolPersistenceTests {
 
         assertThat(started.reused()).isFalse();
         assertThat(started.status()).isEqualTo("ACTIVE");
-        assertThat(started.candidateName()).isEqualTo("cand-greeting");
+        // 与搜索和确认卡一致，优先展示简历姓名而不是账号昵称。
+        assertThat(started.candidateName()).isEqualTo("求职者");
         assertThat(started.jobTitle()).isEqualTo("Java 后端");
         List<Map<String, Object>> messages = jdbc.queryForList(
                 "SELECT message_type, content, sender_account_id FROM hireu_messages "

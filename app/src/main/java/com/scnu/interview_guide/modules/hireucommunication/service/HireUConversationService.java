@@ -96,20 +96,20 @@ public class HireUConversationService {
     public StartedConversation startForHr(Long hrAccountId, Long candidateId, Long jobId, String greeting) {
         AccountEntity hr = requireActiveHr(hrAccountId);
         AccountEntity candidate = requireActiveCandidate(candidateId);
-        resumes.getPublicForHr(candidateId);
+        OnlineResumeView resume = resumes.getPublicForHr(candidateId);
         HireUJobEntity job = requirePublishedJob(jobId);
         if (!Objects.equals(job.getHrAccountId(), hrAccountId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "请选择自己发布的岗位");
         }
         HireUConversationEntity existing = findByCandidateJob(candidateId, jobId);
-        if (existing != null) return started(existing, true, candidate, job);
+        if (existing != null) return started(existing, true, candidate, resume, job);
 
         int inserted = conversations.insertIfAbsent(candidateId, hrAccountId, jobId, LocalDateTime.now());
         HireUConversationEntity conversation = findByCandidateJob(candidateId, jobId);
         if (conversation == null) throw new BusinessException(ErrorCode.INTERNAL_ERROR, "创建沟通失败");
         if (inserted == 1) addMessage(conversation, hrAccountId, HireUMessageType.GREETING,
                 StringUtils.hasText(greeting) ? greeting.trim() : greeting(hr, DEFAULT_HR_GREETING));
-        return started(conversation, inserted != 1, candidate, job);
+        return started(conversation, inserted != 1, candidate, resume, job);
     }
 
     /** 批量返回当前求职者已沟通过的岗位及会话编号，不涉及其他求职者。 */
@@ -138,9 +138,11 @@ public class HireUConversationService {
     public record ConversationBrief(Long conversationId, String status) {}
 
     private StartedConversation started(HireUConversationEntity conversation, boolean reused,
-                                        AccountEntity candidate, HireUJobEntity job) {
+                                        AccountEntity candidate, OnlineResumeView resume, HireUJobEntity job) {
+        // 与搜索和确认卡保持一致：优先展示简历姓名，再回退账号昵称。
+        String name = StringUtils.hasText(resume.fullName()) ? resume.fullName() : candidate.getNickname();
         return new StartedConversation(conversation.getId(), reused, conversation.getStatus(),
-                candidate.getNickname(), job.getTitle());
+                name, job.getTitle());
     }
 
     public record StartedConversation(Long conversationId, boolean reused, String status,

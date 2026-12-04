@@ -46,14 +46,16 @@ public class HrAssistantToolService {
                                                             List<String> skillTags, Long jobId,
                                                             boolean excludeCommunicated, int limit) {
         requireActiveHr(hrAccountId);
-        List<String> tags = skillTags;
+        List<String> tags = cleanTags(skillTags);
+        boolean explicitTags = !tags.isEmpty();
         if (jobId != null) {
             JobView job = jobs.requireOwnPublished(hrAccountId, jobId);
-            if (tags == null || tags.isEmpty()) tags = job.skillTags();
+            // 未显式给标签时用岗位自身标签做软排序，不作为硬筛选条件。
+            if (!explicitTags) tags = cleanTags(job.skillTags());
         }
         String keyword = StringUtils.hasText(query) ? "%" + query.trim() + "%" : null;
         List<OnlineResumeEntity> rows = resumes.searchPublicForHrAssistant(hrAccountId, jobId, keyword,
-                tags == null ? List.of() : tags, excludeCommunicated, Math.clamp(limit, 1, MAX_CANDIDATES));
+                tags, explicitTags, excludeCommunicated, Math.clamp(limit, 1, MAX_CANDIDATES));
         if (rows.isEmpty()) return List.of();
 
         List<Long> candidateIds = rows.stream().map(OnlineResumeEntity::getCandidateAccountId).toList();
@@ -65,6 +67,11 @@ public class HrAssistantToolService {
                 .map(row -> summarize(onlineResumes.toView(row, owners.get(row.getCandidateAccountId())),
                         existing.getOrDefault(row.getCandidateAccountId(), Map.of()), jobId))
                 .toList();
+    }
+
+    private static List<String> cleanTags(List<String> tags) {
+        return tags == null ? List.of()
+                : tags.stream().filter(StringUtils::hasText).map(String::trim).distinct().toList();
     }
 
     /** 重检活跃 HR、活跃求职者与简历公开状态后返回候选人摘要。 */

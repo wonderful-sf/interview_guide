@@ -119,6 +119,33 @@ class PythonAiClientTests {
     }
 
     @Test
+    void streamsHrAssistantAndResumesWithoutCandidateOnlyFields() {
+        String base = "/internal/v1/ai/assistant";
+        server.createContext(base + "/hr/stream", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            reply(exchange, 200, "event: interrupt\ndata: {\"actionType\":\"START_CONVERSATION\"}\n\n");
+        });
+        server.createContext(base + "/hr/resume", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            reply(exchange, 200, "event: done\ndata: {\"answer\":\"已发起\"}\n\n");
+        });
+
+        var frames = client.streamHrAssistant("assistant-session-9", 5L, "联系第一个候选人", List.of())
+                .collectList().block(Duration.ofSeconds(5));
+        assertThat(frames).extracting(frame -> frame.event()).containsExactly("interrupt");
+        assertThat(recordedBody.get().path("input").path("accountId").asLong()).isEqualTo(5L);
+
+        var done = client.resumeHrAssistant("assistant-session-9", 5L, "confirm", 21L, "改过的招呼语")
+                .blockLast(Duration.ofSeconds(5));
+        assertThat(done.event()).isEqualTo("done");
+        assertThat(recordedBody.get().path("jobId").asLong()).isEqualTo(21L);
+        assertThat(recordedBody.get().path("greeting").asText()).isEqualTo("改过的招呼语");
+        // Python 的 HrResumeInput 禁止额外字段，不能带上求职助手专用参数。
+        assertThat(recordedBody.get().has("difficulty")).isFalse();
+        assertThat(recordedBody.get().has("questionCount")).isFalse();
+    }
+
+    @Test
     void sendsNumericKnowledgeBaseIdsForVectorSearch() {
         server.createContext("/internal/v1/ai/knowledge-vector-search",
                 exchange -> reply(exchange, 200, "{\"chunks\":[]}"));

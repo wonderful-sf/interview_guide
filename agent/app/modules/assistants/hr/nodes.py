@@ -144,7 +144,11 @@ async def relax_search_node(state: HrAgentState, runtime: Runtime[HrRunContext])
     relaxed = {**state, "slots": slots}
     # 放宽岗位绑定后不能再按岗位名回退，否则等于没有放宽。
     job = None if relaxed_key == "job_id" else own_job(relaxed)
-    return {"found_candidates": await search_candidates(relaxed, runtime.context, job), "search_relaxed": True}
+    # 同步写回放宽后的槽位，后续匹配节点才不会用已放开的岗位打分。
+    return {
+        "slots": slots, "search_relaxed": True,
+        "found_candidates": await search_candidates(relaxed, runtime.context, job),
+    }
 
 
 async def candidate_match_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
@@ -157,8 +161,9 @@ async def candidate_match_node(state: HrAgentState, runtime: Runtime[HrRunContex
         return {"answer": message, "last_recommended_candidates": []}
 
     context = runtime.context
+    # 只用本轮绑定的岗位打分，避免上一轮的 active_job_id 污染本轮推荐。
     user = MATCH_USER.format(
-        question=state["question"], job=json.dumps(active_job(state), ensure_ascii=False),
+        question=state["question"], job=json.dumps(own_job(state), ensure_ascii=False),
         candidates=json.dumps(state["found_candidates"], ensure_ascii=False),
     )
     matches = await structured_result(context.request, context.options, MATCH_SYSTEM, user, CandidateMatches)
@@ -223,16 +228,17 @@ def target_job(state: HrAgentState) -> dict | None:
 
 
 def target_candidate(state: HrAgentState) -> tuple[int | None, str | None]:
+    """序号指代优先于模型填写的 candidate_id，避免模型把序号 1 当成候选人 ID。"""
+    index = ordinal_index(state["question"])
+    recommended = state.get("last_recommended_candidates", [])
+    if index is not None:
+        if not 1 <= index <= len(recommended):
+            return None, "我找不到这个推荐序号。你想联系哪位候选人？"
+        return recommended[index - 1]["id"], None
     slot_id = state["slots"].get("candidate_id")
     if slot_id is not None:
         return slot_id, None
-    index = ordinal_index(state["question"])
-    recommended = state.get("last_recommended_candidates", [])
-    if index is None:
-        return None, "你想联系哪位候选人？可以说明序号，或直接给我候选人 ID。"
-    if not 1 <= index <= len(recommended):
-        return None, "我找不到这个推荐序号。你想联系哪位候选人？"
-    return recommended[index - 1]["id"], None
+    return None, "你想联系哪位候选人？可以说明序号，或直接给我候选人 ID。"
 
 
 async def prepare_conversation_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:

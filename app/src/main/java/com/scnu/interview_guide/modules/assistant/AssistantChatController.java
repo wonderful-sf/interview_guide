@@ -49,23 +49,16 @@ public class AssistantChatController {
         return Result.success();
     }
 
-    @PostMapping("/{id}/messages")
-    @RateLimit(dimension = RateLimit.Dimension.IP, count = 30, interval = 1, timeUnit = TimeUnit.MINUTES)
-    public Result<Reply> send(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id,
-                               @Valid @RequestBody SendRequest input) {
-        return Result.success(service.send(account, id, input));
-    }
-
     @PostMapping(value = "/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 30, interval = 1, timeUnit = TimeUnit.MINUTES)
     public Flux<ServerSentEvent<String>> stream(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id,
                                                @Valid @RequestBody SendRequest input) {
-        return service.stream(account.id(), id, input);
+        return service.stream(account, id, input);
     }
 
     @PostMapping(value = "/{id}/confirm/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> confirm(@AuthenticationPrincipal AccountPrincipal account, @PathVariable Long id,
                                                 @Valid @RequestBody ConfirmRequest input) {
-        return service.confirm(account.id(), id, input);
+        return service.confirm(account, id, input);
     }
 }

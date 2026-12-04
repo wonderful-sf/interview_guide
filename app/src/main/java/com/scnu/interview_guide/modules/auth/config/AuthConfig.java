@@ -114,8 +114,8 @@ public class AuthConfig {
                                     "/api/hireu/conversations/{id}/resume.pdf").hasRole("HR")
                             .requestMatchers("/api/hireu/conversations/**").hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers(HttpMethod.POST, "/api/assistant/sessions/{id}/messages/stream",
-                                    "/api/assistant/sessions/{id}/confirm/stream").hasRole("CANDIDATE")
-                            .requestMatchers(HttpMethod.POST, "/api/assistant/sessions/{id}/messages").hasRole("HR")
+                                    "/api/assistant/sessions/{id}/confirm/stream")
+                            .hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers("/api/assistant/sessions", "/api/assistant/sessions/**")
                             .hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers("/api/interview/sessions/{id:[a-f0-9]{16}}",

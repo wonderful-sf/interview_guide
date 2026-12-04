@@ -16,6 +16,9 @@ TERMINALS = {
 
 
 def next_node(state: HrAgentState) -> str:
+    # 命中推荐序号时指代已经明确，不再追问。
+    if state["intent"] == HrIntent.START_CONVERSATION.value and nodes.ordinal_index(state["question"]) is not None:
+        return state["intent"]
     return "CLARIFY" if state["need_clarification"] else state["intent"]
 
 

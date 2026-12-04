@@ -83,7 +83,7 @@ async def hr_resume(options: HrResumeInput, request: Request) -> StreamingRespon
 
 def assistant_response(request: Request, options: GenerationRequest | CandidateResumeInput
                        | HrResumeInput) -> StreamingResponse:
-    if getattr(request.app.state, CANDIDATE.graph) is None:
+    if getattr(request.app.state, role_of(options).graph) is None:
         raise HTTPException(status_code=503, detail="助手会话存储未配置")
     return StreamingResponse(
         stream_assistant_turn(request, options), media_type="text/event-stream",

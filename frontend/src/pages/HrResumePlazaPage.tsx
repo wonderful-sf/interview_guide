@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BriefcaseBusiness, Search, UserRound } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { BriefcaseBusiness, CheckCircle2, Search, UserRound } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { hireuResumeApi, resumeGenderLabels, type OnlineResume } from '../api/hireuResume';
 import { hireuJobsApi, type HireUJob } from '../api/hireuJobs';
 import { hireuCommunicationApi } from '../api/hireuCommunication';
@@ -8,8 +8,12 @@ import { getErrorMessage } from '../api/request';
 import Modal from '../components/Modal';
 import { ROUTES } from '../constants/routes';
 
+const communicatedBadge = 'inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
+
 export default function HrResumePlazaPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const focusCandidateId = Number(params.get('candidate')) || 0;
   const [resumes, setResumes] = useState<OnlineResume[]>([]);
   const [jobs, setJobs] = useState<HireUJob[]>([]);
   const [selectedCandidateId, setSelectedCandidateId] = useState<number | null>(null);
@@ -31,8 +35,14 @@ export default function HrResumePlazaPage() {
       ]);
       setResumes(results);
       setJobs(ownJobs.filter(job => job.status === 'PUBLISHED'));
-      setSelectedCandidateId(current => results.some(item => item.candidateAccountId === current)
-        ? current : results[0]?.candidateAccountId ?? null);
+      setSelectedCandidateId(current => {
+        // 助手卡片跳转过来时优先定位指定候选人，找不到再退回当前或第一个。
+        if (focusCandidateId && results.some(item => item.candidateAccountId === focusCandidateId)) {
+          return focusCandidateId;
+        }
+        return results.some(item => item.candidateAccountId === current)
+          ? current : results[0]?.candidateAccountId ?? null;
+      });
     } catch (reason) {
       setError(getErrorMessage(reason));
     } finally {
@@ -40,7 +50,7 @@ export default function HrResumePlazaPage() {
     }
   }
 
-  useEffect(() => { void load(); }, [tag]);
+  useEffect(() => { void load(); }, [tag, focusCandidateId]);
 
   const selected = useMemo(() => resumes.find(item => item.candidateAccountId === selectedCandidateId) ?? null,
     [resumes, selectedCandidateId]);
@@ -111,6 +121,7 @@ export default function HrResumePlazaPage() {
                   <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="truncate font-semibold text-slate-900 dark:text-slate-50">{resume.fullName || resume.nickname}</span>
                     <span className="text-xs text-slate-500">{resume.gender ? resumeGenderLabels[resume.gender] : ''}{resume.age ? ` · ${resume.age}岁` : ''}</span>
+                    {resume.communicated && <span className={communicatedBadge}><CheckCircle2 className="size-[0.75rem]" aria-hidden="true" />已沟通</span>}
                   </span>
                   <span className="mt-2 flex flex-wrap gap-1.5">
                     {resume.jobIntentions.slice(0, 4).map(item => <span key={item} className="max-w-full rounded-full bg-primary-50 px-2 py-1 text-xs text-primary-800 [overflow-wrap:anywhere] dark:bg-primary-950 dark:text-primary-200">{item}</span>)}
@@ -128,8 +139,16 @@ export default function HrResumePlazaPage() {
                   {selected.fullName?.slice(0, 1) || selected.nickname.slice(0, 1)}
                 </span>
                 <div className="min-w-0">
-                  <h2 className="break-words text-xl font-semibold text-slate-900 dark:text-slate-50">{selected.fullName || selected.nickname}</h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="break-words text-xl font-semibold text-slate-900 dark:text-slate-50">{selected.fullName || selected.nickname}</h2>
+                    {selected.communicated && <span className={communicatedBadge}><CheckCircle2 className="size-[0.75rem]" aria-hidden="true" />已沟通</span>}
+                  </div>
                   <p className="mt-1 text-sm text-slate-500">{selected.gender ? resumeGenderLabels[selected.gender] : '性别未填写'}{selected.age ? ` · ${selected.age}岁` : ''}</p>
+                  {selected.communicatedJobIds && selected.communicatedJobIds.length > 0 && (
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      已沟通过 {selected.communicatedJobIds.length} 个岗位
+                    </p>
+                  )}
                 </div>
               </div>
               <button type="button" disabled={publishedJobs.length === 0} onClick={() => {

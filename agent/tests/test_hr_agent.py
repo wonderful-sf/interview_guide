@@ -14,7 +14,8 @@ from app.main import app
 from app.modules.assistants.hr import nodes
 from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.schemas import (
-    CandidateSummary, HrContext, HrConversationRequest, HrConversationResult, JobSummary,
+    CandidateMatch, CandidateMatches, CandidateSummary, GreetingDraft, HrContext, HrConversationRequest,
+    HrConversationResult, HrRouteSlots, JobSummary,
 )
 
 BASE = "/internal/v1/ai/assistant"
@@ -153,6 +154,9 @@ class HrGraphTests(unittest.TestCase):
         self.assertEqual((second["job_id"], second["skill_tags"], second["q"]), (None, ["Go"], "后端"))
         self.assertIn(("stage", {"stage": "RELAX_SEARCH"}), frames)
         self.assertIn("放宽一项", frames[-1][1]["answer"])
+        # 岗位绑定已放宽，匹配阶段不能再用原岗位打分。
+        self.assertIn("null", self.model.match_inputs[0][-1].content)
+        self.assertNotIn("Java 后端", self.model.match_inputs[0][-1].content)
 
         self.java.search_hr_candidates.reset_mock(side_effect=True)
         self.java.search_hr_candidates.side_effect = None
@@ -309,6 +313,18 @@ class HrGraphTests(unittest.TestCase):
         self.assertEqual(frames[-1][1]["code"], 403)
         self.java.start_hr_conversation.assert_not_called()
 
+    def test_ordinal_reference_wins_over_a_model_supplied_candidate_id(self):
+        self.recommend_two_candidates()
+        # 模型把序号 1 误填成候选人 ID 时，仍然按推荐顺序解析。
+        self.model.decision = {"intent": "START_CONVERSATION", "slots": {"candidate_id": 1}}
+        self.java.get_hr_candidate.return_value = self.candidate(13, name="小航")
+
+        frames = self.stream(question="联系第一个候选人")
+
+        self.assertEqual(frames[-1][0], "interrupt")
+        self.assertEqual(frames[-1][1]["payload"]["candidateId"], 13)
+        self.java.get_hr_candidate.assert_awaited_once_with(5, 13, job_id=9, request_id=REQUEST_ID, timeout=2)
+
     def test_clarifies_when_no_published_job_or_candidate(self):
         self.java.get_hr_context.return_value = HrContext(published_jobs=[])
         self.model.decision = {"intent": "START_CONVERSATION", "slots": {"candidate_id": 12}}
@@ -417,6 +433,32 @@ class HrGraphTests(unittest.TestCase):
             communicated_job_ids=[9] if communicated else [], existing_conversation_id=existing,
             existing_conversation_status="ACTIVE" if existing else None,
         )
+
+
+class HrSchemaToleranceTests(unittest.TestCase):
+    def test_blank_and_null_model_output_is_cleaned_instead_of_rejected(self):
+        slots = HrRouteSlots.model_validate({
+            "query": "  ", "skill_tags": ["Go", " ", "", None, " Java "], "greeting_hint": "",
+        })
+        self.assertIsNone(slots.query)
+        self.assertIsNone(slots.greeting_hint)
+        self.assertEqual(slots.skill_tags, ["Go", "Java"])
+        self.assertEqual(HrRouteSlots.model_validate({"skill_tags": None}).skill_tags, [])
+
+        match = CandidateMatch.model_validate({
+            "candidate_id": 13, "reason": "有订单系统经验",
+            "matched_skills": ["Java", " ", None, "Spring"],
+            "verify_questions": ["问题一", " ", "问题二", "问题三", "问题四"],
+        })
+        self.assertEqual(match.matched_skills, ["Java", "Spring"])
+        self.assertEqual(match.verify_questions, ["问题一", "问题二", "问题三"])
+        self.assertEqual(CandidateMatch.model_validate({
+            "candidate_id": 13, "reason": "只有理由",
+        }).verify_questions, [])
+        self.assertEqual(CandidateMatches.model_validate({"recommendations": []}).recommendations, [])
+        self.assertEqual(len(GreetingDraft.model_validate({"greeting": "招" * 500}).greeting), 500)
+        with self.assertRaises(ValueError):
+            GreetingDraft.model_validate({"greeting": "招" * 501})
 
 
 class HrJavaAssistantClientTests(unittest.IsolatedAsyncioTestCase):

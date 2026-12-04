@@ -213,6 +213,15 @@ class HrRouteSlots(BaseModel):
     exclude_communicated: bool | None = None
     greeting_hint: OptionalText = Field(default=None, max_length=200)
 
+    @field_validator("skill_tags", mode="before")
+    @classmethod
+    def drop_blank_tags(cls, value: object) -> object:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str) and item.strip()]
+        return value
+
 
 class HrRouteDecision(BaseModel):
     intent: HrIntent = HrIntent.GENERAL_CHAT
@@ -244,10 +253,31 @@ class CandidateSummary(WireModel):
 
 
 class CandidateMatch(BaseModel):
+    """真实模型偶尔会多给或留空字段，这里只做轻量清洗，避免整轮 502。"""
+
     candidate_id: int
-    reason: NonBlank = Field(max_length=180)
-    matched_skills: list[NonBlank] = Field(default_factory=list, max_length=8)
-    verify_questions: list[NonBlank] = Field(min_length=2, max_length=3)
+    reason: NonBlank = Field(max_length=300)
+    matched_skills: list[NonBlank] = Field(default_factory=list)
+    verify_questions: list[NonBlank] = Field(default_factory=list)
+
+    @field_validator("matched_skills", "verify_questions", mode="before")
+    @classmethod
+    def drop_blank_items(cls, value: object) -> object:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str) and item.strip()]
+        return value
+
+    @field_validator("matched_skills")
+    @classmethod
+    def cap_matched_skills(cls, value: list[str]) -> list[str]:
+        return value[:8]
+
+    @field_validator("verify_questions")
+    @classmethod
+    def cap_verify_questions(cls, value: list[str]) -> list[str]:
+        return value[:3]
 
 
 class CandidateMatches(BaseModel):
@@ -255,7 +285,7 @@ class CandidateMatches(BaseModel):
 
 
 class GreetingDraft(BaseModel):
-    greeting: NonBlank = Field(max_length=200)
+    greeting: NonBlank = Field(max_length=500)
 
 
 class HrConversationRequest(WireModel):

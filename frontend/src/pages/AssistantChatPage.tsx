@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ArrowUp, BookOpen, Briefcase, ClipboardCheck, Loader2,
-  PanelLeft, Pencil, Sparkles, SquarePen, Trash2,
+  ArrowUp, BookOpen, Briefcase, ClipboardCheck, FileText, Loader2, MessageSquare,
+  PanelLeft, Pencil, Sparkles, SquarePen, Trash2, Users,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import {
@@ -20,7 +20,7 @@ const titles = { CANDIDATE: '求职助手', HR: '招聘助手' };
 const greetings = { CANDIDATE: '需要我为你做些什么？', HR: '需要我帮你处理哪些招聘事务？' };
 const placeholders = {
   CANDIDATE: '问问求职助手：找岗位、模拟面试或查知识库…',
-  HR: '聊聊岗位要求、职位描述或面试问题…',
+  HR: '让招聘助手筛选候选人、发起沟通或起草 JD…',
 };
 const secondary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800';
 const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-primary-600 px-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50';
@@ -29,22 +29,37 @@ const userBubble = 'ml-auto w-fit max-w-[88%] whitespace-pre-wrap rounded-2xl bg
 const stages: Record<string, string> = {
   ROUTING: '正在判断你的需求…',
   JOB_SEARCH: '正在搜索符合条件的岗位…',
+  CANDIDATE_SEARCH: '正在筛选候选人…',
   RELAX_SEARCH: '正在放宽一项条件重新搜索…',
   KNOWLEDGE_QA: '正在检索知识库…',
   CREATING_INTERVIEW: '正在生成面试题目并创建会话…',
+  CONVERSATION_REUSED: '该候选人已沟通过，正在打开原会话…',
+  CREATING_CONVERSATION: '正在发起沟通…',
   GENERAL_CHAT: '正在生成回复…',
 };
-const intents = {
+const candidateIntents: Record<string, string> = {
   GENERAL_CHAT: '求职对话',
   JOB_SEARCH: '岗位推荐',
   MOCK_INTERVIEW: '模拟面试',
   KNOWLEDGE_QA: '知识库问答',
 };
-const examples = [
-  { icon: Briefcase, label: '帮我找杭州的 Java 后端实习岗位', question: '帮我找杭州的 Java 后端实习岗位' },
-  { icon: ClipboardCheck, label: '帮我准备一场 Java 后端模拟面试', question: '帮我准备一场 Java 后端模拟面试' },
-  { icon: BookOpen, label: '从知识库查一下数据库事务的隔离级别', question: '从知识库查一下数据库事务的隔离级别' },
-];
+const hrIntents: Record<string, string> = {
+  GENERAL_CHAT: '招聘对话',
+  CANDIDATE_SEARCH: '候选人推荐',
+  START_CONVERSATION: '发起沟通',
+};
+const examples = {
+  CANDIDATE: [
+    { icon: Briefcase, label: '帮我找杭州的 Java 后端实习岗位', question: '帮我找杭州的 Java 后端实习岗位' },
+    { icon: ClipboardCheck, label: '帮我准备一场 Java 后端模拟面试', question: '帮我准备一场 Java 后端模拟面试' },
+    { icon: BookOpen, label: '从知识库查一下数据库事务的隔离级别', question: '从知识库查一下数据库事务的隔离级别' },
+  ],
+  HR: [
+    { icon: Users, label: '帮我为在招岗位筛选合适的候选人', question: '帮我为在招岗位筛选合适的候选人' },
+    { icon: FileText, label: '帮我起草一份 Java 后端岗位 JD', question: '帮我起草一份 Java 后端岗位 JD' },
+    { icon: MessageSquare, label: '给第一个候选人发个招呼', question: '给第一个候选人发个招呼' },
+  ],
+};
 
 export default function AssistantChatPage({ role }: { role: keyof typeof titles }) {
   const [params, setParams] = useSearchParams();
@@ -198,25 +213,7 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
         return;
       }
     }
-
-    if (role === 'CANDIDATE') {
-      await runStream(target, question);
-      return;
-    }
-
-    setSending(true);
-    setPreview({ stage: '正在生成回复…', text: '', question });
-    try {
-      const reply = await assistantApi.send(target.session.id, question, target.session.turnCount);
-      applyReply(reply);
-      setDraft(current => current.trim() === question ? '' : current);
-    } catch (reason) {
-      setError(getErrorMessage(reason));
-    } finally {
-      streamSessionId.current = 0;
-      setSending(false);
-      setPreview({ stage: '', text: '', question: '' });
-    }
+    await runStream(target, question);
   }
 
   async function runStream(target: AssistantDetail, question: string, decision?: AssistantDecision) {
@@ -293,8 +290,10 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
     setDialog(mode);
   }
 
-  const inputDisabled = Boolean(active?.pendingInterrupt) || (selectedId > 0 && !active) || (role === 'CANDIDATE' && sending) || busy;
+  const inputDisabled = Boolean(active?.pendingInterrupt) || (selectedId > 0 && !active) || sending || busy;
   const canSubmit = Boolean(draft.trim()) && !locked && !active?.pendingInterrupt && (selectedId === 0 || Boolean(active));
+  const roleExamples = examples[role];
+  const intentLabels = role === 'HR' ? hrIntents : candidateIntents;
 
   const composer = (
     <form
@@ -316,7 +315,7 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
       />
       <div className="flex items-center justify-between gap-2 px-1.5 pt-1">
         <span className="hidden text-xs text-slate-400 sm:inline">
-          {active?.pendingInterrupt ? '等待确认模拟面试参数' : 'Enter 发送 · Shift+Enter 换行'}
+          {active?.pendingInterrupt ? '请先确认或取消上方操作' : 'Enter 发送 · Shift+Enter 换行'}
         </span>
         <button
           type="submit"
@@ -474,22 +473,20 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
                 <p role="alert" className="text-center text-sm text-red-700 dark:text-red-300">{error}</p>
               )}
               {composer}
-              {role === 'CANDIDATE' && (
-                <div className="flex flex-col items-start gap-1.5 pt-1 sm:items-center">
-                  {examples.map(({ icon: Icon, label, question }) => (
-                    <button
-                      key={label}
-                      type="button"
-                      disabled={locked}
-                      onClick={() => void submit(question)}
-                      className="inline-flex min-h-10 max-w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-                    >
-                      <Icon className="size-4 shrink-0 text-primary-600" aria-hidden />
-                      <span className="[overflow-wrap:anywhere]">{label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="flex flex-col items-start gap-1.5 pt-1 sm:items-center">
+                {roleExamples.map(({ icon: Icon, label, question }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => void submit(question)}
+                    className="inline-flex min-h-10 max-w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                  >
+                    <Icon className="size-4 shrink-0 text-primary-600" aria-hidden />
+                    <span className="[overflow-wrap:anywhere]">{label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         ) : (
@@ -513,22 +510,20 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
                 {active && active.turns.length === 0 && !active.pendingInterrupt && !sending && (
                   <div className="space-y-4 py-8 text-center">
                     <p className="text-lg font-medium text-slate-800 dark:text-slate-100">{greetings[role]}</p>
-                    {role === 'CANDIDATE' && (
-                      <div className="flex flex-wrap justify-center gap-2">
-                        {examples.map(({ icon: Icon, label, question }) => (
-                          <button
-                            key={label}
-                            type="button"
-                            disabled={locked}
-                            onClick={() => void submit(question)}
-                            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:bg-slate-800"
-                          >
-                            <Icon className="size-4 shrink-0 text-primary-600" aria-hidden />
-                            <span className="text-left [overflow-wrap:anywhere]">{label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {roleExamples.map(({ icon: Icon, label, question }) => (
+                        <button
+                          key={label}
+                          type="button"
+                          disabled={locked}
+                          onClick={() => void submit(question)}
+                          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Icon className="size-4 shrink-0 text-primary-600" aria-hidden />
+                          <span className="text-left [overflow-wrap:anywhere]">{label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -541,9 +536,9 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
                           <Sparkles className="size-3.5 text-primary-600" aria-hidden />
                           {titles[role]}
                         </span>
-                        {role === 'CANDIDATE' && turn.intent && (
+                        {turn.intent && intentLabels[turn.intent] && (
                           <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-700 dark:bg-slate-800 dark:text-primary-200">
-                            {intents[turn.intent]}
+                            {intentLabels[turn.intent]}
                           </span>
                         )}
                       </div>
@@ -567,7 +562,7 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
                   </div>
                 )}
 
-                {sending && (role === 'HR' || preview.stage || preview.text) && (
+                {sending && (preview.stage || preview.text) && (
                   <div className="space-y-3">
                     {preview.question && !active?.pendingInterrupt && (
                       <p className={userBubble}>{preview.question}</p>

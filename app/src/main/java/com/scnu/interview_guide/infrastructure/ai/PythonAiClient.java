@@ -135,8 +135,22 @@ public class PythonAiClient {
     /** 使用扁平请求体恢复已暂停的求职助手会话。 */
     public Flux<ServerSentEvent<JsonNode>> resumeCandidateAssistant(
             String threadId, Long accountId, String decision, String difficulty, Integer questionCount) {
-        return assistantStream("/candidate/resume", new AssistantResumeRequest(
+        return assistantStream("/candidate/resume", new CandidateResumeRequest(
                 assistantTimeout().toMillis(), threadId, accountId, decision, difficulty, questionCount));
+    }
+
+    /** 开始招聘助手对话，与求职助手共用同一套 SSE 事件。 */
+    public Flux<ServerSentEvent<JsonNode>> streamHrAssistant(
+            String threadId, Long accountId, String question, List<Map<String, String>> history) {
+        return assistantStream("/hr/stream", new GenerationRequest(assistantTimeout().toMillis(),
+                Map.of("threadId", threadId, "accountId", accountId, "question", question, "history", history)));
+    }
+
+    /** 恢复已暂停的招聘助手会话，可携带 HR 在确认卡修改后的岗位和招呼语。 */
+    public Flux<ServerSentEvent<JsonNode>> resumeHrAssistant(
+            String threadId, Long accountId, String decision, Long jobId, String greeting) {
+        return assistantStream("/hr/resume", new HrResumeRequest(
+                assistantTimeout().toMillis(), threadId, accountId, decision, jobId, greeting));
     }
 
     /** 清理已删除助手会话的 Checkpoint。 */
@@ -276,8 +290,11 @@ public class PythonAiClient {
 
     private record GenerationRequest(long timeoutMs, Map<String, ?> input) {}
 
-    private record AssistantResumeRequest(long timeoutMs, String threadId, Long accountId,
-                                          String decision, String difficulty, Integer questionCount) {}
+    private record CandidateResumeRequest(long timeoutMs, String threadId, Long accountId, String decision,
+                                          String difficulty, Integer questionCount) {}
+
+    private record HrResumeRequest(long timeoutMs, String threadId, Long accountId, String decision,
+                                   Long jobId, String greeting) {}
 
     public record SplitRequest(String kbId, String sourceName, String sourceFilename, String text,
                                int chunkSize, int chunkOverlap, int minChunkLengthToEmbed, int maxNumChunks) {}

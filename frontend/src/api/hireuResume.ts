@@ -43,6 +43,9 @@ export interface OnlineResume {
   educationExperiences: EducationExperience[];
   isPublic: boolean;
   updatedAt: string | null;
+  /** 仅 HR 视角有值：当前 HR 是否已与该候选人沟通过。 */
+  communicated?: boolean;
+  communicatedJobIds?: number[];
 }
 
 export type OnlineResumeInput = Omit<OnlineResume, 'id' | 'candidateAccountId' | 'nickname' | 'avatarUrl' | 'updatedAt'>;

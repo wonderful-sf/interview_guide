@@ -14,6 +14,7 @@ public interface OnlineResumeMapper extends BaseMapper<OnlineResumeEntity> {
     /**
      * 在 SQL 内完成公开性、账号状态、已沟通过滤与标签粗排，再按命中标签数截断。
      * 标签按大小写不敏感比较，关键词覆盖求职意向、技能标签与工作、项目经历。
+     * requireTags 为真时要求至少命中一个标签，用于 HR 显式指定的技能条件。
      */
     @Select("""
             <script>
@@ -27,6 +28,17 @@ public interface OnlineResumeMapper extends BaseMapper<OnlineResumeEntity> {
             <if test="keyword != null">
               AND (r.job_intentions::text ILIKE #{keyword} OR r.skill_tags::text ILIKE #{keyword}
                    OR r.work_experiences::text ILIKE #{keyword} OR r.project_experiences::text ILIKE #{keyword})
+            </if>
+            <if test="requireTags and tags != null and tags.size() &gt; 0">
+              AND EXISTS (
+                  SELECT 1
+                  FROM unnest(ARRAY[<foreach collection="tags" item="tag" separator=",">LOWER(#{tag})</foreach>])
+                       AS wanted(tag)
+                  WHERE wanted.tag IN (SELECT LOWER(value) FROM jsonb_array_elements_text(r.skill_tags))
+                     OR wanted.tag IN (SELECT LOWER(value) FROM jsonb_array_elements_text(r.job_intentions))
+                     OR r.work_experiences::text ILIKE '%' || wanted.tag || '%'
+                     OR r.project_experiences::text ILIKE '%' || wanted.tag || '%'
+              )
             </if>
             <if test="excludeCommunicated">
               AND NOT EXISTS (
@@ -54,6 +66,7 @@ public interface OnlineResumeMapper extends BaseMapper<OnlineResumeEntity> {
                                                        @Param("jobId") Long jobId,
                                                        @Param("keyword") String keyword,
                                                        @Param("tags") List<String> tags,
+                                                       @Param("requireTags") boolean requireTags,
                                                        @Param("excludeCommunicated") boolean excludeCommunicated,
                                                        @Param("limit") int limit);
 }

@@ -1,4 +1,5 @@
-import { ArrowLeft, BriefcaseBusiness, GraduationCap, MapPin, UserRound } from 'lucide-react';
+import { ArrowLeft, BriefcaseBusiness, CheckCircle2, GraduationCap, MapPin, UserRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import {
   educationLevelLabels,
   employmentTypeLabels,
@@ -6,6 +7,7 @@ import {
   formatMonthlySalary,
   type HireUJob,
 } from '../../api/hireuJobs';
+import { ROUTES } from '../../constants/routes';
 
 export default function JobDetailContent({ job, onBack, onCommunicate, communicating = false }: {
   job: HireUJob;
@@ -21,13 +23,28 @@ export default function JobDetailContent({ job, onBack, onCommunicate, communica
     <header className="border-b border-slate-200 pb-5 dark:border-slate-700">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold leading-snug text-slate-900 dark:text-slate-50">{job.title}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold leading-snug text-slate-900 dark:text-slate-50">{job.title}</h1>
+            {job.communicated && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                <CheckCircle2 className="size-[0.875rem]" aria-hidden="true" />已沟通
+              </span>
+            )}
+          </div>
           <p className="mt-2 text-lg font-semibold text-rose-600 dark:text-rose-400">{formatMonthlySalary(job)}</p>
         </div>
-        <button type="button" onClick={onCommunicate} disabled={!onCommunicate || communicating}
-          className="min-h-10 shrink-0 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60">
-          {communicating ? '正在发起' : '立即沟通'}
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {job.conversationId != null && (
+            <Link to={ROUTES.messageConversation(job.conversationId)}
+              className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">
+              继续沟通
+            </Link>
+          )}
+          <button type="button" onClick={onCommunicate} disabled={!onCommunicate || communicating}
+            className="min-h-10 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60">
+            {communicating ? '正在发起' : '立即沟通'}
+          </button>
+        </div>
       </div>
       <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
         <span className="inline-flex items-center gap-1.5"><BriefcaseBusiness className="size-[1rem]" />{employmentTypeLabels[job.employmentType]}</span>
