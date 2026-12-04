@@ -132,7 +132,8 @@ public class OnlineResumeService {
         return account;
     }
 
-    private OnlineResumeView toView(OnlineResumeEntity resume, AccountEntity account) {
+    /** 按已查询的简历与账号组装视图，供 HR 助手批量使用而不重复校验账号。 */
+    public OnlineResumeView toView(OnlineResumeEntity resume, AccountEntity account) {
         return new OnlineResumeView(resume.getId(), account.getId(), account.getNickname(), null,
                 resume.getFullName(), resume.getGender(), resume.getAge(),
                 readTags(resume.getJobIntentions()), readTags(resume.getSkillTags()),

@@ -1,12 +1,15 @@
 package com.scnu.interview_guide.modules.assistant;
 
 import com.scnu.interview_guide.common.config.JacksonConfig;
+import com.scnu.interview_guide.modules.assistant.service.HrAssistantToolService;
 import com.scnu.interview_guide.modules.assistant.service.InternalAssistantToolService;
 import com.scnu.interview_guide.modules.auth.config.AuthConfig;
 import com.scnu.interview_guide.modules.auth.entity.AccountEntity;
 import com.scnu.interview_guide.modules.auth.enums.AccountRole;
 import com.scnu.interview_guide.modules.auth.mapper.AccountMapper;
 import com.scnu.interview_guide.modules.auth.service.AccountService;
+import com.scnu.interview_guide.modules.hireucommunication.service.HireUConversationService;
+import com.scnu.interview_guide.modules.hireucommunication.service.HireUConversationService.StartedConversation;
 import com.scnu.interview_guide.modules.hireujob.dto.JobView;
 import com.scnu.interview_guide.modules.hireujob.enums.EducationLevel;
 import com.scnu.interview_guide.modules.hireujob.enums.EmploymentType;
@@ -45,6 +48,7 @@ import java.util.function.Supplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -71,6 +75,8 @@ class InternalAssistantToolControllerTests {
     @MockitoBean private InterviewSkillService skills;
     @MockitoBean private KnowledgeBaseListService knowledgeBases;
     @MockitoBean private InterviewSessionService interviews;
+    @MockitoBean private HrAssistantToolService hrTools;
+    @MockitoBean private HireUConversationService conversations;
 
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1",
@@ -82,7 +88,7 @@ class InternalAssistantToolControllerTests {
                 }))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data").isEmpty());
-        verify(jobs).searchPublished(null, null, null, null, 10);
+        verify(jobs).searchPublished(null, null, null, null, 10, null, false);
     }
 
     @ParameterizedTest
@@ -105,7 +111,8 @@ class InternalAssistantToolControllerTests {
         var job = new JobView(10L, "Java 后端实习", EmploymentType.INTERNSHIP, "杭州", true, null, null,
                 ExperienceLevel.ONE_TO_THREE_YEARS, EducationLevel.BACHELOR, List.of("Spring"),
                 description, "HR", JobStatus.PUBLISHED, null, null);
-        when(jobs.searchPublished("Java", "Spring", "杭州", EmploymentType.INTERNSHIP, 20)).thenReturn(List.of(job));
+        when(jobs.searchPublished("Java", "Spring", "杭州", EmploymentType.INTERNSHIP, 20, null, false))
+                .thenReturn(List.of(job));
         when(jobs.getPublished(10L)).thenReturn(job);
 
         mvc.perform(get(TOOLS + "/jobs").param("q", "Java").param("skillTag", "Spring")
@@ -114,10 +121,72 @@ class InternalAssistantToolControllerTests {
                 .andExpect(jsonPath("$.data[0].id").value(10))
                 .andExpect(jsonPath("$.data[0].description").value(description.substring(0, 500)))
                 .andExpect(jsonPath("$.data[0].experienceLevel").value("ONE_TO_THREE_YEARS"))
-                .andExpect(jsonPath("$.data[0].educationLevel").value("BACHELOR"));
+                .andExpect(jsonPath("$.data[0].educationLevel").value("BACHELOR"))
+                .andExpect(jsonPath("$.data[0].communicated").value(false))
+                .andExpect(jsonPath("$.data[0].conversationId").value(nullValue()));
         mvc.perform(get(TOOLS + "/jobs/10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.description").value(description));
+    }
+
+    @Test
+    void jobSearchMarksAndExcludesCommunicatedJobsForTheRequestedCandidate() throws Exception {
+        String description = "岗位完整描述".repeat(90);
+        var job = new JobView(10L, "Java 后端实习", EmploymentType.INTERNSHIP, "杭州", true, null, null,
+                ExperienceLevel.ONE_TO_THREE_YEARS, EducationLevel.BACHELOR, List.of("Spring"),
+                description, "HR", JobStatus.PUBLISHED, null, null);
+        when(jobs.searchPublished(null, null, null, null, 10, 2L, true)).thenReturn(List.of(job));
+        when(conversations.findConversationIdsByJob(2L, List.of(10L))).thenReturn(java.util.Map.of(10L, 77L));
+
+        mvc.perform(get(TOOLS + "/jobs").param("candidateAccountId", "2").param("excludeCommunicated", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].communicated").value(true))
+                .andExpect(jsonPath("$.data[0].conversationId").value(77));
+
+        verify(jobs).searchPublished(null, null, null, null, 10, 2L, true);
+        verify(conversations).findConversationIdsByJob(2L, List.of(10L));
+    }
+
+    @Test
+    void hrToolsForwardTheirFiltersAndRejectMissingRequiredFields() throws Exception {
+        when(hrTools.context(5L)).thenReturn(List.of());
+        when(hrTools.searchCandidates(5L, "Java", List.of("Spring", "Go"), 9L, true, 20)).thenReturn(List.of());
+        when(hrTools.candidate(5L, 12L, 9L)).thenReturn(null);
+
+        mvc.perform(get(TOOLS + "/hr/5/context"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
+        mvc.perform(get(TOOLS + "/hr/5/candidates").param("q", "Java")
+                        .param("skillTags", "Spring", "Go").param("jobId", "9")
+                        .param("excludeCommunicated", "true").param("limit", "20"))
+                .andExpect(status().isOk());
+        mvc.perform(get(TOOLS + "/hr/5/candidates/12").param("jobId", "9"))
+                .andExpect(status().isOk());
+
+        verify(hrTools).context(5L);
+        verify(hrTools).searchCandidates(5L, "Java", List.of("Spring", "Go"), 9L, true, 20);
+        verify(hrTools).candidate(5L, 12L, 9L);
+
+        mvc.perform(post(TOOLS + "/hr/conversations").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"hrAccountId\":5,\"candidateId\":12}"))
+                .andExpect(jsonPath("$.code").value(400));
+        verifyNoInteractions(conversations);
+    }
+
+    @Test
+    void hrConversationRequestIsForwardedWithTheCustomGreeting() throws Exception {
+        when(conversations.startForHr(5L, 12L, 9L, "你好，方便聊聊吗？"))
+                .thenReturn(new StartedConversation(77L, false, "ACTIVE", "小帆", "Java 后端"));
+
+        mvc.perform(post(TOOLS + "/hr/conversations").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"hrAccountId\":5,\"candidateId\":12,\"jobId\":9,\"greeting\":\"你好，方便聊聊吗？\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.conversationId").value(77))
+                .andExpect(jsonPath("$.data.reused").value(false))
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.data.candidateName").value("小帆"))
+                .andExpect(jsonPath("$.data.jobTitle").value("Java 后端"));
+        verify(conversations).startForHr(5L, 12L, 9L, "你好，方便聊聊吗？");
     }
 
     @Test

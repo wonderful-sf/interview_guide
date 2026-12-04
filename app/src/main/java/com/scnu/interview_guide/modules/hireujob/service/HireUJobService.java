@@ -49,6 +49,13 @@ public class HireUJobService {
     /** 在截取结果前筛选城市、用工类型及活跃 HR 的已发布岗位。 */
     public List<JobView> searchPublished(String query, String skillTag, String city,
                                          EmploymentType employmentType, int limit) {
+        return searchPublished(query, skillTag, city, employmentType, limit, null, false);
+    }
+
+    /** 在 SQL 截取前额外排除指定求职者已沟通过的岗位。 */
+    public List<JobView> searchPublished(String query, String skillTag, String city,
+                                         EmploymentType employmentType, int limit,
+                                         Long candidateAccountId, boolean excludeCommunicated) {
         String text = StringUtils.hasText(query) ? query.trim() : null;
         String selectedTag = StringUtils.hasText(skillTag) ? skillTag.trim() : null;
         String selectedCity = StringUtils.hasText(city) ? city.trim() : null;
@@ -59,6 +66,9 @@ public class HireUJobService {
                 .like(selectedCity != null, HireUJobEntity::getCity, selectedCity)
                 .eq(employmentType != null, HireUJobEntity::getEmploymentType, employmentType)
                 .apply(selectedTag != null, "skill_tags @> jsonb_build_array({0})", selectedTag)
+                .apply(excludeCommunicated && candidateAccountId != null,
+                        "NOT EXISTS (SELECT 1 FROM hireu_conversations c WHERE c.job_id = hireu_jobs.id "
+                                + "AND c.candidate_account_id = {0})", candidateAccountId)
                 .and(text != null, nested -> nested.like(HireUJobEntity::getTitle, text)
                         .or().like(HireUJobEntity::getDescription, text)
                         .or().like(HireUJobEntity::getCity, text)
@@ -66,6 +76,15 @@ public class HireUJobService {
                 .orderByDesc(HireUJobEntity::getCreatedAt, HireUJobEntity::getId)
                 .last("LIMIT " + Math.clamp(limit, 1, MAX_LIST_SIZE));
         return toViews(jobs.selectList(filter));
+    }
+
+    /** 返回指定 HR 自己已发布且未撤下的岗位，供 HR 助手选择沟通岗位。 */
+    public List<JobView> listPublishedForHr(Long hrAccountId) {
+        return toViews(jobs.selectList(Wrappers.<HireUJobEntity>lambdaQuery()
+                .eq(HireUJobEntity::getHrAccountId, hrAccountId)
+                .eq(HireUJobEntity::getStatus, JobStatus.PUBLISHED)
+                .isNull(HireUJobEntity::getDeletedAt)
+                .orderByDesc(HireUJobEntity::getCreatedAt, HireUJobEntity::getId)));
     }
 
     /** 返回招聘广场中已发布岗位使用的技术标签。 */
@@ -82,6 +101,19 @@ public class HireUJobService {
         AccountEntity hr = activeHr(job.getHrAccountId());
         if (hr == null) throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在或已关闭");
         return toView(job, hr);
+    }
+
+    /** 获取 HR 自己已发布岗位的摘要；岗位属于他人或已关闭时拒绝。 */
+    public JobView requireOwnPublished(Long hrAccountId, Long jobId) {
+        HireUJobEntity job = jobs.selectById(jobId);
+        if (job == null) throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在");
+        if (!Objects.equals(job.getHrAccountId(), hrAccountId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "请选择自己发布的岗位");
+        }
+        if (job.getDeletedAt() != null || job.getStatus() != JobStatus.PUBLISHED) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "岗位不存在或已关闭");
+        }
+        return toView(job, requireHrAccount(hrAccountId));
     }
 
     /** 获取当前 HR 发布的岗位。 */

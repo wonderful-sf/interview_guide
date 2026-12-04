@@ -40,6 +40,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -51,6 +52,8 @@ import java.util.stream.Collectors;
 public class HireUConversationService {
     private static final int MAX_CONVERSATIONS = 200;
     private static final String LEGACY_RESUME_FILENAME = "HireU在线简历.pdf";
+    private static final String DEFAULT_HR_GREETING = "你好，我看了你的在线简历，想和你聊聊这个岗位。";
+    private static final String DEFAULT_CANDIDATE_GREETING = "你好，我对这个岗位感兴趣，希望进一步沟通。";
     private final HireUConversationMapper conversations;
     private final HireUMessageMapper messages;
     private final HireUJobMapper jobs;
@@ -76,30 +79,72 @@ public class HireUConversationService {
         HireUConversationEntity conversation = findByCandidateJob(candidate.id(), jobId);
         if (conversation == null) throw new BusinessException(ErrorCode.INTERNAL_ERROR, "创建沟通失败");
         if (inserted == 1) addMessage(conversation, candidate.id(), HireUMessageType.GREETING,
-                greeting(accounts.selectById(candidate.id()), "你好，我对这个岗位感兴趣，希望进一步沟通。"));
+                greeting(accounts.selectById(candidate.id()), DEFAULT_CANDIDATE_GREETING));
         return conversation.getId();
     }
 
     /** HR 从公开简历发起沟通，必须选择自己已发布的岗位。 */
     @Transactional
     public Long startForHr(AccountPrincipal hr, Long candidateId, Long jobId) {
-        requireActiveCandidate(candidateId);
+        return startForHr(hr.id(), candidateId, jobId, null).conversationId();
+    }
+
+    /**
+     * HR 发起沟通并可定制首条招呼语；已有会话直接复用，不覆写也不重复发消息。
+     */
+    @Transactional
+    public StartedConversation startForHr(Long hrAccountId, Long candidateId, Long jobId, String greeting) {
+        AccountEntity hr = requireActiveHr(hrAccountId);
+        AccountEntity candidate = requireActiveCandidate(candidateId);
         resumes.getPublicForHr(candidateId);
         HireUJobEntity job = requirePublishedJob(jobId);
-        if (!Objects.equals(job.getHrAccountId(), hr.id())) {
+        if (!Objects.equals(job.getHrAccountId(), hrAccountId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "请选择自己发布的岗位");
         }
         HireUConversationEntity existing = findByCandidateJob(candidateId, jobId);
-        if (existing != null) return existing.getId();
+        if (existing != null) return started(existing, true, candidate, job);
 
-        LocalDateTime now = LocalDateTime.now();
-        int inserted = conversations.insertIfAbsent(candidateId, hr.id(), jobId, now);
+        int inserted = conversations.insertIfAbsent(candidateId, hrAccountId, jobId, LocalDateTime.now());
         HireUConversationEntity conversation = findByCandidateJob(candidateId, jobId);
         if (conversation == null) throw new BusinessException(ErrorCode.INTERNAL_ERROR, "创建沟通失败");
-        if (inserted == 1) addMessage(conversation, hr.id(), HireUMessageType.GREETING,
-                greeting(accounts.selectById(hr.id()), "你好，我看了你的在线简历，想和你聊聊这个岗位。"));
-        return conversation.getId();
+        if (inserted == 1) addMessage(conversation, hrAccountId, HireUMessageType.GREETING,
+                StringUtils.hasText(greeting) ? greeting.trim() : greeting(hr, DEFAULT_HR_GREETING));
+        return started(conversation, inserted != 1, candidate, job);
     }
+
+    /** 批量返回当前求职者已沟通过的岗位及会话编号，不涉及其他求职者。 */
+    public Map<Long, Long> findConversationIdsByJob(Long candidateId, Collection<Long> jobIds) {
+        if (jobIds.isEmpty()) return Map.of();
+        return conversations.selectList(Wrappers.<HireUConversationEntity>lambdaQuery()
+                        .select(HireUConversationEntity::getId, HireUConversationEntity::getJobId)
+                        .eq(HireUConversationEntity::getCandidateAccountId, candidateId)
+                        .in(HireUConversationEntity::getJobId, jobIds)).stream()
+                .collect(Collectors.toMap(HireUConversationEntity::getJobId, HireUConversationEntity::getId));
+    }
+
+    /** 批量返回当前 HR 与候选人的会话，按候选人再按岗位分组，不泄露其他 HR 的记录。 */
+    public Map<Long, Map<Long, ConversationBrief>> findByHrAndCandidates(Long hrId, Collection<Long> candidateIds) {
+        if (candidateIds.isEmpty()) return Map.of();
+        return conversations.selectList(Wrappers.<HireUConversationEntity>lambdaQuery()
+                        .select(HireUConversationEntity::getId, HireUConversationEntity::getStatus,
+                                HireUConversationEntity::getJobId, HireUConversationEntity::getCandidateAccountId)
+                        .eq(HireUConversationEntity::getHrAccountId, hrId)
+                        .in(HireUConversationEntity::getCandidateAccountId, candidateIds)).stream()
+                .collect(Collectors.groupingBy(HireUConversationEntity::getCandidateAccountId,
+                        Collectors.toMap(HireUConversationEntity::getJobId,
+                                item -> new ConversationBrief(item.getId(), item.getStatus()))));
+    }
+
+    public record ConversationBrief(Long conversationId, String status) {}
+
+    private StartedConversation started(HireUConversationEntity conversation, boolean reused,
+                                        AccountEntity candidate, HireUJobEntity job) {
+        return new StartedConversation(conversation.getId(), reused, conversation.getStatus(),
+                candidate.getNickname(), job.getTitle());
+    }
+
+    public record StartedConversation(Long conversationId, boolean reused, String status,
+                                      String candidateName, String jobTitle) {}
 
     /** 返回当前 HR 或求职者最近的会话，包含已结束会话。 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
