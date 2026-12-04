@@ -200,9 +200,9 @@ function RequireSignedIn() {
   return <Outlet />;
 }
 
-function RequireKnowledgeBaseInterviewRole() {
+function RequireKnowledgeBaseRole() {
   const role = useAuth().session?.account?.role;
-  return role === 'HR' ? <Navigate to={ROUTES.knowledgebase} replace /> : <Outlet />;
+  return role === 'HR' ? <Navigate to={ROLE_HOME.HR} replace /> : <Outlet />;
 }
 
 function RequireCommunicationRole() {
@@ -227,9 +227,9 @@ function App() {
             <Route element={<RequireSignedIn />}>
               <Route element={<Layout />}>
                 <Route path={ROUTES.profile} element={<ProfilePage />} />
-                <Route path={ROUTES.knowledgebase} element={<KnowledgeBaseManagePageWrapper />} />
-                <Route path={ROUTES.knowledgebaseChat} element={<KnowledgeBaseQueryPageWrapper />} />
-                <Route element={<RequireKnowledgeBaseInterviewRole />}>
+                <Route element={<RequireKnowledgeBaseRole />}>
+                  <Route path={ROUTES.knowledgebase} element={<KnowledgeBaseManagePageWrapper />} />
+                  <Route path={ROUTES.knowledgebaseChat} element={<KnowledgeBaseQueryPageWrapper />} />
                   <Route path={ROUTES.knowledgebaseInterview} element={<KnowledgeBaseInterviewPage />} />
                   <Route path="knowledgebase-interview/:knowledgeBaseId/questions" element={<KnowledgeBaseInterviewQuestionsPage />} />
                 </Route>

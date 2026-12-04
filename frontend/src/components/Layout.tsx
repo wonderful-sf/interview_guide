@@ -155,7 +155,7 @@ export default function Layout() {
             ],
           }]
           : []),
-    {
+    ...(candidate || administrator ? [{
       id: 'knowledge',
       title: '知识库',
       items: [
@@ -165,7 +165,7 @@ export default function Layout() {
           id: 'kb-interview', path: ROUTES.knowledgebaseInterview, label: administrator ? '题库管理' : '知识库面试', icon: BookOpen,
         }] : []),
       ],
-    },
+    }] : []),
     {
       id: 'account',
       title: '账号',

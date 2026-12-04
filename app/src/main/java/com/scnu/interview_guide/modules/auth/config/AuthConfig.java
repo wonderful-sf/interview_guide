@@ -123,9 +123,9 @@ public class AuthConfig {
                             .requestMatchers("/api/admin/accounts/**").hasRole("ADMIN")
                             .requestMatchers("/api/llm-provider", "/api/llm-provider/**").hasRole("ADMIN")
                             .requestMatchers("/api/rag-chat/sessions", "/api/rag-chat/sessions/**")
-                            .hasAnyRole("ADMIN", "HR", "CANDIDATE")
+                            .hasAnyRole("ADMIN", "CANDIDATE")
                             .requestMatchers(HttpMethod.POST, "/api/knowledgebase/query", "/api/knowledgebase/query/stream")
-                            .hasAnyRole("ADMIN", "HR", "CANDIDATE")
+                            .hasAnyRole("ADMIN", "CANDIDATE")
                             .requestMatchers(HttpMethod.GET, "/api/knowledgebase/list", "/api/knowledgebase/categories",
                                     "/api/knowledgebase/category/{category}", "/api/knowledgebase/uncategorized",
                                     "/api/knowledgebase/search", "/api/knowledgebase/stats", "/api/knowledgebase/{id:[0-9]+}",
@@ -133,7 +133,7 @@ public class AuthConfig {
                                     "/api/knowledgebase/{id:[0-9]+}/questions", "/api/knowledgebase/{id:[0-9]+}/questions/categories",
                                     "/api/knowledgebase/{id:[0-9]+}/questions/generation-status",
                                     "/api/knowledgebase/{id:[0-9]+}/interview-capacity")
-                            .hasAnyRole("ADMIN", "HR", "CANDIDATE")
+                            .hasAnyRole("ADMIN", "CANDIDATE")
                             .requestMatchers("/api/knowledgebase", "/api/knowledgebase/**").hasRole("ADMIN")
                             .requestMatchers(HttpMethod.GET, "/actuator/metrics/**", "/actuator/info").hasRole("ADMIN");
                     if (properties.isSharedWorkspaceEnabled()) {
