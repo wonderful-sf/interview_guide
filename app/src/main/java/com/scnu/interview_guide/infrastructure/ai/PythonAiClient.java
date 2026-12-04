@@ -90,7 +90,7 @@ public class PythonAiClient {
             var request = new GenerationRequest(timeout.toMillis(), input);
             var streamRequest = streams.post().uri(path)
                     .header("X-Request-Id", requestId);
-            if (service.isTokenEnabled()) streamRequest.header(INTERNAL_TOKEN_HEADER, service.getInternalToken());
+            if (service.isTokenEnabled()) streamRequest.header(INTERNAL_TOKEN_HEADER, service.trimmedToken());
             return streamRequest
                     .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
                     .bodyValue(request).retrieve()
@@ -175,7 +175,7 @@ public class PythonAiClient {
             return streams.post().uri(ASSISTANT_PATH + path)
                     .header("X-Request-Id", requestId)
                     .headers(headers -> {
-                        if (service.isTokenEnabled()) headers.set(INTERNAL_TOKEN_HEADER, service.getInternalToken());
+                        if (service.isTokenEnabled()) headers.set(INTERNAL_TOKEN_HEADER, service.trimmedToken());
                     })
                     .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
                     .bodyValue(body).retrieve()
@@ -241,7 +241,7 @@ public class PythonAiClient {
         try {
             var request = client.method(method).uri(path)
                     .header("X-Request-Id", requestId);
-            if (service.isTokenEnabled()) request.header(INTERNAL_TOKEN_HEADER, service.getInternalToken());
+            if (service.isTokenEnabled()) request.header(INTERNAL_TOKEN_HEADER, service.trimmedToken());
             if (payload != null) request.contentType(MediaType.APPLICATION_JSON).body(payload);
             T result = request.retrieve()
                     .onStatus(status -> !status.is2xxSuccessful(), (ignored, response) -> {

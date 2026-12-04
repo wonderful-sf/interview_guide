@@ -5,9 +5,6 @@ from fastapi import HTTPException, Request
 
 from app.core.config import INTERNAL_TOKEN_HEADER
 
-# 内部路由统一依赖：/health 等运维探针不注册该依赖，其余 /internal/v1/** 业务路由全部校验。
-INTERNAL_PREFIX = "/internal/"
-
 
 def configured_token() -> str:
     """每次调用读取环境变量，测试可以独立设置而不影响其他用例。"""

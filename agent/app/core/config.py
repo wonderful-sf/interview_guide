@@ -3,8 +3,7 @@ from os import environ
 
 JAVA_INTERNAL_BASE_URL = environ.get("JAVA_INTERNAL_BASE_URL", "http://127.0.0.1:8080")
 
-# Java 与 Python 内部服务令牌：为空表示本地无鉴权；配置后 /internal/v1 路由强制校验 X-Internal-Token。
-HIREU_INTERNAL_TOKEN = environ.get("HIREU_INTERNAL_TOKEN", "").strip()
+# 内部服务令牌请求头；令牌值每次调用由 app.common.security.configured_token() 读取。
 INTERNAL_TOKEN_HEADER = "X-Internal-Token"
 
 

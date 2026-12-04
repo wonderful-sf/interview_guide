@@ -320,6 +320,60 @@ class HrGraphTests(unittest.TestCase):
         self.model.decision = {"intent": "GENERAL_CHAT"}
         self.assertEqual(self.stream(thread_id="hr-cancel", question="继续聊天")[-1][1]["intent"], "GENERAL_CHAT")
 
+    def test_retry_with_explicit_nulls_keeps_the_saved_job_and_greeting(self):
+        # Java PythonAiClient 会显式发送 jobId=null / greeting=null，不能被当成用户修改。
+        self.recommend_two_candidates()
+        self.model.decision = {"intent": "START_CONVERSATION"}
+        self.java.get_hr_candidate.return_value = self.candidate(13, name="小航")
+        self.assertEqual(self.stream(question="联系第一个候选人")[-1][0], "interrupt")
+        self.java.start_hr_conversation.side_effect = [
+            HTTPException(status_code=504),
+            HrConversationResult(conversation_id=99, reused=False, status="ACTIVE",
+                                 candidate_name="小航", job_title="Java 后端"),
+        ]
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            self.assertEqual(self.frames("resume", {
+                "threadId": "hr-5", "accountId": 5, "decision": "confirm", "jobId": None, "greeting": None,
+            })[-1][1]["code"], 504)
+
+        frames = self.frames("resume", {
+            "threadId": "hr-5", "accountId": 5, "decision": "confirm", "jobId": None, "greeting": None,
+        })
+
+        self.assertEqual(frames[-1][0], "done")
+        self.assertNotIn("error", [event for event, _ in frames])
+        first, second = [call.args[0] for call in self.java.start_hr_conversation.await_args_list]
+        # null 被忽略：岗位仍是 9，招呼语仍是生成时的版本。
+        self.assertEqual((first.job_id, second.job_id), (9, 9))
+        self.assertEqual(first.greeting, self.model.greeting)
+        self.assertEqual(second.greeting, self.model.greeting)
+
+    def test_creating_retry_with_illegal_job_is_rejected_before_calling_java(self):
+        self.recommend_two_candidates()
+        self.model.decision = {"intent": "START_CONVERSATION"}
+        self.java.get_hr_candidate.return_value = self.candidate(13, name="小航")
+        self.assertEqual(self.stream(question="联系第一个候选人")[-1][0], "interrupt")
+        self.java.start_hr_conversation.side_effect = HTTPException(status_code=504)
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            self.assertEqual(self.resume("confirm")[-1][1]["code"], 504)
+        self.java.start_hr_conversation.reset_mock(side_effect=True)
+
+        # 创建失败后的重试分支同样要在续跑前校验岗位归属。
+        event, payload = self.resume("confirm", jobId=999)[-1]
+
+        self.assertEqual(event, "error")
+        self.assertEqual(payload["code"], 400)
+        self.assertIn("不在你在招的岗位列表", payload["message"])
+        self.java.start_hr_conversation.assert_not_called()
+        # 会话仍停留在可重试状态，改回合法岗位即可完成创建。
+        snapshot = self.client.portal.call(app.state.hr_graph.aget_state, self.thread_config())
+        self.assertEqual(snapshot.next, ("create_conversation",))
+        self.java.start_hr_conversation.return_value = HrConversationResult(
+            conversation_id=99, reused=False, status="ACTIVE", candidate_name="小航", job_title="Go 后端",
+        )
+        self.assertEqual(self.resume("confirm", jobId=21)[-1][0], "done")
+        self.assertEqual(self.java.start_hr_conversation.await_args.args[0].job_id, 21)
+
     def test_edited_job_outside_published_jobs_is_rejected(self):
         self.recommend_two_candidates()
         self.model.decision = {"intent": "START_CONVERSATION"}

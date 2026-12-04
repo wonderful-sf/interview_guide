@@ -15,8 +15,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class AiServiceProperties {
     private String internalToken = "";
 
+    /** 统一去除首尾空白，与 Python configured_token() 的 strip() 对齐，避免 .env 空格导致双端 403 失配。 */
+    public String trimmedToken() {
+        return internalToken == null ? "" : internalToken.trim();
+    }
+
     /** 令牌为空表示不启用内部鉴权，便于本地无配置启动。 */
     public boolean isTokenEnabled() {
-        return internalToken != null && !internalToken.isBlank();
+        return !trimmedToken().isEmpty();
     }
 }

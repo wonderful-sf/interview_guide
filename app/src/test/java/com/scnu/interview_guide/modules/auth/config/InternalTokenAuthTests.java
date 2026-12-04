@@ -56,4 +56,15 @@ class InternalTokenAuthTests {
         mvc.perform(get("/internal/v1/assistant-tools/jobs").header("X-Internal-Token", "local-test-internal-token"))
                 .andExpect(status().isOk());
     }
+
+    /** .env 里常带首尾空格：配置侧统一 trim 后应与无空格的请求头正常匹配。 */
+    @org.junit.jupiter.api.Nested
+    @TestPropertySource(properties = "app.ai-service.internal-token=  padded-local-token  ")
+    class PaddedConfiguration {
+        @Test
+        void trimmedConfigurationMatchesAnUnpaddedHeader() throws Exception {
+            mvc.perform(get("/internal/v1/assistant-tools/jobs").header("X-Internal-Token", "padded-local-token"))
+                    .andExpect(status().isOk());
+        }
+    }
 }

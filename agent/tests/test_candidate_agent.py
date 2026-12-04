@@ -255,6 +255,35 @@ class CandidateGraphTests(unittest.TestCase):
         first, second = [call.args[0] for call in self.java.create_mock_interview.await_args_list]
         self.assertEqual(first, second)
 
+    def test_failed_confirm_retry_with_explicit_nulls_does_not_overwrite_the_draft(self):
+        # Java PythonAiClient 会把未修改的可选字段显式发成 null；这些 null 不能覆写已保存草稿，
+        # 否则 Pydantic 校验失败会让重试变成 500 而不是成功续跑。
+        self.model.decision = {"intent": "MOCK_INTERVIEW", "slots": {"jd_text": "Java 后端开发"}}
+        self.assertEqual(self.stream()[-1][0], "interrupt")
+        self.java.create_mock_interview.side_effect = [
+            HTTPException(status_code=504),
+            MockInterviewResult(session_id="retry", skill_name="Java", difficulty="mid", total_questions=6),
+        ]
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            self.assertEqual(self.resume("confirm", questionCount=7)[-1][1]["code"], 504)
+
+        payload = {"threadId": "candidate-17", "accountId": 17, "decision": "confirm",
+                   "difficulty": None, "questionCount": None}
+        response = self.client.post(BASE + "/candidate/resume",
+                                    headers={"X-Request-Id": REQUEST_ID}, json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        frames = [
+            (lines[0].removeprefix("event: "), json.loads(lines[1].removeprefix("data: ")))
+            for lines in (frame.splitlines() for frame in response.text.strip().split("\n\n"))
+        ]
+        self.assertEqual(frames[-1][0], "done")
+        self.assertNotIn("error", [event for event, _ in frames])
+        first, second = [call.args[0] for call in self.java.create_mock_interview.await_args_list]
+        # 显式 null 被忽略，草稿仍保留上次确认的 7 题与 mid 难度。
+        self.assertEqual((first.difficulty, first.question_count), ("mid", 7))
+        self.assertEqual((second.difficulty, second.question_count), ("mid", 7))
+        self.assertEqual(first.request_id, second.request_id)
+
     def test_job_search_passes_account_and_excludes_communicated_jobs(self):
         self.model.decision = {"intent": "JOB_SEARCH", "slots": {"query": "Java", "exclude_communicated": True}}
         self.java.search_jobs.return_value = [self.job(9, communicated=True, conversation_id=77)]

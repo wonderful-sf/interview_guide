@@ -132,8 +132,6 @@ public class AuthConfig {
                             .requestMatchers("/api/llm-provider", "/api/llm-provider/**").hasRole("ADMIN")
                             .requestMatchers("/api/rag-chat/sessions", "/api/rag-chat/sessions/**")
                             .hasAnyRole("ADMIN", "CANDIDATE")
-                            .requestMatchers(HttpMethod.POST, "/api/knowledgebase-interviews/sessions")
-                            .hasRole("CANDIDATE")
                             .requestMatchers(HttpMethod.POST, "/api/knowledgebase/query", "/api/knowledgebase/query/stream")
                             .hasAnyRole("ADMIN", "CANDIDATE")
                             .requestMatchers(HttpMethod.GET, "/api/knowledgebase/list", "/api/knowledgebase/categories",
@@ -147,6 +145,10 @@ public class AuthConfig {
                             .requestMatchers("/api/knowledgebase", "/api/knowledgebase/**").hasRole("ADMIN")
                             .requestMatchers(HttpMethod.GET, "/actuator/metrics/**", "/actuator/info").hasRole("ADMIN");
                     if (properties.isSharedWorkspaceEnabled()) {
+                        // 知识库面试仅在共享工作台开启时对求职者开放；关闭时落到 anyRequest().denyAll() 保持拒绝，
+                        // 与前端 Layout.tsx 的门控一致，HR/ADMIN 始终 403。
+                        auth.requestMatchers(HttpMethod.POST, "/api/knowledgebase-interviews/sessions")
+                                .hasRole("CANDIDATE");
                         auth.requestMatchers("/api/**").hasRole("CANDIDATE");
                     }
                     auth.anyRequest().denyAll();
@@ -170,7 +172,7 @@ public class AuthConfig {
     private static boolean matchesInternalToken(AiServiceProperties aiService, String provided) {
         if (!aiService.isTokenEnabled()) return true;
         if (provided == null) return false;
-        return MessageDigest.isEqual(aiService.getInternalToken().getBytes(StandardCharsets.UTF_8),
+        return MessageDigest.isEqual(aiService.trimmedToken().getBytes(StandardCharsets.UTF_8),
                 provided.getBytes(StandardCharsets.UTF_8));
     }
 

@@ -54,7 +54,11 @@ def edited_draft(role: Role, turn: CandidateResumeInput | HrResumeInput,
     merged = dict(draft)
     for request_field, draft_key in fields:
         if request_field in turn.model_fields_set:
-            merged[draft_key] = getattr(turn, request_field)
+            # Java 客户端会把未修改的可选字段显式序列化为 null（仍进入 model_fields_set），
+            # 只有非 None 才视为用户修改，避免用 None 覆写已保存草稿（与首轮 exclude_none 一致）。
+            value = getattr(turn, request_field)
+            if value is not None:
+                merged[draft_key] = value
     return merged
 
 
@@ -149,13 +153,14 @@ async def assistant_events(
 
     creating = snapshot.next == role.creating
     if isinstance(turn, (CandidateResumeInput, HrResumeInput)):
+        # 只要确认携带了岗位，就必须属于本 HR：无论首次确认还是创建失败后重试，都在续跑前拦下，
+        # 否则会在创建节点变成 403 死锁，或静默丢弃用户的修改。
+        if role is HR and turn.decision == "confirm" and turn.job_id is not None and not any(
+                job["id"] == turn.job_id for job in state.get("published_jobs", [])):
+            yield sse("error", {"code": 400,
+                                "message": "所选岗位不在你在招的岗位列表中，请重新选择后再确认。"})
+            return
         if snapshot.interrupts:
-            # 确认卡上改过的岗位必须先校验归属，否则会在创建节点变成 403 并卡住整条会话。
-            if role is HR and turn.job_id is not None and not any(
-                    job["id"] == turn.job_id for job in state.get("published_jobs", [])):
-                yield sse("error", {"code": 400,
-                                    "message": "所选岗位不在你在招的岗位列表中，请重新选择后再确认。"})
-                return
             decision = turn.model_dump(include=role.resume_fields, by_alias=True, exclude_none=True)
             graph_input = Command(resume=decision)
         elif creating and turn.decision == "confirm":

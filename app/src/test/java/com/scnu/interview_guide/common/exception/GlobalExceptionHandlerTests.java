@@ -236,7 +236,8 @@ class GlobalExceptionHandlerTests {
             return org.springframework.http.ResponseEntity.ok("data: ok\n\n");
         }
 
-        @PostMapping("/test-errors/stream-business")
+        /** 同样声明 text/event-stream，验证业务异常也走 JSON 而非冒泡成 406。 */
+        @PostMapping(value = "/test-errors/stream-business", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
         public org.springframework.http.ResponseEntity<Object> streamBusiness() {
             throw new BusinessException(ErrorCode.INTERVIEW_SCHEDULE_NOT_FOUND, "面试日程不存在");
         }
