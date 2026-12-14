@@ -12,6 +12,7 @@ import com.scnu.interview_guide.modules.hireuresume.service.OnlineResumeService;
 import com.scnu.interview_guide.modules.interview.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interview.entity.InterviewSessionEntity;
 import com.scnu.interview_guide.modules.interview.service.InterviewSessionService;
+import com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService;
 import com.scnu.interview_guide.modules.interview.service.InterviewSessionService.CreatedSession;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CategoryDTO;
@@ -50,13 +51,14 @@ class InternalAssistantToolServiceTests {
     @Mock private InterviewSkillService skills;
     @Mock private KnowledgeBaseListService knowledgeBases;
     @Mock private InterviewSessionService interviews;
+    @Mock private InterviewPersistenceService interviewPersistence;
     private InternalAssistantToolService service;
     private CreateInterviewRequest submitted;
 
     @BeforeEach
     void setUp() {
         service = new InternalAssistantToolService(jobs, onlineResumes, resumes, skills,
-                knowledgeBases, interviews, new ObjectMapper());
+                knowledgeBases, interviews, interviewPersistence, new ObjectMapper());
     }
 
     @Test
@@ -166,6 +168,107 @@ class InternalAssistantToolServiceTests {
         assertThat(submitted.resumeText()).contains("Java 开发");
         verify(skills, never()).getAllSkills();
         verifyNoInteractions(resumes);
+    }
+
+    @Test
+    void resumeAnalysisSummaryIsAccountScopedBoundedAndOmitsResumeBody() {
+        var resume = new ResumeEntity();
+        resume.setId(801L);
+        resume.setAccountId(ACCOUNT_ID);
+        resume.setOriginalFilename("candidate.pdf");
+        resume.setAnalyzeStatus("COMPLETED");
+        resume.setResumeText("私人手机号 13800138000");
+        var analysis = new com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity();
+        analysis.setResumeId(801L);
+        analysis.setOverallScore(82);
+        analysis.setContentScore(13);
+        analysis.setStructureScore(12);
+        analysis.setSkillMatchScore(17);
+        analysis.setExpressionScore(8);
+        analysis.setProjectScore(32);
+        analysis.setSummary("摘要".repeat(300));
+        analysis.setStrengthsJson("[\"优势\",\"项目经验\"]");
+        analysis.setSuggestionsJson("[\"建议A\",\"建议B\"]");
+        when(resumes.findRecentFileResumes(ACCOUNT_ID, 5)).thenReturn(List.of(resume));
+        when(resumes.getLatestAnalysis(801L)).thenReturn(Optional.of(analysis));
+
+        var result = service.resumeAnalyses(ACCOUNT_ID, 99);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().resumeId()).isEqualTo(801L);
+        assertThat(result.getFirst().overallScore()).isEqualTo(82);
+        assertThat(result.getFirst().summary()).hasSize(500);
+        assertThat(result.getFirst().suggestions()).containsExactly("建议A", "建议B");
+        assertThat(result.toString()).doesNotContain("13800138000", "私人手机号", "resumeText");
+        verify(resumes).findRecentFileResumes(ACCOUNT_ID, 5);
+        verify(resumes).getLatestAnalysis(801L);
+    }
+
+    @Test
+    void interviewReviewUsesVisibleAccountHistoryAndOnlyReturnsThreeLowScoreSummaries() {
+        var session = new InterviewSessionEntity();
+        session.setSessionId("review-801");
+        session.setAccountId(ACCOUNT_ID);
+        session.setSkillId("java-backend");
+        session.setDifficulty("mid");
+        session.setStatus("EVALUATED");
+        session.setEvaluateStatus("COMPLETED");
+        session.setOverallScore(58);
+        session.setReportJson("""
+                {"sessionId":"review-801","totalQuestions":4,"overallScore":58,
+                 "categoryScores":[],"questionDetails":[
+                   {"questionIndex":1,"question":"题目一","category":"Java","userAnswer":"秘密答案","score":20,"feedback":"需补充原理"},
+                   {"questionIndex":2,"question":"题目二","category":"并发","userAnswer":"秘密答案","score":35,"feedback":"需说明边界"},
+                   {"questionIndex":3,"question":"题目三","category":"JVM","userAnswer":"秘密答案","score":50,"feedback":"需展开解释"},
+                   {"questionIndex":4,"question":"题目四","category":"Spring","userAnswer":"秘密答案","score":59,"feedback":"表达不完整"}],
+                 "overallFeedback":"总体反馈","strengths":["优势"],"improvements":["建议"],
+                 "referenceAnswers":[{"questionIndex":1,"question":"题目一","referenceAnswer":"不可返回的参考答案","keyPoints":[]}]}
+                """);
+        when(interviewPersistence.listVisibleTo(ACCOUNT_ID)).thenReturn(List.of(session));
+        when(skills.getAllSkills()).thenReturn(List.of(JAVA));
+
+        var result = service.interviewReviews(ACCOUNT_ID, 99);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().skillName()).isEqualTo("Java 后端开发");
+        assertThat(result.getFirst().overallScore()).isEqualTo(58);
+        assertThat(result.getFirst().lowScoreQuestions()).hasSize(3)
+                .extracting("score").containsExactly(20, 35, 50);
+        assertThat(result.toString()).doesNotContain("秘密答案", "不可返回的参考答案");
+        verify(interviewPersistence).listVisibleTo(ACCOUNT_ID);
+    }
+
+    @Test
+    void emptyCandidateHistoriesStayEmptyAndKeepTheRequestedAccountScope() {
+        when(resumes.findRecentFileResumes(ACCOUNT_ID, 1)).thenReturn(List.of());
+        when(interviewPersistence.listVisibleTo(ACCOUNT_ID)).thenReturn(List.of());
+
+        assertThat(service.resumeAnalyses(ACCOUNT_ID, 0)).isEmpty();
+        assertThat(service.interviewReviews(ACCOUNT_ID, 0)).isEmpty();
+
+        verify(resumes).findRecentFileResumes(ACCOUNT_ID, 1);
+        verify(interviewPersistence).listVisibleTo(ACCOUNT_ID);
+        verifyNoInteractions(skills);
+    }
+
+    @Test
+    void interviewReviewListIsCappedAtTenRows() {
+        var sessions = java.util.stream.IntStream.rangeClosed(1, 12)
+                .mapToObj(index -> {
+                    var session = new InterviewSessionEntity();
+                    session.setSessionId("review-" + index);
+                    session.setSkillId(JAVA.id());
+                    return session;
+                }).toList();
+        when(interviewPersistence.listVisibleTo(ACCOUNT_ID)).thenReturn(sessions);
+        when(skills.getAllSkills()).thenReturn(List.of(JAVA));
+
+        var result = service.interviewReviews(ACCOUNT_ID, 100);
+
+        assertThat(result).hasSize(10);
+        assertThat(result.getFirst().sessionId()).isEqualTo("review-1");
+        assertThat(result.getLast().sessionId()).isEqualTo("review-10");
+        verify(interviewPersistence).listVisibleTo(ACCOUNT_ID);
     }
 
     private void stubCreation(String filename) {

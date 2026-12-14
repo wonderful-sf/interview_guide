@@ -16,6 +16,8 @@ from app.modules.assistants.schemas import (
     MockInterviewRequest,
     MockInterviewResult,
     ProfileContext,
+    ResumeAnalysisSummary,
+    InterviewReview,
 )
 
 T = TypeVar("T")
@@ -31,6 +33,22 @@ class JavaAssistantClient:
     ) -> ProfileContext:
         return await self._request(
             "GET", f"/candidates/{account_id}/profile-context", ProfileContext, request_id, timeout,
+        )
+
+    async def get_resume_analyses(
+        self, account_id: int, *, limit: int = 3, request_id: str, timeout: float = 5,
+    ) -> list[ResumeAnalysisSummary]:
+        return await self._request(
+            "GET", f"/candidates/{account_id}/resume-analyses", list[ResumeAnalysisSummary], request_id, timeout,
+            params={"limit": min(5, max(1, limit))},
+        )
+
+    async def get_interview_reviews(
+        self, account_id: int, *, limit: int = 5, request_id: str, timeout: float = 5,
+    ) -> list[InterviewReview]:
+        return await self._request(
+            "GET", f"/candidates/{account_id}/interview-reviews", list[InterviewReview], request_id, timeout,
+            params={"limit": min(10, max(1, limit))},
         )
 
     async def search_jobs(

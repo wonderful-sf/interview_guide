@@ -5,12 +5,18 @@ import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.modules.assistant.dto.AssistantMockInterviewRequest;
 import com.scnu.interview_guide.modules.assistant.dto.AssistantMockInterviewResult;
 import com.scnu.interview_guide.modules.assistant.dto.CandidateProfileContext;
+import com.scnu.interview_guide.modules.assistant.dto.CandidateInterviewReviewSummary;
+import com.scnu.interview_guide.modules.assistant.dto.CandidateInterviewReviewSummary.LowScoreQuestion;
+import com.scnu.interview_guide.modules.assistant.dto.CandidateResumeAnalysisSummary;
 import com.scnu.interview_guide.modules.assistant.dto.CandidateProfileContext.OnlineResume;
 import com.scnu.interview_guide.modules.assistant.dto.CandidateProfileContext.PresetSkill;
 import com.scnu.interview_guide.modules.hireujob.dto.JobView;
 import com.scnu.interview_guide.modules.hireujob.service.HireUJobService;
 import com.scnu.interview_guide.modules.hireuresume.service.OnlineResumeService;
 import com.scnu.interview_guide.modules.interview.dto.CreateInterviewRequest;
+import com.scnu.interview_guide.modules.interview.dto.InterviewReportDTO;
+import com.scnu.interview_guide.modules.interview.entity.InterviewSessionEntity;
+import com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService;
 import com.scnu.interview_guide.modules.interview.service.InterviewSessionService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.CategoryDTO;
@@ -18,6 +24,8 @@ import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.Sk
 import com.scnu.interview_guide.modules.knowledgebase.dto.KnowledgeBaseListItemDTO;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseListService;
 import com.scnu.interview_guide.modules.resume.dto.ResumeFileDTO;
+import com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity;
+import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
 import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,7 +33,9 @@ import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 
@@ -44,6 +54,7 @@ public class InternalAssistantToolService {
     private final InterviewSkillService skills;
     private final KnowledgeBaseListService knowledgeBases;
     private final InterviewSessionService interviews;
+    private final InterviewPersistenceService interviewPersistence;
     private final ObjectMapper json;
 
     /** 汇总活跃求职者的简历摘要与可用的面试、知识库资源。 */
@@ -56,6 +67,91 @@ public class InternalAssistantToolService {
         var completed = knowledgeBases.listKnowledgeBases("COMPLETED", "time").stream()
                 .map(KnowledgeBaseListItemDTO::id).toList();
         return new CandidateProfileContext(onlineResume, uploaded, presets, completed);
+    }
+
+    /** 返回账号本人最近的文件简历及每份简历的最新分析摘要。 */
+    public List<CandidateResumeAnalysisSummary> resumeAnalyses(Long accountId, int limit) {
+        int boundedLimit = Math.clamp(limit, 1, 5);
+        return resumes.findRecentFileResumes(accountId, boundedLimit).stream()
+                .map(this::resumeAnalysis)
+                .toList();
+    }
+
+    /** 返回现有可见性规则允许该账号读取的近期模拟面试复盘。 */
+    public List<CandidateInterviewReviewSummary> interviewReviews(Long accountId, int limit) {
+        int boundedLimit = Math.clamp(limit, 1, 10);
+        List<InterviewSessionEntity> visibleSessions = interviewPersistence.listVisibleTo(accountId).stream()
+                .limit(boundedLimit)
+                .toList();
+        if (visibleSessions.isEmpty()) return List.of();
+        Map<String, String> skillNames = skills.getAllSkills().stream()
+                .collect(java.util.stream.Collectors.toMap(SkillDTO::id, SkillDTO::name, (first, ignored) -> first));
+        skillNames.put(CUSTOM_SKILL_ID, CUSTOM_SKILL_NAME);
+        return visibleSessions.stream()
+                .map(session -> interviewReview(session, skillNames))
+                .toList();
+    }
+
+    private CandidateResumeAnalysisSummary resumeAnalysis(ResumeEntity resume) {
+        ResumeAnalysisEntity analysis = resumes.getLatestAnalysis(resume.getId()).orElse(null);
+        if (analysis == null) {
+            return new CandidateResumeAnalysisSummary(resume.getId(), clean(resume.getOriginalFilename(), 180),
+                    resume.getAnalyzeStatus(), null, null, null, null, null, null, null, List.of(), List.of(), null);
+        }
+        return new CandidateResumeAnalysisSummary(resume.getId(), clean(resume.getOriginalFilename(), 180),
+                resume.getAnalyzeStatus(), analysis.getOverallScore(), analysis.getContentScore(),
+                analysis.getStructureScore(), analysis.getSkillMatchScore(), analysis.getExpressionScore(),
+                analysis.getProjectScore(), clean(analysis.getSummary(), 500),
+                readShortList(analysis.getStrengthsJson(), 4, 120, 500),
+                readShortList(analysis.getSuggestionsJson(), 5, 140, 700), analysis.getAnalyzedAt());
+    }
+
+    private CandidateInterviewReviewSummary interviewReview(InterviewSessionEntity session, Map<String, String> skillNames) {
+        InterviewReportDTO report = session.getReportJson() == null || session.getReportJson().isBlank()
+                ? null : json.readValue(session.getReportJson(), InterviewReportDTO.class);
+        List<LowScoreQuestion> lowScores = report == null || report.questionDetails() == null ? List.of()
+                : report.questionDetails().stream()
+                .filter(question -> question.score() < 60)
+                .sorted(Comparator.comparingInt(InterviewReportDTO.QuestionEvaluation::score))
+                .limit(3)
+                .map(question -> new LowScoreQuestion(clean(question.category(), 60),
+                        clean(question.question(), 220), question.score(), clean(question.feedback(), 180)))
+                .toList();
+        return new CandidateInterviewReviewSummary(session.getSessionId(),
+                skillNames.getOrDefault(session.getSkillId(), clean(session.getSkillId(), 100)),
+                session.getDifficulty(), session.getStatus(), session.getEvaluateStatus(),
+                report == null ? session.getOverallScore() : Integer.valueOf(report.overallScore()),
+                report == null ? null : clean(report.overallFeedback(), 420),
+                report == null || report.strengths() == null ? List.of() : cleanList(report.strengths(), 3, 110, 360),
+                report == null || report.improvements() == null ? List.of()
+                        : cleanList(report.improvements(), 4, 110, 440),
+                lowScores, session.getCreatedAt());
+    }
+
+    private List<String> readShortList(String value, int maxItems, int itemLength, int totalLength) {
+        if (value == null || value.isBlank()) return List.of();
+        return cleanList(Arrays.asList(json.readValue(value, String[].class)), maxItems, itemLength, totalLength);
+    }
+
+    private List<String> cleanList(List<String> values, int maxItems, int itemLength, int totalLength) {
+        List<String> result = new ArrayList<>();
+        int remaining = totalLength;
+        for (String value : values) {
+            if (result.size() >= maxItems || remaining <= 0) break;
+            String item = clean(value, Math.min(itemLength, remaining));
+            if (item != null) {
+                result.add(item);
+                remaining -= item.length();
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private String clean(String value, int maxLength) {
+        if (value == null) return null;
+        String normalized = value.replaceAll("\\s+", " ").strip();
+        if (normalized.isEmpty()) return null;
+        return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength);
     }
 
     /** 在事务外准备方向和简历，复用文字面试创建与请求幂等。 */

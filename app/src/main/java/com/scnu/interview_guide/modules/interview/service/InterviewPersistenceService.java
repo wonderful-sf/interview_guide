@@ -68,9 +68,11 @@ public class InterviewPersistenceService {
         }
     }
 
-    /** 保留通用练习，只返回账号自己的简历关联面试。 */
+    /** 按账号读取面试；仅共享工作台允许兼容可见的旧会话。 */
     public List<InterviewSessionEntity> listVisibleTo(Long accountId) {
-        return sessions.selectList(visibleTo(accountId).orderByDesc(InterviewSessionEntity::getCreatedAt));
+        var scope = auth.isSharedWorkspaceEnabled() ? visibleTo(accountId)
+                : new LambdaQueryWrapper<InterviewSessionEntity>().eq(InterviewSessionEntity::getAccountId, accountId);
+        return sessions.selectList(scope.orderByDesc(InterviewSessionEntity::getCreatedAt));
     }
 
     private LambdaQueryWrapper<InterviewSessionEntity> visibleTo(Long accountId) {

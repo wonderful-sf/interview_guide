@@ -128,6 +128,18 @@ public class ResumePersistenceService {
         return resumeMapper.selectList(forAccount(accountId));
     }
 
+    /** 查询指定账号最近上传的文件简历，仅投影助手摘要所需字段。 */
+    public List<ResumeEntity> findRecentFileResumes(Long accountId, int limit) {
+        int boundedLimit = Math.clamp(limit, 1, 5);
+        return resumeMapper.selectList(forAccount(accountId)
+                .select(ResumeEntity::getId, ResumeEntity::getOriginalFilename,
+                        ResumeEntity::getAnalyzeStatus, ResumeEntity::getUploadedAt)
+                .isNotNull(ResumeEntity::getStorageKey)
+                .ne(ResumeEntity::getStorageKey, "")
+                .orderByDesc(ResumeEntity::getUploadedAt, ResumeEntity::getId)
+                .last("LIMIT " + boundedLimit));
+    }
+
     /** 文件选择仅查询标识与名称。 */
     public List<ResumeEntity> findFiles(Long accountId) {
         return resumeMapper.selectList(filesByAccount(accountId));

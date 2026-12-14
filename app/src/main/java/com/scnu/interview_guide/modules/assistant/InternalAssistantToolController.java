@@ -6,6 +6,8 @@ import com.scnu.interview_guide.modules.assistant.dto.AssistantJobSummary;
 import com.scnu.interview_guide.modules.assistant.dto.AssistantMockInterviewRequest;
 import com.scnu.interview_guide.modules.assistant.dto.AssistantMockInterviewResult;
 import com.scnu.interview_guide.modules.assistant.dto.CandidateProfileContext;
+import com.scnu.interview_guide.modules.assistant.dto.CandidateInterviewReviewSummary;
+import com.scnu.interview_guide.modules.assistant.dto.CandidateResumeAnalysisSummary;
 import com.scnu.interview_guide.modules.assistant.dto.HrConversationRequest;
 import com.scnu.interview_guide.modules.assistant.service.HrAssistantToolService;
 import com.scnu.interview_guide.modules.assistant.service.InternalAssistantToolService;
@@ -61,6 +63,18 @@ public class InternalAssistantToolController {
     @GetMapping("/candidates/{accountId}/profile-context")
     public Result<CandidateProfileContext> profileContext(@PathVariable Long accountId) {
         return Result.success(tools.profileContext(accountId));
+    }
+
+    @GetMapping("/candidates/{accountId}/resume-analyses")
+    public Result<List<CandidateResumeAnalysisSummary>> resumeAnalyses(
+            @PathVariable Long accountId, @RequestParam(defaultValue = "3") int limit) {
+        return Result.success(tools.resumeAnalyses(accountId, limit));
+    }
+
+    @GetMapping("/candidates/{accountId}/interview-reviews")
+    public Result<List<CandidateInterviewReviewSummary>> interviewReviews(
+            @PathVariable Long accountId, @RequestParam(defaultValue = "5") int limit) {
+        return Result.success(tools.interviewReviews(accountId, limit));
     }
 
     @PostMapping("/mock-interviews")

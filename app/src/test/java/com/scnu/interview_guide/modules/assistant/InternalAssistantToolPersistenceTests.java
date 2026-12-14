@@ -5,6 +5,7 @@ import com.scnu.interview_guide.modules.assistant.entity.AssistantSessionEntity;
 import com.scnu.interview_guide.modules.assistant.entity.AssistantTurnEntity;
 import com.scnu.interview_guide.modules.assistant.mapper.AssistantSessionMapper;
 import com.scnu.interview_guide.modules.assistant.mapper.AssistantTurnMapper;
+import com.scnu.interview_guide.modules.assistant.service.InternalAssistantToolService;
 import com.scnu.interview_guide.modules.hireujob.dto.JobView;
 import com.scnu.interview_guide.modules.hireujob.enums.EmploymentType;
 import com.scnu.interview_guide.modules.hireujob.service.HireUJobService;
@@ -27,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(properties = {
         "app.resume.analysis.enabled=false", "app.interview.evaluation.enabled=false",
         "app.embedding.enabled=true",
+        "app.auth.shared-workspace-enabled=false",
         "app.storage.access-key=test-access",
         "app.storage.secret-key=test-secret"
 })
@@ -38,6 +40,7 @@ class InternalAssistantToolPersistenceTests {
     @Autowired private ResumePersistenceService resumes;
     @Autowired private AssistantSessionMapper sessions;
     @Autowired private AssistantTurnMapper turns;
+    @Autowired private InternalAssistantToolService assistantTools;
 
     @Test
     void postgresFiltersOutNewerIneligibleJobsBeforeApplyingLimit() {
@@ -71,6 +74,14 @@ class InternalAssistantToolPersistenceTests {
                 .isInstanceOf(BusinessException.class);
         assertThat(interviews.listVisibleTo(other)).extracting(InterviewSessionEntity::getSessionId)
                 .doesNotContain(created.getSessionId());
+        assertThat(assistantTools.interviewReviews(other, 5)).extracting("sessionId")
+                .doesNotContain(created.getSessionId());
+        var legacyWithoutOwner = interviews.create(null, new CreateInterviewRequest("legacy", 3, null, false,
+                "system-design", "mid", null, null, null, true), "", List.of());
+        assertThat(interviews.listVisibleTo(other)).extracting(InterviewSessionEntity::getSessionId)
+                .doesNotContain(legacyWithoutOwner.getSessionId());
+        assertThat(assistantTools.interviewReviews(other, 5)).extracting("sessionId")
+                .doesNotContain(legacyWithoutOwner.getSessionId());
         var legacy = interviews.create(owner, new CreateInterviewRequest("",
                 6, null, false, "system-design", "mid", null, null, null), "", List.of());
         // 新规则：登录求职者创建的会话一律写入归属，其他求职者同样无法访问。
@@ -119,6 +130,27 @@ class InternalAssistantToolPersistenceTests {
         assertThat(file.getResumeText()).isNull();
     }
 
+    @Test
+    void assistantResumeReportsAreLimitedToTheRequestedAccountAndNeverExposeResumeText() {
+        long owner = account("phase1-report-owner", "CANDIDATE", true);
+        long other = account("phase1-report-other", "CANDIDATE", true);
+        LocalDateTime now = LocalDateTime.now();
+        long older = upload(owner, "older-report.pdf", "resume/older-report", now.minusDays(1));
+        long latest = upload(owner, "latest-report.pdf", "resume/latest-report", now);
+        long foreign = upload(other, "foreign-report.pdf", "resume/foreign-report", now.plusDays(1));
+        addResumeAnalysis(older, 60);
+        addResumeAnalysis(latest, 88);
+        addResumeAnalysis(foreign, 99);
+
+        var reports = assistantTools.resumeAnalyses(owner, 99);
+
+        assertThat(reports).hasSize(2)
+                .extracting("resumeId").containsExactly(latest, older);
+        assertThat(reports.getFirst().overallScore()).isEqualTo(88);
+        assertThat(reports.toString()).doesNotContain("foreign-report.pdf", "测试简历正文", "resumeText");
+        assertThat(assistantTools.resumeAnalyses(owner, 0)).hasSize(1);
+    }
+
     private long account(String username, String role, boolean enabled) {
         return jdbc.queryForObject("""
                 INSERT INTO hireu_accounts (username, password_hash, nickname, role, enabled)
@@ -139,5 +171,14 @@ class InternalAssistantToolPersistenceTests {
                 INSERT INTO resumes (account_id, file_hash, original_filename, storage_key, uploaded_at, resume_text)
                 VALUES (?, ?, ?, ?, ?, '测试简历正文') RETURNING id
                 """, Long.class, owner, filename, filename, fileKey, uploadedAt);
+    }
+
+    private void addResumeAnalysis(long resumeId, int score) {
+        jdbc.update("""
+                INSERT INTO resume_analyses (resume_id, overall_score, content_score, structure_score,
+                    skill_match_score, expression_score, project_score, summary, strengths_json,
+                    suggestions_json, analyzed_at)
+                VALUES (?, ?, 10, 10, 10, 10, 10, '测试摘要', '[\"有条理\"]', '[\"补充成果\"]', CURRENT_TIMESTAMP)
+                """, resumeId, score);
     }
 }

@@ -22,6 +22,7 @@ import com.scnu.interview_guide.modules.hireuresume.service.OnlineResumeService;
 import com.scnu.interview_guide.modules.interview.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interview.entity.InterviewSessionEntity;
 import com.scnu.interview_guide.modules.interview.service.InterviewSessionService;
+import com.scnu.interview_guide.modules.interview.service.InterviewPersistenceService;
 import com.scnu.interview_guide.modules.interview.service.InterviewSessionService.CreatedSession;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService;
 import com.scnu.interview_guide.modules.interview.skill.InterviewSkillService.SkillDTO;
@@ -29,6 +30,7 @@ import com.scnu.interview_guide.modules.knowledgebase.dto.KnowledgeBaseListItemD
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
 import com.scnu.interview_guide.modules.knowledgebase.service.KnowledgeBaseListService;
 import com.scnu.interview_guide.modules.resume.entity.ResumeEntity;
+import com.scnu.interview_guide.modules.resume.entity.ResumeAnalysisEntity;
 import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,6 +77,7 @@ class InternalAssistantToolControllerTests {
     @MockitoBean private InterviewSkillService skills;
     @MockitoBean private KnowledgeBaseListService knowledgeBases;
     @MockitoBean private InterviewSessionService interviews;
+    @MockitoBean private InterviewPersistenceService interviewPersistence;
     @MockitoBean private HrAssistantToolService hrTools;
     @MockitoBean private HireUConversationService conversations;
 
@@ -223,6 +226,81 @@ class InternalAssistantToolControllerTests {
                 .andExpect(content().string(not(containsString("private-wechat"))))
                 .andExpect(content().string(not(containsString("附件正文"))));
         verify(knowledgeBases).listKnowledgeBases("COMPLETED", "time");
+    }
+
+    @Test
+    void resumeAnalysisEndpointClampsLimitAndSerializesOnlySafeSummaryFields() throws Exception {
+        var resume = new ResumeEntity();
+        resume.setId(5L);
+        resume.setAccountId(2L);
+        resume.setOriginalFilename("candidate.pdf");
+        resume.setAnalyzeStatus("COMPLETED");
+        resume.setResumeText("个人手机号 13800000000 和完整简历正文");
+        when(resumes.findRecentFileResumes(2L, 5)).thenReturn(List.of(resume));
+        var analysis = new ResumeAnalysisEntity();
+        analysis.setOverallScore(81);
+        analysis.setContentScore(12);
+        analysis.setStructureScore(13);
+        analysis.setSkillMatchScore(16);
+        analysis.setExpressionScore(8);
+        analysis.setProjectScore(32);
+        analysis.setSummary("项目结果清楚");
+        analysis.setStrengthsJson("[\"项目经验\"]");
+        analysis.setSuggestionsJson("[\"量化成果\"]");
+        when(resumes.getLatestAnalysis(5L)).thenReturn(Optional.of(analysis));
+
+        mvc.perform(get(TOOLS + "/candidates/2/resume-analyses").param("limit", "99"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].resumeId").value(5))
+                .andExpect(jsonPath("$.data[0].overallScore").value(81))
+                .andExpect(jsonPath("$.data[0].suggestions[0]").value("量化成果"))
+                .andExpect(content().string(not(containsString("13800000000"))))
+                .andExpect(content().string(not(containsString("完整简历正文"))))
+                .andExpect(content().string(not(containsString("resumeText"))))
+                .andExpect(content().string(not(containsString("phone"))));
+        verify(resumes).findRecentFileResumes(2L, 5);
+        verify(resumes).getLatestAnalysis(5L);
+    }
+
+    @Test
+    void interviewReviewEndpointUsesAccountVisibleHistoryAndClampsLimit() throws Exception {
+        var session = new InterviewSessionEntity();
+        session.setSessionId("review-2");
+        session.setAccountId(2L);
+        session.setSkillId("system-design");
+        session.setDifficulty("mid");
+        session.setStatus("EVALUATED");
+        session.setEvaluateStatus("COMPLETED");
+        session.setOverallScore(57);
+        session.setReportJson("""
+                {"sessionId":"review-2","totalQuestions":1,"overallScore":57,
+                 "categoryScores":[],"questionDetails":[
+                   {"questionIndex":1,"question":"如何做容量规划？","category":"架构","userAnswer":"私密答案","score":32,"feedback":"需要补充估算步骤"}],
+                 "overallFeedback":"结构清楚","strengths":["表达清晰"],"improvements":["补足估算"],
+                 "referenceAnswers":[{"questionIndex":1,"question":"如何做容量规划？","referenceAnswer":"参考答案秘密","keyPoints":[]}]}
+                """);
+        when(interviewPersistence.listVisibleTo(2L)).thenReturn(List.of(session));
+        when(skills.getAllSkills()).thenReturn(List.of(preset()));
+
+        mvc.perform(get(TOOLS + "/candidates/2/interview-reviews").param("limit", "99"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].sessionId").value("review-2"))
+                .andExpect(jsonPath("$.data[0].skillName").value("系统设计"))
+                .andExpect(jsonPath("$.data[0].lowScoreQuestions[0].score").value(32))
+                .andExpect(content().string(not(containsString("私密答案"))))
+                .andExpect(content().string(not(containsString("参考答案秘密"))));
+        verify(interviewPersistence).listVisibleTo(2L);
+    }
+
+    @Test
+    void emptyReviewHistoryReturnsAnEmptyList() throws Exception {
+        when(interviewPersistence.listVisibleTo(2L)).thenReturn(List.of());
+
+        mvc.perform(get(TOOLS + "/candidates/2/interview-reviews"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
+        verify(interviewPersistence).listVisibleTo(2L);
+        verifyNoInteractions(skills);
     }
 
     @Test

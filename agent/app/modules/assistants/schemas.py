@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -99,6 +100,43 @@ class ProfileContext(WireModel):
     latest_uploaded_resume: ResumeFile | None = None
     preset_skills: list[PresetSkill] = Field(default_factory=list)
     completed_kb_ids: list[int] = Field(default_factory=list)
+
+
+class ResumeAnalysisSummary(WireModel):
+    resume_id: int
+    filename: str
+    analyze_status: str | None = None
+    overall_score: int | None = None
+    content_score: int | None = None
+    structure_score: int | None = None
+    skill_match_score: int | None = None
+    expression_score: int | None = None
+    project_score: int | None = None
+    summary: str | None = None
+    strengths: list[str] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+    analyzed_at: datetime | None = None
+
+
+class LowScoreQuestion(WireModel):
+    category: str | None = None
+    question: str
+    score: int | None = None
+    feedback: str | None = None
+
+
+class InterviewReview(WireModel):
+    session_id: str
+    skill_name: str | None = None
+    difficulty: str | None = None
+    status: str | None = None
+    evaluate_status: str | None = None
+    overall_score: int | None = None
+    overall_feedback: str | None = None
+    strengths: list[str] = Field(default_factory=list)
+    improvements: list[str] = Field(default_factory=list)
+    low_score_questions: list[LowScoreQuestion] = Field(default_factory=list)
+    created_at: datetime | None = None
 
 
 class JobSummary(WireModel):
