@@ -124,6 +124,8 @@ public class AuthConfig {
                             .requestMatchers(HttpMethod.POST, "/api/assistant/sessions/{id}/messages/stream",
                                     "/api/assistant/sessions/{id}/confirm/stream")
                             .hasAnyRole("HR", "CANDIDATE")
+                            .requestMatchers("/api/assistant/memories", "/api/assistant/memories/**")
+                            .hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers("/api/assistant/sessions", "/api/assistant/sessions/**")
                             .hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers("/api/interview/sessions/{id:[a-f0-9]{16}}",

@@ -8,6 +8,8 @@ import com.scnu.interview_guide.modules.interview.service.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
+import org.springframework.http.codec.ServerSentEvent;
+import reactor.core.publisher.Flux;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +22,7 @@ public class InterviewController {
     private final InterviewSessionService sessions;
     private final InterviewHistoryService history;
     private final InterviewPersistenceService persistence;
+    private final AdaptiveInterviewService adaptive;
 
     @GetMapping
     public Result<List<SessionListItemDTO>> list(@AuthenticationPrincipal AccountPrincipal account) {
@@ -32,6 +35,30 @@ public class InterviewController {
     public Result<InterviewSessionDTO> create(@AuthenticationPrincipal AccountPrincipal account,
                                               @Valid @RequestBody CreateInterviewRequest request) {
         return Result.success(sessions.createSession(account.id(), request));
+    }
+
+    @PostMapping(value = "/adaptive", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> createAdaptive(@AuthenticationPrincipal AccountPrincipal account,
+            @Valid @RequestBody AdaptiveInterviewRequest request) {
+        return adaptive.create(account.id(), request);
+    }
+
+    @PostMapping(value = "/{id}/adaptive/turns", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> adaptiveTurn(@AuthenticationPrincipal AccountPrincipal account,
+            @PathVariable String id, @Valid @RequestBody AdaptiveTurnRequest request) {
+        return adaptive.submit(account.id(), id, request);
+    }
+
+    @PostMapping(value = "/{id}/adaptive/finish", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> adaptiveFinish(@AuthenticationPrincipal AccountPrincipal account,
+            @PathVariable String id, @Valid @RequestBody AdaptiveTurnRequest request) {
+        return adaptive.finish(account.id(), id, request);
+    }
+
+    @GetMapping("/{id}/adaptive")
+    public Result<Map<String,Object>> adaptiveDetail(@AuthenticationPrincipal AccountPrincipal account,
+            @PathVariable String id) {
+        return Result.success(adaptive.detail(account.id(), id));
     }
 
     @GetMapping("/{id}")

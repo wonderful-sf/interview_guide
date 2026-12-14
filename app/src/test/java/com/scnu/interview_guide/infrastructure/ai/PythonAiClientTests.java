@@ -32,6 +32,7 @@ class PythonAiClientTests {
     private final AtomicReference<String> recordedAuthorization = new AtomicReference<>();
     private final AtomicReference<String> recordedRequestId = new AtomicReference<>();
     private final AtomicReference<String> recordedInternalToken = new AtomicReference<>();
+    private final AtomicReference<String> recordedPath = new AtomicReference<>();
     private HttpServer server;
     private PythonAiClient client;
     private AiServiceProperties service;
@@ -74,6 +75,44 @@ class PythonAiClientTests {
 
         assertThat(client.embeddingConfigured()).isTrue();
         assertThat(recordedAuthorization.get()).isNull();
+        assertThat(recordedRequestId.get()).isNotBlank();
+    }
+
+    @Test
+    void genericInternalRequestUsesTheConfiguredInternalTokenAndRejectsNonInternalPaths() {
+        service.setInternalToken("local-test-token");
+        server.createContext("/internal/v1/ai/interviewer/sessions",
+                exchange -> reply(exchange, 200, "{\"sessionId\":\"adaptive-1\"}"));
+
+        JsonNode response = client.internalRequest(org.springframework.http.HttpMethod.POST,
+                "/internal/v1/ai/interviewer/sessions", Map.of("mode", "ADAPTIVE"), JsonNode.class);
+
+        assertThat(response.path("sessionId").asText()).isEqualTo("adaptive-1");
+        assertThat(recordedBody.get().path("mode").asText()).isEqualTo("ADAPTIVE");
+        assertThat(recordedInternalToken.get()).isEqualTo("local-test-token");
+        assertThat(recordedRequestId.get()).isNotBlank();
+        assertThatThrownBy(() -> client.internalRequest(org.springframework.http.HttpMethod.GET,
+                "/api/private", null, JsonNode.class)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void genericInternalStreamPreservesEventNamesAndJsonData() {
+        service.setInternalToken("local-test-token");
+        server.createContext("/internal/v1/ai/interviewer/submit-stream", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            reply(exchange, 200, "event: stage\ndata: {\"stage\":\"EVALUATE\"}\n\n"
+                    + "event: chunk\ndata: {\"text\":\"追问\"}\n\n"
+                    + "event: done\ndata: {\"sessionId\":\"adaptive-1\"}\n\n");
+        });
+
+        var frames = client.internalStream("/internal/v1/ai/interviewer/submit-stream",
+                Map.of("sessionId", "adaptive-1", "answer", "合成回答"))
+                .collectList().block(Duration.ofSeconds(5));
+
+        assertThat(frames).extracting(frame -> frame.event()).containsExactly("stage", "chunk", "done");
+        assertThat(frames.get(1).data().path("text").asText()).isEqualTo("追问");
+        assertThat(recordedBody.get().path("answer").asText()).isEqualTo("合成回答");
+        assertThat(recordedInternalToken.get()).isEqualTo("local-test-token");
         assertThat(recordedRequestId.get()).isNotBlank();
     }
 
@@ -230,6 +269,7 @@ class PythonAiClientTests {
             recordedBody.set(requestBody.length == 0 ? null : json.readTree(requestBody));
             recordedAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             recordedRequestId.set(exchange.getRequestHeaders().getFirst("X-Request-Id"));
+            recordedPath.set(exchange.getRequestURI().getPath());
             recordedInternalToken.set(exchange.getRequestHeaders().getFirst(PythonAiClient.INTERNAL_TOKEN_HEADER));
             byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
             if (!exchange.getResponseHeaders().containsKey("Content-Type")) {

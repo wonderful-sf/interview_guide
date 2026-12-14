@@ -80,6 +80,62 @@ public class PythonAiClient {
         return post(generation, "/internal/v1/ai/" + operation, request, type);
     }
 
+    /** 通过已校验的内部路径调用 Python JSON 接口，供新增 AI 模块复用统一令牌和错误处理。 */
+    public <T> T internalRequest(HttpMethod method, String path, Object input, Class<T> type) {
+        requireInternalPath(path);
+        return exchange(generation, method, path, input, type, false);
+    }
+
+    /** 调用 Python 内部流式接口并保留 SSE 事件名与 JSON 数据。 */
+    public Flux<ServerSentEvent<JsonNode>> internalStream(String path, Object body) {
+        requireInternalPath(path);
+        return Flux.defer(() -> {
+            String requestId = UUID.randomUUID().toString();
+            Duration timeout = properties.getTextGenerationTimeout();
+            var request = streams.post().uri(path).header("X-Request-Id", requestId);
+            if (service.isTokenEnabled()) request.header(INTERNAL_TOKEN_HEADER, service.trimmedToken());
+            return request.contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_EVENT_STREAM)
+                    .bodyValue(body).retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful(), response ->
+                            DataBufferUtils.join(DataBufferUtils.takeUntilByteCount(
+                                            response.bodyToFlux(DataBuffer.class), ERROR_BODY_LIMIT))
+                                    .map(buffer -> {
+                                        try {
+                                            byte[] bytes = new byte[buffer.readableByteCount()];
+                                            buffer.read(bytes);
+                                            return bytes;
+                                        } finally {
+                                            DataBufferUtils.release(buffer);
+                                        }
+                                    })
+                                    .defaultIfEmpty(new byte[0])
+                                    .map(bytes -> upstreamFailure(requestId, path, response.statusCode().value(), bytes)))
+                    .bodyToFlux(new ParameterizedTypeReference<ServerSentEvent<String>>() {})
+                    .timeout(timeout.plus(RESPONSE_MARGIN))
+                    .map(event -> {
+                        try {
+                            JsonNode data = event.data() == null || event.data().isBlank()
+                                    ? null : json.readTree(event.data());
+                            var frame = ServerSentEvent.<JsonNode>builder(data);
+                            if (event.event() != null) frame.event(event.event());
+                            if (event.id() != null) frame.id(event.id());
+                            if (event.retry() != null) frame.retry(event.retry());
+                            return frame.build();
+                        } catch (Exception error) {
+                            throw new IllegalStateException("Python AI 返回无效的流式 JSON", error);
+                        }
+                    })
+                    .doOnError(error -> log.warn("Python AI 内部流式请求失败: requestId={}, path={}", requestId, path, error));
+        });
+    }
+
+    private static void requireInternalPath(String path) {
+        Assert.hasText(path, "Python AI 内部路径不能为空");
+        Assert.isTrue(path.startsWith("/internal/v1/") && !path.contains("..")
+                        && !path.contains("?") && !path.contains("#"),
+                "Python AI 路径必须是固定的内部 API 路径");
+    }
+
     /** 读取知识库回答的 SSE，只有明确结束才允许上层提交成功消息。 */
     public Flux<String> streamKnowledgeAnswer(Map<String, ?> input) {
         return Flux.defer(() -> {

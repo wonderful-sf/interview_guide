@@ -5,6 +5,7 @@ import { AuthProvider, ROLE_HOME, useAuth } from './auth/AuthContext';
 import type { Role } from './api/auth';
 import { useEffect, useState, Suspense, lazy } from 'react';
 import { historyApi, type InterviewDetail } from './api/history';
+import { interviewApi } from './api/interview';
 import type { Difficulty } from './hooks/useInterviewConfig';
 import type { CategoryDTO } from './api/skill';
 import { Loader2 } from 'lucide-react';
@@ -15,6 +16,7 @@ const BatchUploadPage = lazy(() => import('./pages/BatchUploadPage'));
 const HistoryList = lazy(() => import('./pages/HistoryPage'));
 const ResumeDetailPage = lazy(() => import('./pages/ResumeDetailPage'));
 const Interview = lazy(() => import('./pages/InterviewPage'));
+const AdaptiveInterviewPage = lazy(() => import('./pages/AdaptiveInterviewPage'));
 const InterviewHistoryPage = lazy(() => import('./pages/InterviewHistoryPage'));
 const KnowledgeBaseQueryPage = lazy(() => import('./pages/KnowledgeBaseQueryPage'));
 const KnowledgeBaseManagePage = lazy(() => import('./pages/KnowledgeBaseManagePage'));
@@ -87,6 +89,7 @@ interface InterviewEntryState {
     skillId?: string;
     difficulty?: Difficulty;
     questionCount?: number;
+    mode?: 'STATIC' | 'ADAPTIVE';
     customCategories?: CategoryDTO[];
     jdText?: string;
   };
@@ -105,6 +108,19 @@ function InterviewWrapper() {
   const [resumeText, setResumeText] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const effectiveResumeId = entryState.resumeId;
+  const resumeSessionId = activeSessionId ?? entryState.sessionIdToResume;
+  const [resolvedMode, setResolvedMode] = useState<'STATIC' | 'ADAPTIVE' | null>(entryState.interviewConfig?.mode ?? null);
+  const [modeError, setModeError] = useState('');
+
+  useEffect(() => {
+    if (!resumeSessionId || entryState.interviewConfig?.mode) return;
+    let cancelled = false;
+    setResolvedMode(null);
+    void interviewApi.getSession(resumeSessionId).then(value => {
+      if (!cancelled) setResolvedMode(value.mode ?? 'STATIC');
+    }).catch(() => { if (!cancelled) setModeError('加载面试失败，请刷新重试'); });
+    return () => { cancelled = true; };
+  }, [resumeSessionId, entryState.interviewConfig?.mode]);
 
   useEffect(() => {
     // 优先从location state获取resumeText
@@ -159,7 +175,8 @@ function InterviewWrapper() {
     );
   }
 
-  if (loading) {
+  if (modeError) return <p role="alert" className="p-4 text-red-600">{modeError}</p>;
+  if (loading || (resumeSessionId && !resolvedMode)) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
@@ -168,6 +185,13 @@ function InterviewWrapper() {
         </div>
       </div>
     );
+  }
+
+  if (resolvedMode === 'ADAPTIVE') {
+    return <AdaptiveInterviewPage resumeText={resumeText} resumeId={effectiveResumeId}
+      sessionIdToResume={activeSessionId ?? entryState.sessionIdToResume} requestId={requestId}
+      initialConfig={entryState.interviewConfig} onBack={handleBack} onSessionCreated={handleSessionCreated}
+      onInterviewComplete={handleInterviewComplete} />;
   }
 
   return (

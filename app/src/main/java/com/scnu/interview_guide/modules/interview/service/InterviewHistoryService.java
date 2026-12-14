@@ -32,6 +32,14 @@ public class InterviewHistoryService {
                     a.getScore(), a.getFeedback(), reference == null ? null : reference.referenceAnswer(),
                     reference == null ? List.of() : reference.keyPoints(), a.getAnsweredAt());
         }).toList();
+        if ("ADAPTIVE".equals(e.getMode()) && report != null) {
+            answerDetails = report.questionDetails().stream().map(a -> {
+                var reference = report.referenceAnswers().stream().filter(r -> r.questionIndex() == a.questionIndex()).findFirst();
+                return new InterviewDetailDTO.AnswerDetailDTO(a.questionIndex(), a.question(), a.category(), a.userAnswer(),
+                        a.score(), a.feedback(), reference.map(InterviewReportDTO.ReferenceAnswer::referenceAnswer).orElse(null),
+                        reference.map(InterviewReportDTO.ReferenceAnswer::keyPoints).orElse(List.of()), e.getCompletedAt());
+            }).toList();
+        }
         return new InterviewDetailDTO(e.getId(), id, e.getTotalQuestions(), e.getStatus(), e.getEvaluateStatus(),
                 e.getEvaluateError(), e.getOverallScore(), e.getSourceType(), e.getKnowledgeBaseId(),
                 report == null ? null : report.overallFeedback(), e.getCreatedAt(), e.getCompletedAt(), questions,

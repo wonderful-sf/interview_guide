@@ -4,6 +4,7 @@ import type {
   EmbeddingConfig,
   EmbeddingConfigRequest,
   ProviderItem,
+  ProviderRouting,
   ProviderTestResult,
   UpdateProviderRequest,
 } from '../types/llmProvider';
@@ -12,6 +13,8 @@ const path = '/api/llm-provider';
 const embeddingPath = path + '/embedding/config';
 
 export const llmProviderApi = {
+  getRouting: () => request.get<ProviderRouting>(path + '/routing'),
+  saveRouting: (data: ProviderRouting) => request.put<void>(path + '/routing', data),
   list: () => request.get<ProviderItem[]>(path + '/list'),
   create: (data: CreateProviderRequest) => request.post<void>(path, data),
   update: (id: string, data: UpdateProviderRequest) => request.put<void>(path + '/' + id, data),

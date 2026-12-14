@@ -106,6 +106,16 @@ export interface AssistantReply {
   turn: AssistantTurn;
 }
 
+export interface AssistantMemory {
+  key: string;
+  text: string;
+}
+
+export interface AssistantMemoryList {
+  enabled: boolean;
+  items: AssistantMemory[];
+}
+
 const sessions = '/api/assistant/sessions';
 
 interface StreamCallbacks {
@@ -140,6 +150,8 @@ async function assistantStream(url: string, body: object, callbacks: StreamCallb
 }
 
 export const assistantApi = {
+  memories: () => request.get<AssistantMemoryList>('/api/assistant/memories'),
+  deleteMemory: (key: string) => request.delete<void>('/api/assistant/memories/' + encodeURIComponent(key)),
   list: (signal?: AbortSignal) => request.get<AssistantSession[]>(sessions, { signal }),
   create: () => request.post<AssistantSession>(sessions),
   detail: (id: number, signal?: AbortSignal) => request.get<AssistantDetail>(`${sessions}/${id}`, { signal }),

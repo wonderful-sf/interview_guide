@@ -34,6 +34,12 @@ public class LlmProviderController {
     @PutMapping("/default-provider") public Result<Void> defaultChat(@Valid @RequestBody DefaultProvider r) {service.updateDefaultProvider(r);return Result.success(null);}
 
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 30)
+    @GetMapping("/routing") public Result<RoutingSettings> routing() { return Result.success(service.getRoutingSettings()); }
+
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
+    @PutMapping("/routing") public Result<Void> saveRouting(@RequestBody RoutingSettings r) { service.saveRoutingSettings(r); return Result.success(null); }
+
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 30)
     @GetMapping("/embedding/config")
     public Result<EmbeddingDTO> embedding() { return Result.success(service.getEmbedding()); }
 

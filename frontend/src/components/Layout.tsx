@@ -122,6 +122,7 @@ export default function Layout() {
           skillId: config.skillId,
           difficulty: config.difficulty,
           questionCount: config.questionCount,
+          mode: config.mode,
           jdText: config.customJdText,
           customCategories: config.customCategories,
         },

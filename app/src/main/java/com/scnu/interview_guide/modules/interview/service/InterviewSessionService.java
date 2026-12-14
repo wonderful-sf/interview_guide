@@ -144,6 +144,6 @@ public class InterviewSessionService {
     /** 组装与原前端一致的会话结构。 */
     private InterviewSessionDTO dto(InterviewSessionEntity e) {
         return new InterviewSessionDTO(e.getSessionId(), e.getResumeText(), e.getTotalQuestions(),
-                e.getCurrentQuestionIndex(), persistence.questionsWithAnswers(e), e.getStatus(), e.getKnowledgeBaseId(), e.getInterviewCategory());
+                e.getCurrentQuestionIndex(), persistence.questionsWithAnswers(e), e.getStatus(), e.getKnowledgeBaseId(), e.getInterviewCategory(), e.getMode());
     }
 }

@@ -1,14 +1,41 @@
 import { request, ResultError } from './request';
+import { streamSse } from './stream';
 import type {
   CreateInterviewRequest,
   CurrentQuestionResponse,
   InterviewReport,
   InterviewSession,
   SubmitAnswerRequest,
-  SubmitAnswerResponse
+  SubmitAnswerResponse,
+  AdaptiveInterviewRequest, AdaptiveDetail, AdaptiveStreamHandlers
 } from '../types/interview';
 
 const INTERVIEW_SESSION_NOT_FOUND = 3001;
+
+function adaptiveStream(url: string, body: unknown, handlers: AdaptiveStreamHandlers): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let failed: Error | null = null;
+    let confirmed = false;
+    void streamSse({
+      url,
+      init: { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(body) },
+      onMessage: () => undefined,
+      onEvent: (name, text) => {
+        let value: Record<string, unknown>;
+        try { value = JSON.parse(text) as Record<string, unknown>; }
+        catch { failed = new Error('动态面试返回格式无效'); return; }
+        if (name === 'question') handlers.onQuestion(value as unknown as Parameters<typeof handlers.onQuestion>[0]);
+        else if (name === 'feedback') handlers.onFeedback(value as unknown as NonNullable<AdaptiveDetail['feedback']>);
+        else if (name === 'report') handlers.onReport(value as unknown as InterviewReport);
+        else if (name === 'done') { confirmed = true; handlers.onDone?.(value as unknown as AdaptiveDetail); }
+        else if (name === 'chunk') handlers.onChunk?.(typeof value.text === 'string' ? value.text : '');
+        else if (name === 'error') failed = new Error(typeof value.message === 'string' ? value.message : '动态面试失败');
+      },
+      onComplete: () => failed ? reject(failed) : confirmed ? resolve() : reject(new Error('面试连接中断，请重试原回答')),
+      onError: reject,
+    });
+  });
+}
 
 export interface TextSessionMeta {
   sessionId: string;
@@ -28,6 +55,18 @@ export interface TextSessionMeta {
 }
 
 export const interviewApi = {
+  async adaptiveDetail(sessionId: string): Promise<AdaptiveDetail> {
+    return request.get<AdaptiveDetail>('/api/interview/sessions/' + sessionId + '/adaptive');
+  },
+
+  streamAdaptiveCreate(input: AdaptiveInterviewRequest, handlers: AdaptiveStreamHandlers): Promise<void> {
+    return adaptiveStream('/api/interview/sessions/adaptive', input, handlers);
+  },
+
+  streamAdaptiveTurn(sessionId: string, input: { expectedTurn: number; turnId: string; answer: string; finish?: boolean }, handlers: AdaptiveStreamHandlers): Promise<void> {
+    const action = input.finish ? 'finish' : 'turns';
+    return adaptiveStream('/api/interview/sessions/' + sessionId + '/adaptive/' + action, input, handlers);
+  },
   /**
    * 列出所有文字面试会话
    */

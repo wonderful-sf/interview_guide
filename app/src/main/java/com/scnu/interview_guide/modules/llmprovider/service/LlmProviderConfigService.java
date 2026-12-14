@@ -72,6 +72,16 @@ public class LlmProviderConfigService {
         pythonAi.providerRequest(HttpMethod.PUT, "/default-chat", request, Void.class);
     }
 
+    /** 读取可选快速与备用模型角色。 */
+    public RoutingSettings getRoutingSettings() {
+        return pythonAi.providerRequest(HttpMethod.GET, "/routing", null, RoutingSettings.class);
+    }
+
+    /** 保存可选快速与备用模型角色。 */
+    public void saveRoutingSettings(RoutingSettings settings) {
+        pythonAi.providerRequest(HttpMethod.PUT, "/routing", settings, Void.class);
+    }
+
     /** 查询独立的全局向量模型配置。 */
     public EmbeddingDTO getEmbedding() {
         return pythonAi.providerRequest(HttpMethod.GET, "/embedding", null, EmbeddingConfig.class).config();

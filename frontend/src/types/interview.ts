@@ -3,6 +3,7 @@
 import type { CategoryDTO } from '../api/skill';
 
 export interface InterviewSession {
+  mode?: 'STATIC' | 'ADAPTIVE';
   sessionId: string;
   resumeText: string;
   totalQuestions: number;
@@ -40,6 +41,39 @@ export interface CreateInterviewRequest {
   customCategories?: CategoryDTO[];
   jdText?: string;
   requestId?: string;
+}
+
+export interface AdaptiveInterviewRequest {
+  skillId: string;
+  difficulty: string;
+  resumeId?: number;
+  resumeText?: string;
+  jobDescription?: string;
+  requestId?: string;
+}
+
+export interface AdaptiveDetail {
+  sessionId: string;
+  mode: 'ADAPTIVE';
+  status: string;
+  topics: string[];
+  topicIndex: number;
+  question: string;
+  focus: string;
+  questionKind: 'main' | 'hint' | 'followup';
+  feedback?: { score: number; feedback: string; strengths: string[]; gaps: string[] } | null;
+  history: { topic: string; question: string; answer: string; feedback: string; score: number }[];
+  report?: InterviewReport | null;
+  pending?: { question?: string } | null;
+  turn: number;
+}
+
+export interface AdaptiveStreamHandlers {
+  onQuestion: (value: { sessionId: string; question: string; topic: string; kind: string; turn: number }) => void;
+  onFeedback: (value: NonNullable<AdaptiveDetail['feedback']>) => void;
+  onReport: (value: InterviewReport) => void;
+  onDone?: (value: AdaptiveDetail) => void;
+  onChunk?: (text: string) => void;
 }
 
 export interface SubmitAnswerRequest {

@@ -15,6 +15,8 @@ public record ProviderDTO(String id, String baseUrl, String maskedApiKey, String
 
     public record DefaultProvider(@NotBlank String defaultProvider) {}
 
+    public record RoutingSettings(String fastChatProviderId, String fallbackChatProviderId) {}
+
     public record EmbeddingDTO(String baseUrl, String maskedApiKey, String model, int dimensions) {}
 
     public record EmbeddingRequest(@NotBlank @Size(max = 1000) String baseUrl, String apiKey,

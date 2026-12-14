@@ -4,7 +4,7 @@ import { Cpu, Layers, Loader2, Pencil, Plus, Radio, Trash2 } from 'lucide-react'
 import { llmProviderApi } from '../api/llmProvider';
 import { getErrorMessage } from '../api/request';
 import Modal from '../components/Modal';
-import type { EmbeddingConfig, ProviderItem } from '../types/llmProvider';
+import type { EmbeddingConfig, ProviderItem, ProviderRouting } from '../types/llmProvider';
 
 type Editor = { kind: 'chat'; provider?: ProviderItem } | { kind: 'embedding' };
 type Confirmation = { kind: 'default' | 'delete'; provider: ProviderItem };
@@ -24,6 +24,8 @@ export default function SettingsPage() {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [pending, setPending] = useState(false);
   const [testTarget, setTestTarget] = useState<string | null>(null);
+  const [routing, setRouting] = useState<ProviderRouting>({ fastChatProviderId: null, fallbackChatProviderId: null });
+  const [routingError, setRoutingError] = useState('');
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -32,6 +34,12 @@ export default function SettingsPage() {
       const [chat, vector] = await Promise.all([llmProviderApi.list(), llmProviderApi.getEmbedding()]);
       setProviders(chat);
       setEmbedding(vector ?? null);
+      try {
+        setRouting(await llmProviderApi.getRouting());
+        setRoutingError('');
+      } catch (error) {
+        setRoutingError(getErrorMessage(error));
+      }
     } catch (error) {
       setLoadError(getErrorMessage(error));
     } finally {
@@ -77,6 +85,19 @@ export default function SettingsPage() {
     setEditor(null);
     setNotice({ message, error: false });
     void loadSettings();
+  }
+
+  async function saveRouting() {
+    setPending(true);
+    setNotice(null);
+    try {
+      await llmProviderApi.saveRouting(routing);
+      setNotice({ message: '模型路由已保存', error: false });
+    } catch (error) {
+      setNotice({ message: getErrorMessage(error), error: true });
+    } finally {
+      setPending(false);
+    }
   }
 
   const busy = pending || testTarget !== null;
@@ -150,6 +171,27 @@ export default function SettingsPage() {
                 ))}
               </div>
             )}
+          </section>
+
+          <section className={card + ' space-y-3'} aria-labelledby="routing-models">
+            <h2 id="routing-models" className="text-lg font-semibold">可选模型路由</h2>
+            {routingError ? <p role="status" className="text-sm text-slate-500">路由配置暂不可用，当前默认模型仍可使用。</p> : (
+              <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                {(['fastChatProviderId', 'fallbackChatProviderId'] as const).map(key => (
+                  <label key={key} className="min-w-0 text-sm font-medium">
+                    {key === 'fastChatProviderId' ? '快速模型' : '备用模型'}
+                    <select className={field} value={routing[key] ?? ''} disabled={busy}
+                      onChange={event => setRouting(value => ({ ...value, [key]: event.target.value || null }))}>
+                      <option value="">{key === 'fastChatProviderId' ? '沿用默认模型' : '不使用备用模型'}</option>
+                      {providers.map(provider => <option key={provider.id} value={provider.id}>{provider.id} · {provider.model}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
+            <button type="button" disabled={busy || !!routingError} className={secondaryButton} onClick={() => void saveRouting()}>
+              {pending ? '保存中…' : '保存模型路由'}
+            </button>
           </section>
 
           <section className="space-y-3" aria-labelledby="embedding-model">

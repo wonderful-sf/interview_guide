@@ -39,6 +39,11 @@ class DefaultProvider(BaseModel):
     defaultProvider: str | None
 
 
+class RoutingSettings(BaseModel):
+    fastChatProviderId: ProviderId | None = None
+    fallbackChatProviderId: ProviderId | None = None
+
+
 class EmbeddingConfig(BaseModel):
     baseUrl: str
     maskedApiKey: str = "********"

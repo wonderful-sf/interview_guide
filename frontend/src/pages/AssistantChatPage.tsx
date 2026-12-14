@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ArrowUp, BookOpen, Briefcase, ClipboardCheck, FileText, Loader2,
+  ArrowUp, BookOpen, Briefcase, Brain, ClipboardCheck, FileText, Loader2,
   PanelLeft, Pencil, Sparkles, SquarePen, Trash2, Users,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -82,6 +82,11 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
   const [title, setTitle] = useState('');
   const [preview, setPreview] = useState({ stage: '', text: '', question: '' });
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryItems, setMemoryItems] = useState<{ key: string; text: string }[]>([]);
+  const [memoryEnabled, setMemoryEnabled] = useState(false);
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  const [memoryError, setMemoryError] = useState('');
 
   const streamRequest = useRef<AbortController | null>(null);
   const streamSessionId = useRef<number>(0);
@@ -283,6 +288,33 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
     }
   }
 
+  async function loadMemories() {
+    setMemoryBusy(true);
+    setMemoryError('');
+    try {
+      const result = await assistantApi.memories();
+      setMemoryItems(result.items);
+      setMemoryEnabled(result.enabled);
+    } catch (reason) {
+      setMemoryError(getErrorMessage(reason));
+    } finally {
+      setMemoryBusy(false);
+    }
+  }
+
+  async function removeMemory(key: string) {
+    setMemoryBusy(true);
+    setMemoryError('');
+    try {
+      await assistantApi.deleteMemory(key);
+      setMemoryItems(items => items.filter(item => item.key !== key));
+    } catch (reason) {
+      setMemoryError(getErrorMessage(reason));
+    } finally {
+      setMemoryBusy(false);
+    }
+  }
+
   function openDialog(mode: 'rename' | 'delete', session: AssistantSession) {
     setDialogTarget(session);
     setTitle(session.title);
@@ -457,6 +489,9 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
                 </button>
               </>
             )}
+            <button type="button" className={secondary} onClick={() => { setMemoryOpen(true); void loadMemories(); }}>
+              <Brain className="size-4" aria-hidden />AI 记忆
+            </button>
           </div>
         </header>
 
@@ -651,6 +686,22 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
             </button>
           </div>
         </form>
+      </Modal>
+      <Modal open={memoryOpen} title="AI 记忆" onClose={() => setMemoryOpen(false)} busy={memoryBusy}>
+        <div className="max-h-[65dvh] space-y-3 overflow-y-auto">
+          {memoryBusy && <p role="status" className="text-sm text-slate-500">加载中…</p>}
+          {memoryError && <p role="alert" className="text-sm text-red-600">{memoryError}</p>}
+          {!memoryBusy && !memoryError && !memoryEnabled && <p className="text-sm text-slate-600 dark:text-slate-300">长期记忆尚未启用。</p>}
+          {memoryEnabled && memoryItems.length === 0 && !memoryBusy && <p className="text-sm text-slate-500">目前没有已保存的记忆。</p>}
+          {memoryItems.map(item => (
+            <article key={item.key} className="flex min-w-0 flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <p className="min-w-0 flex-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{item.text}</p>
+              <button type="button" className={secondary} disabled={memoryBusy} onClick={() => void removeMemory(item.key)}>
+                <Trash2 className="size-4" aria-hidden />删除
+              </button>
+            </article>
+          ))}
+        </div>
       </Modal>
     </section>
   );

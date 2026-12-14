@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X, Sparkles } from 'lucide-react';
 import { useInterviewConfig, type Difficulty } from '../hooks/useInterviewConfig';
@@ -9,6 +9,7 @@ export interface UnifiedInterviewConfig {
   difficulty: Difficulty;
   resumeId?: number;
   questionCount: number;
+  mode: 'STATIC' | 'ADAPTIVE';
   customJdText?: string;
   customCategories?: import('../api/skill').CategoryDTO[];
 }
@@ -33,6 +34,7 @@ export default function UnifiedInterviewModal({
   startButtonText = '开始面试',
 }: UnifiedInterviewModalProps) {
   const config = useInterviewConfig({ defaultResumeId, autoLoad: false });
+  const [mode, setMode] = useState<'STATIC' | 'ADAPTIVE'>('STATIC');
 
   useEffect(() => {
     if (isOpen) {
@@ -56,6 +58,7 @@ export default function UnifiedInterviewModal({
       difficulty: config.difficulty,
       resumeId: config.resumeId,
       questionCount: config.questionCount,
+      mode,
       customJdText: config.isCustomSkill ? config.parsedCustomJdText : undefined,
       customCategories: config.isCustomSkill ? config.customCategories : undefined,
     });
@@ -109,6 +112,16 @@ export default function UnifiedInterviewModal({
 
               {/* Content */}
               <div className="px-6 py-5 space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="group" aria-label="面试模式">
+                  {([['STATIC', '标准固定题'], ['ADAPTIVE', 'AI 动态追问']] as const).map(([value, label]) => (
+                    <button key={value} type="button" onClick={() => setMode(value)} aria-pressed={mode === value}
+                      className={'rounded-xl border p-3 text-sm font-medium transition-colors ' + (mode === value
+                        ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/20 dark:text-primary-300'
+                        : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300')}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <InterviewConfigForm config={config} />
               </div>
 

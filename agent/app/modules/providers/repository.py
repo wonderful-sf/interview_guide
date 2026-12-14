@@ -12,7 +12,7 @@ from app.core.database import connect
 from app.core.model_client import EmbeddingConnection, ModelConnection
 from app.modules.providers.crypto import EncryptionError, decrypt, encrypt
 from app.modules.providers.schemas import (
-    EmbeddingConfig, EmbeddingUpdate, ProviderConfig, ProviderCreate, ProviderUpdate, RebuildTask,
+    EmbeddingConfig, EmbeddingUpdate, ProviderConfig, ProviderCreate, ProviderUpdate, RebuildTask, RoutingSettings,
 )
 
 DEFAULT_CHAT_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -258,6 +258,48 @@ def selected_chat(provider_id: str) -> ModelConnection:
 
 def default_chat() -> ModelConnection:
     return _cached("default_chat", _load_default_chat)
+
+
+def routing_settings() -> RoutingSettings:
+    if not enabled() or not _database_ready():
+        return RoutingSettings()
+    with settings() as connection:
+        row = connection.execute("SELECT to_jsonb(s) AS settings FROM llm_global_settings s WHERE id = 1").fetchone()
+        data = row["settings"] if row else {}
+        return RoutingSettings(fastChatProviderId=data.get("fast_chat_provider_id"),
+                               fallbackChatProviderId=data.get("fallback_chat_provider_id"))
+
+
+def _database_ready() -> bool:
+    from app.core import database
+    return database._sync_pool is not None
+
+
+def save_routing_settings(request: RoutingSettings) -> None:
+    with settings(write=True) as connection:
+        for provider_id in (request.fastChatProviderId, request.fallbackChatProviderId):
+            if provider_id is not None:
+                _chat_row(connection, provider_id)
+        connection.execute("""UPDATE llm_global_settings SET fast_chat_provider_id = %s,
+                           fallback_chat_provider_id = %s WHERE id = 1""",
+                           (request.fastChatProviderId, request.fallbackChatProviderId))
+
+
+def routed_chat(tier: str = "strong") -> ModelConnection:
+    if tier not in {"fast", "strong"}:
+        raise ValueError("Unknown model tier")
+    if tier == "fast" and enabled() and _database_ready():
+        provider_id = _cached("routing", routing_settings).fastChatProviderId
+        if provider_id:
+            return _cached("fast_chat", lambda: selected_chat(provider_id))
+    return default_chat()
+
+
+def fallback_chat() -> ModelConnection | None:
+    if not enabled() or not _database_ready():
+        return None
+    provider_id = _cached("routing", routing_settings).fallbackChatProviderId
+    return _cached("fallback_chat", lambda: selected_chat(provider_id)) if provider_id else None
 
 
 def _load_default_chat() -> ModelConnection:

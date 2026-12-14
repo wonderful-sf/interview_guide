@@ -53,3 +53,14 @@ class VectorQuery(TimedCall):
     kbIds: list[SearchKnowledgeId] = Field(min_length=1)
     topK: int = Field(gt=0)
     minScore: float = Field(ge=0, le=1)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=10)
+
+
+class DocumentGrade(BaseModel):
+    id: UUID
+    relevant: bool
+    reason: str = ""
+
+
+class DocumentGrades(BaseModel):
+    grades: list[DocumentGrade]

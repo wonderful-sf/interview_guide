@@ -5,7 +5,7 @@ from app.core.model_client import TimedCall, chat_model, embedding_model
 from app.modules.providers import repository
 from app.modules.providers.schemas import (
     DefaultProvider, EmbeddingAvailability, EmbeddingConfigResult, EmbeddingUpdate, ProviderConfig,
-    ProviderCreate, ProviderErrorResponse, ProviderId, ProviderList, ProviderTestResult, ProviderUpdate, RebuildTasks,
+    ProviderCreate, ProviderErrorResponse, ProviderId, ProviderList, ProviderTestResult, ProviderUpdate, RebuildTasks, RoutingSettings,
 )
 from app.modules.providers.service import test_chat, test_embedding
 
@@ -13,6 +13,17 @@ router = APIRouter(prefix="/internal/v1/providers", responses={
     status: {"model": ProviderErrorResponse}
     for status in (400, 404, 409, 500)
 })
+
+
+@router.get("/routing")
+def get_routing() -> RoutingSettings:
+    return repository.routing_settings()
+
+
+@router.put("/routing", status_code=204)
+def save_routing(options: RoutingSettings) -> Response:
+    repository.save_routing_settings(options)
+    return Response(status_code=204)
 
 
 @router.get("/chat")

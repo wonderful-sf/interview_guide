@@ -20,6 +20,14 @@ public class InterviewSessionEntity {
     private String sourceType;
     private Long knowledgeBaseId;
     private String interviewCategory;
+    private String mode;
+    private String adaptiveStateJson;
+    private String adaptiveReportJson;
+    private Integer adaptiveTurn;
+    private String adaptiveLastTurnId;
+    private String adaptiveLastTurnResultJson;
+    private String adaptiveTurnStatus;
+    private String adaptiveClaimedTurnId;
 
     private Integer totalQuestions;
     private Integer currentQuestionIndex;

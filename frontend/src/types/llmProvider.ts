@@ -7,6 +7,11 @@ export interface ProviderItem {
   defaultChatProvider: boolean;
 }
 
+export interface ProviderRouting {
+  fastChatProviderId: string | null;
+  fallbackChatProviderId: string | null;
+}
+
 export interface EmbeddingConfig {
   baseUrl: string;
   maskedApiKey: string;
