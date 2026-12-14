@@ -12,10 +12,13 @@ TERMINALS = {
     "candidate_match": nodes.candidate_match_node,
     "create_conversation": nodes.create_conversation_node,
     "cancel": nodes.cancel_node,
+    "force_answer": nodes.force_answer_node,
 }
 
 
 def next_node(state: HrAgentState) -> str:
+    if state.get("force_answer"):
+        return "force_answer"
     # 命中推荐序号时指代已经明确，不再追问。
     if state["intent"] == HrIntent.START_CONVERSATION.value and nodes.ordinal_index(state["question"]) is not None:
         return state["intent"]
@@ -23,6 +26,8 @@ def next_node(state: HrAgentState) -> str:
 
 
 def after_search(state: HrAgentState) -> str:
+    if state.get("force_answer"):
+        return "force_answer"
     filters = sum(bool(state["slots"].get(key)) for key in nodes.CANDIDATE_FILTERS)
     return "relax_search" if not state["found_candidates"] and filters > 1 else "candidate_match"
 
@@ -49,9 +54,10 @@ def build_hr_graph(checkpointer: BaseCheckpointSaver) -> CompiledStateGraph:
     graph.add_node("START_CONVERSATION", nodes.prepare_conversation_node)
     graph.add_node("confirm_conversation", nodes.confirm_conversation_node)
     graph.add_conditional_edges("intent_router", next_node,
-                                ["CLARIFY", "GENERAL_CHAT", "CANDIDATE_SEARCH", "START_CONVERSATION"])
-    graph.add_conditional_edges("CANDIDATE_SEARCH", after_search, ["relax_search", "candidate_match"])
-    graph.add_edge("relax_search", "candidate_match")
+                                ["CLARIFY", "GENERAL_CHAT", "CANDIDATE_SEARCH", "START_CONVERSATION", "force_answer"])
+    graph.add_conditional_edges("CANDIDATE_SEARCH", after_search, ["relax_search", "candidate_match", "force_answer"])
+    graph.add_conditional_edges("relax_search", lambda state: "force_answer" if state.get("force_answer") else "candidate_match",
+                                ["force_answer", "candidate_match"])
     graph.add_conditional_edges("START_CONVERSATION", after_prepare,
                                 ["CLARIFY", "confirm_conversation", "save_turn"])
     graph.add_conditional_edges("confirm_conversation",

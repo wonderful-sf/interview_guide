@@ -2,6 +2,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path
+from time import monotonic
 
 from fastapi import HTTPException
 from langchain_core.exceptions import OutputParserException
@@ -11,7 +12,8 @@ from langgraph.types import StreamWriter, interrupt
 
 from app.core.generation import stream_text, structured_result
 from app.core.model_client import chat_model
-from app.modules.assistants.hr.state import HrAgentState, HrRunContext
+from app.modules.assistants.candidate.nodes import _stream_model
+from app.modules.assistants.hr.state import HrAgentState, HrRunContext, remaining_options, remaining_seconds
 from app.modules.assistants.schemas import (
     AssistantCard, CandidateMatches, CandidateSummary, GreetingDraft, HrConversationRequest, HrIntent,
     HrRouteDecision,
@@ -29,6 +31,11 @@ GREETING_USER = (PROMPTS / "hr-greeting-user.st").read_text(encoding="utf-8")
 HISTORY_LIMIT = 5
 CANDIDATE_FILTERS = ("job_id", "skill_tags", "query")
 RELAX_ORDER = ("job_id", "skill_tags")
+FORCE_ANSWER_THRESHOLD_SECONDS = 15.0
+
+
+def near_deadline(context: HrRunContext) -> bool:
+    return context.deadline_at - monotonic() <= FORCE_ANSWER_THRESHOLD_SECONDS
 # 序号必须指向人；「第2个岗位」「第一个方向」这类非候选人名词不能被当成候选人序号。
 CANDIDATE_ORDINAL = re.compile(
     r"第\s*(\d{1,2}|[一二两三四五六七八九十])\s*(?:个|位|份|名)\s*(?:候选人|人选)?"
@@ -40,13 +47,16 @@ async def load_hr_context_node(state: HrAgentState, runtime: Runtime[HrRunContex
     context = runtime.context
     hr_context = await context.java_client.get_hr_context(
         state["account_id"], request_id=context.request.state.request_id,
-        timeout=min(5, context.options.timeout_seconds),
+        timeout=remaining_seconds(context, cap=5),
     )
     return {"published_jobs": [job.model_dump() for job in hr_context.published_jobs]}
 
 
 async def intent_router(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
     context = runtime.context
+    if near_deadline(context):
+        return {"force_answer": True, "intent": HrIntent.GENERAL_CHAT.value,
+                "need_clarification": False, "clarify_question": None, "slots": {}}
     user = ROUTE_USER.format(
         question=state["question"],
         published_jobs=json.dumps(state["published_jobs"], ensure_ascii=False),
@@ -54,7 +64,7 @@ async def intent_router(state: HrAgentState, runtime: Runtime[HrRunContext]) -> 
         history=json.dumps(state.get("history", []), ensure_ascii=False),
     )
     try:
-        decision = await structured_result(context.request, context.options, ROUTE_SYSTEM, user, HrRouteDecision)
+        decision = await structured_result(context.request, remaining_options(context), ROUTE_SYSTEM, user, HrRouteDecision)
     except HTTPException as error:
         if not isinstance(error.__cause__, OutputParserException):
             raise
@@ -64,6 +74,7 @@ async def intent_router(state: HrAgentState, runtime: Runtime[HrRunContext]) -> 
         "need_clarification": decision.need_clarification,
         "clarify_question": decision.clarify_question if decision.need_clarification else None,
         "slots": decision.slots.model_dump(exclude_none=True),
+        "force_answer": near_deadline(context),
     }
 
 
@@ -77,10 +88,11 @@ async def emit_chunks(writer: StreamWriter, chunks: AsyncIterator[str]) -> str:
     parts = []
     async for text in chunks:
         parts.append(text)
-        writer({"event": "chunk", "text": text})
     answer = "".join(parts)
     if not answer.strip():
         raise HTTPException(status_code=502, detail="模型未返回有效回复")
+    for text in parts:
+        writer({"event": "chunk", "text": text})
     return answer
 
 
@@ -96,9 +108,21 @@ async def general_chat_node(state: HrAgentState, runtime: Runtime[HrRunContext])
     for turn in state.get("history", []):
         messages.extend([HumanMessage(content=turn["question"]), AIMessage(content=turn["answer"])])
     messages.append(HumanMessage(content=state["question"]))
-    model = await chat_model(context.request, context.options)
-    answer = await emit_chunks(runtime.stream_writer, stream_text(model, context.options, messages))
+    options = remaining_options(context)
+    model = await chat_model(context.request, options)
+    _, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=False)
     return {"answer": answer}
+
+
+async def force_answer_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
+    context = runtime.context
+    runtime.stream_writer({"event": "stage", "stage": "FINAL_ANSWER"})
+    messages = [SystemMessage(content=CHAT_SYSTEM + "\n本轮时间预算即将耗尽，请根据已有资料简要回答，不再检索或发起操作。"),
+                HumanMessage(content=state["question"]),
+                SystemMessage(content="本轮搜索结果数据：" + json.dumps(state.get("found_candidates", []), ensure_ascii=False))]
+    model = await chat_model(context.request, remaining_options(context))
+    _, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=False)
+    return {"answer": answer, "need_clarification": False, "clarify_question": None, "conversation_draft": None}
 
 
 def jobs_summary(jobs: list[dict]) -> str:
@@ -126,7 +150,7 @@ async def search_candidates(state: HrAgentState, context: HrRunContext, job: dic
         state["account_id"], q=state["slots"].get("query"), skill_tags=state["slots"].get("skill_tags"),
         job_id=job["id"] if job else None,
         exclude_communicated=bool(state["slots"].get("exclude_communicated")), limit=10,
-        request_id=context.request.state.request_id, timeout=min(5, context.options.timeout_seconds),
+        request_id=context.request.state.request_id, timeout=remaining_seconds(context, cap=5),
     )
     return [candidate.model_dump() for candidate in candidates]
 
@@ -136,7 +160,9 @@ async def candidate_search_node(state: HrAgentState, runtime: Runtime[HrRunConte
     job = own_job(state)
     return {
         "found_candidates": await search_candidates(state, runtime.context, job),
+        "search_job": job,
         "active_job_id": job["id"] if job else state.get("active_job_id"),
+        "force_answer": near_deadline(runtime.context),
     }
 
 
@@ -151,11 +177,15 @@ async def relax_search_node(state: HrAgentState, runtime: Runtime[HrRunContext])
     # 同步写回放宽后的槽位，后续匹配节点才不会用已放开的岗位打分。
     return {
         "slots": slots, "search_relaxed": True,
+        "search_job": job,
         "found_candidates": await search_candidates(relaxed, runtime.context, job),
+        "force_answer": near_deadline(runtime.context),
     }
 
 
 async def candidate_match_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
+    if near_deadline(runtime.context):
+        return await force_answer_node(state, runtime)
     writer = runtime.stream_writer
     candidates = {item["candidate_account_id"]: CandidateSummary.model_validate(item)
                   for item in state["found_candidates"]}
@@ -167,10 +197,10 @@ async def candidate_match_node(state: HrAgentState, runtime: Runtime[HrRunContex
     context = runtime.context
     # 只用本轮绑定的岗位打分，避免上一轮的 active_job_id 污染本轮推荐。
     user = MATCH_USER.format(
-        question=state["question"], job=json.dumps(own_job(state), ensure_ascii=False),
+        question=state["question"], job=json.dumps(state.get("search_job"), ensure_ascii=False),
         candidates=json.dumps(state["found_candidates"], ensure_ascii=False),
     )
-    matches = await structured_result(context.request, context.options, MATCH_SYSTEM, user, CandidateMatches)
+    matches = await structured_result(context.request, remaining_options(context), MATCH_SYSTEM, user, CandidateMatches)
     if not matches.recommendations:
         message = "暂时没有找到符合条件的候选人。你可以换一个关键词、减少技能条件，或先看看未沟通过的其他人选。"
         writer({"event": "chunk", "text": message})
@@ -251,6 +281,8 @@ def target_candidate(state: HrAgentState) -> tuple[int | None, str | None]:
 
 async def prepare_conversation_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
     context = runtime.context
+    if near_deadline(context):
+        return await force_answer_node(state, runtime)
     if not state["published_jobs"]:
         return {"need_clarification": True, "clarify_question": "你还没有已发布的岗位，先发布一个岗位再发起沟通。"}
     job = target_job(state)
@@ -262,7 +294,7 @@ async def prepare_conversation_node(state: HrAgentState, runtime: Runtime[HrRunC
 
     candidate = await context.java_client.get_hr_candidate(
         state["account_id"], candidate_id, job_id=job["id"],
-        request_id=context.request.state.request_id, timeout=min(5, context.options.timeout_seconds),
+        request_id=context.request.state.request_id, timeout=remaining_seconds(context, cap=5),
     )
     if candidate.existing_conversation_id is not None:
         message = f"{candidate.display_name} 已就「{job['title']}」沟通过，已为你打开原会话，不需要重复发起。"
@@ -280,7 +312,7 @@ async def prepare_conversation_node(state: HrAgentState, runtime: Runtime[HrRunC
         candidate=json.dumps(candidate.model_dump(), ensure_ascii=False),
         hint=json.dumps(state["slots"].get("greeting_hint"), ensure_ascii=False),
     )
-    draft = await structured_result(context.request, context.options, GREETING_SYSTEM, user, GreetingDraft)
+    draft = await structured_result(context.request, remaining_options(context), GREETING_SYSTEM, user, GreetingDraft)
     return {
         "need_clarification": False, "clarify_question": None, "active_job_id": job["id"],
         "conversation_draft": {
@@ -336,7 +368,7 @@ async def create_conversation_node(state: HrAgentState, runtime: Runtime[HrRunCo
     created = await context.java_client.start_hr_conversation(
         HrConversationRequest(hr_account_id=state["account_id"], candidate_id=draft["candidateId"],
                               job_id=draft["jobId"], greeting=draft["greeting"]),
-        request_id=context.request.state.request_id, timeout=context.options.timeout_seconds,
+        request_id=context.request.state.request_id, timeout=remaining_seconds(context),
     )
     answer = (f"{created.candidate_name} 之前已就这个岗位沟通过，已直接进入原会话。"
               if created.reused else f"已向 {created.candidate_name} 发起沟通，招呼语已发送。")

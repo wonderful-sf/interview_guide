@@ -15,6 +15,8 @@ from app.common.dependencies import trace_request
 from app.common.schemas import ErrorResponse
 from app.common.security import verify_internal_token
 from app.core.config import JAVA_INTERNAL_BASE_URL
+from app.core.database import open_pools
+from app.core.tracing import shutdown_tracing
 from app.modules.assistants.candidate.graph import build_candidate_graph
 from app.modules.assistants.checkpoints import open_checkpointer
 from app.modules.assistants.hr.graph import build_hr_graph
@@ -30,20 +32,24 @@ from app.modules.resume_analysis.router import router as resume_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    with httpx.Client(follow_redirects=False) as sync_http:
-        async with httpx.AsyncClient(follow_redirects=False) as async_http:
-            app.state.sync_http = sync_http
-            app.state.async_http = async_http
-            app.state.default_chat = repository.default_chat
-            app.state.default_embedding = repository.default_embedding
-            app.state.java_assistant_client = JavaAssistantClient(async_http, JAVA_INTERNAL_BASE_URL)
-            override = getattr(app.state, "checkpoint_saver_override", None)
-            async with open_checkpointer(override) as checkpointer:
-                app.state.checkpointer = checkpointer
-                app.state.assistant_thread_locks = WeakValueDictionary()
-                app.state.candidate_graph = build_candidate_graph(checkpointer) if checkpointer is not None else None
-                app.state.hr_graph = build_hr_graph(checkpointer) if checkpointer is not None else None
-                yield
+    try:
+        async with open_pools():
+            with httpx.Client(follow_redirects=False) as sync_http:
+                async with httpx.AsyncClient(follow_redirects=False) as async_http:
+                    app.state.sync_http = sync_http
+                    app.state.async_http = async_http
+                    app.state.default_chat = repository.default_chat
+                    app.state.default_embedding = repository.default_embedding
+                    app.state.java_assistant_client = JavaAssistantClient(async_http, JAVA_INTERNAL_BASE_URL)
+                    override = getattr(app.state, "checkpoint_saver_override", None)
+                    async with open_checkpointer(override) as checkpointer:
+                        app.state.checkpointer = checkpointer
+                        app.state.assistant_thread_locks = WeakValueDictionary()
+                        app.state.candidate_graph = build_candidate_graph(checkpointer) if checkpointer is not None else None
+                        app.state.hr_graph = build_hr_graph(checkpointer) if checkpointer is not None else None
+                        yield
+    finally:
+        shutdown_tracing()
 
 
 app = FastAPI(title="HireU AI Service", lifespan=lifespan)

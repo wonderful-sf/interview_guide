@@ -5,14 +5,14 @@ from langgraph.prebuilt import ToolNode
 
 from app.modules.assistants.candidate import nodes
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
-from app.modules.assistants.candidate.tools import TOOLS
+from app.modules.assistants.candidate.tools import TOOLS, handle_tool_error
 
 
 def build_candidate_graph(checkpointer: BaseCheckpointSaver) -> CompiledStateGraph:
     graph = StateGraph(CandidateAgentState, context_schema=CandidateRunContext)
     graph.add_node("load_profile", nodes.load_profile_node)
     graph.add_node("agent_node", nodes.agent_node)
-    graph.add_node("tool_node", ToolNode(TOOLS, messages_key="turn_messages"))
+    graph.add_node("tool_node", ToolNode(TOOLS, messages_key="turn_messages", handle_tool_errors=handle_tool_error))
     graph.add_node("capture_tool_results", nodes.capture_tool_results_node)
     graph.add_node("force_answer_node", nodes.force_answer_node)
     graph.add_node("confirm_interview", nodes.confirm_interview_node)
@@ -31,6 +31,7 @@ def build_candidate_graph(checkpointer: BaseCheckpointSaver) -> CompiledStateGra
     graph.add_conditional_edges("capture_tool_results", nodes.after_tools, {
         "confirm_interview": "confirm_interview",
         "agent_node": "agent_node",
+        "force_answer_node": "force_answer_node",
     })
     graph.add_edge("force_answer_node", "finalize")
     graph.add_conditional_edges("confirm_interview", lambda state: (

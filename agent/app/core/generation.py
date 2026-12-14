@@ -4,12 +4,13 @@ from contextlib import asynccontextmanager
 from typing import Generic, TypeVar
 
 from fastapi import HTTPException, Request
+import httpx
 from langchain_core.exceptions import OutputParserException
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import PydanticOutputParser
 from langchain_openai import ChatOpenAI
-from openai import APITimeoutError, OpenAIError
-from pydantic import BaseModel
+from openai import APITimeoutError, BadRequestError, OpenAIError
+from pydantic import BaseModel, ValidationError
 
 from app.common.error_logging import log
 from app.core.model_client import TimedCall, chat_model
@@ -38,6 +39,20 @@ async def generation_timeout(options: TimedCall):
     except OutputParserException as error:
         log.exception("Model returned invalid structured output")
         raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from error
+    except ValidationError as error:
+        log.exception("Model returned invalid structured output")
+        parser_error = OutputParserException("Model returned invalid structured output")
+        parser_error.__cause__ = error
+        raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from parser_error
+    except ValueError as error:
+        log.exception("Model returned an invalid result")
+        raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from error
+    except httpx.TimeoutException as error:
+        log.exception("Model HTTP request timed out")
+        raise HTTPException(status_code=504, detail="模型调用超时") from error
+    except httpx.HTTPError as error:
+        log.exception("Model HTTP request failed")
+        raise HTTPException(status_code=502, detail="模型调用失败") from error
     except OpenAIError as error:
         log.exception("Model generation failed")
         raise HTTPException(status_code=502, detail="模型调用失败") from error
@@ -70,4 +85,99 @@ async def structured_result(
     ]
     async with generation_timeout(options):
         model = await chat_model(request, options)
-        return await (model | parser).ainvoke(messages)
+        try:
+            structured = model.with_structured_output(
+                response_model, method="json_schema", strict=False, include_raw=True,
+            )
+        except (AttributeError, NotImplementedError, TypeError, ValueError):
+            structured = model | parser
+        try:
+            result = await structured.ainvoke(messages)
+        except BadRequestError as error:
+            if not _structured_output_unsupported(error):
+                raise
+            return await _invoke_with_correction(model | parser, messages, response_model)
+        except (OutputParserException, ValidationError) as error:
+            return await _correct_once(structured, parser, messages, response_model, error)
+        try:
+            return _parse_structured_result(result, parser, response_model)
+        except (OutputParserException, ValidationError) as error:
+            return await _correct_once(structured, parser, messages, response_model, error)
+
+
+def _structured_output_unsupported(error: BadRequestError) -> bool:
+    detail = str(error).lower()
+    return any(term in detail for term in (
+        "response_format", "json_schema", "structured output", "structured outputs",
+    )) and any(term in detail for term in (
+        "unsupported", "not supported", "unknown parameter", "unrecognized",
+    ))
+
+
+async def _correct_once(
+    runnable,
+    parser: PydanticOutputParser,
+    messages: list[BaseMessage],
+    response_model: type[Result],
+    first_error: OutputParserException | ValidationError | None = None,
+) -> Result:
+    if isinstance(first_error, OutputParserException):
+        invalid_output = first_error.llm_output or ""
+        validation = first_error.observation or str(first_error)
+    elif isinstance(first_error, ValidationError):
+        invalid_output = ""
+        validation = str(first_error.errors(include_input=False, include_url=False))
+    else:
+        invalid_output = ""
+        validation = "模型不支持原生结构化输出，请按格式说明返回 JSON。"
+    correction_messages = [
+        *messages,
+        *([AIMessage(content=invalid_output)] if invalid_output else []),
+        HumanMessage(content=(
+            "上一次结构化结果未通过校验。请只修正结果并重新输出，严格符合目标结构。"
+            f"目标类型：{response_model.__name__}。校验错误：{validation}"
+        )),
+    ]
+    try:
+        corrected = await runnable.ainvoke(correction_messages)
+        return _parse_structured_result(corrected, parser, response_model)
+    except ValidationError as error:
+        raise OutputParserException("Model returned invalid structured output after correction") from error
+    except OutputParserException as error:
+        raise OutputParserException(
+            "Model returned invalid structured output after correction",
+            llm_output=error.llm_output,
+            observation=error.observation or str(error),
+        ) from error
+
+
+async def _invoke_with_correction(runnable, messages: list[BaseMessage], response_model: type[Result]) -> Result:
+    try:
+        result = await runnable.ainvoke(messages)
+        return _parse_structured_result(result, PydanticOutputParser(pydantic_object=response_model), response_model)
+    except (OutputParserException, ValidationError) as error:
+        return await _correct_once(
+            runnable, PydanticOutputParser(pydantic_object=response_model), messages, response_model, error,
+        )
+
+
+def _parse_structured_result(result, parser: PydanticOutputParser, response_model: type[Result]) -> Result:
+    if isinstance(result, dict) and {"raw", "parsed", "parsing_error"}.issubset(result):
+        if result["parsed"] is not None:
+            return response_model.model_validate(result["parsed"])
+
+        raw = result["raw"]
+        parsing_error = result["parsing_error"]
+        try:
+            # The native parser can reject otherwise usable JSON, such as a fenced response.
+            return parser.invoke(raw)
+        except (OutputParserException, ValidationError) as error:
+            raw_content = getattr(raw, "content", raw)
+            parser_error = OutputParserException(
+                "Model returned invalid structured output",
+                llm_output=raw_content if isinstance(raw_content, str) else str(raw_content),
+                observation=str(parsing_error or error),
+            )
+            cause = parsing_error if isinstance(parsing_error, BaseException) else error
+            raise parser_error from cause
+    return response_model.model_validate(result)

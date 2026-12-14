@@ -1,5 +1,8 @@
 from contextlib import contextmanager
 from os import environ
+from threading import RLock
+from time import monotonic
+from typing import Callable, TypeVar
 
 import psycopg
 from pydantic import ValidationError
@@ -13,6 +16,32 @@ from app.modules.providers.schemas import (
 )
 
 DEFAULT_CHAT_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+_CACHE_TTL_SECONDS = 2.0
+_cache_lock = RLock()
+_cache: dict[str, tuple[float, object]] = {}
+_cache_generation = 0
+_CacheValue = TypeVar("_CacheValue")
+
+
+def _invalidate_cache() -> None:
+    global _cache_generation
+    with _cache_lock:
+        _cache.clear()
+        _cache_generation += 1
+
+
+def _cached(key: str, loader: Callable[[], _CacheValue]) -> _CacheValue:
+    now = monotonic()
+    with _cache_lock:
+        cached = _cache.get(key)
+        if cached is not None and cached[0] > now:
+            return cached[1]  # type: ignore[return-value]
+        generation = _cache_generation
+    value = loader()
+    with _cache_lock:
+        if generation == _cache_generation:
+            _cache[key] = (monotonic() + _CACHE_TTL_SECONDS, value)
+    return value
 
 
 class ProviderFailure(RuntimeError):
@@ -47,6 +76,9 @@ def settings(write: bool = False):
         if write:
             raise ProviderFailure(11005, "写入模型配置失败", 500) from error
         raise ProviderFailure(11004, "读取模型配置失败", 500) from error
+    else:
+        if write:
+            _invalidate_cache()
 
 
 def _required(value: str | None, label: str) -> str:
@@ -225,6 +257,10 @@ def selected_chat(provider_id: str) -> ModelConnection:
 
 
 def default_chat() -> ModelConnection:
+    return _cached("default_chat", _load_default_chat)
+
+
+def _load_default_chat() -> ModelConnection:
     if enabled():
         with settings() as connection:
             row = connection.execute(
@@ -266,6 +302,10 @@ def default_embedding() -> EmbeddingConnection:
 
 
 def embedding_space() -> tuple[EmbeddingConnection, int]:
+    return _cached("embedding_space", _load_embedding_space)
+
+
+def _load_embedding_space() -> tuple[EmbeddingConnection, int]:
     with settings() as connection:
         row = connection.execute(
             """SELECT s.vector_space_version, e.* FROM public.llm_global_settings s

@@ -1,7 +1,8 @@
 from dataclasses import dataclass
+from time import monotonic
 from typing import Annotated, TypedDict
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 
@@ -32,6 +33,7 @@ class CandidateAgentState(TypedDict, total=False):
     tool_steps: int
     tool_call_signatures: list[str]
     tool_observations: list[dict]
+    force_answer: bool
     turn_messages: Annotated[list[AnyMessage], add_messages]
     interview_draft: dict | None
     created_interview: dict | None
@@ -46,3 +48,19 @@ class CandidateRunContext:
     request: Request
     options: TimedCall
     java_client: JavaAssistantClient
+    deadline_at: float
+
+
+def remaining_seconds(context: CandidateRunContext, *, cap: float | None = None) -> float:
+    """返回当前回合剩余秒数；预算耗尽时以 504 结束本轮。"""
+    remaining = context.deadline_at - monotonic()
+    if remaining <= 0:
+        raise HTTPException(status_code=504, detail="助手请求超时")
+    return min(remaining, cap) if cap is not None else remaining
+
+
+def remaining_options(context: CandidateRunContext) -> TimedCall:
+    """创建使用本轮剩余预算的模型调用参数。"""
+    return context.options.model_copy(update={
+        "timeout_ms": max(1, int(remaining_seconds(context) * 1000)),
+    })

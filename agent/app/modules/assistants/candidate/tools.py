@@ -2,11 +2,16 @@ import json
 from typing import Literal
 from uuid import uuid4
 
+import httpx
 from fastapi import HTTPException
 from langchain_core.tools import BaseTool, tool
 from langgraph.prebuilt import ToolRuntime
+from langgraph.prebuilt.tool_node import ToolInvocationError
+from pydantic import ValidationError
 
-from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
+from app.modules.assistants.candidate.state import (
+    CandidateAgentState, CandidateRunContext, remaining_options, remaining_seconds,
+)
 from app.modules.knowledgebase import vectors
 from app.modules.knowledgebase.vector_schemas import VectorQuery
 
@@ -28,6 +33,42 @@ def _request_id(runtime: ToolRuntime[CandidateRunContext, CandidateAgentState]) 
 
 def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def handle_tool_error(error: Exception) -> str:
+    """让模型修复参数或基于结构化依赖错误继续回答，权限错误保持失败。"""
+    if isinstance(error, ToolInvocationError):
+        return _json({
+            "error": {"type": "invalid_arguments", "message": error.message},
+            "action": "Correct the tool arguments using the validation details, then retry once.",
+        })
+    if isinstance(error, ValidationError):
+        return _json({"error": {"type": "invalid_arguments", "message": str(error)}})
+
+    status = None
+    status_error: BaseException | None = None
+    current: BaseException | None = error
+    while current is not None:
+        if isinstance(current, httpx.HTTPStatusError):
+            status = current.response.status_code
+            status_error = current
+            break
+        if isinstance(current, HTTPException) and status is None:
+            status = current.status_code
+            status_error = current
+        current = current.__cause__ or current.__context__
+
+    if status in {401, 403}:
+        raise status_error if status_error is not None else error
+    if status in {400, 422}:
+        return _json({"error": {"type": "invalid_arguments", "status": status},
+                      "action": "Correct the tool arguments and retry once."})
+    if status in {404, 409, 502, 504}:
+        kind = {404: "not_found", 409: "conflict", 502: "dependency_unavailable", 504: "dependency_timeout"}[status]
+        return _json({"ok": False, "status": status, "error": kind})
+    if isinstance(error, (httpx.TimeoutException, httpx.NetworkError)):
+        return _json({"ok": False, "status": 502, "error": "dependency_unavailable"})
+    raise error
 
 
 def _clip(value: str | None, limit: int) -> str | None:
@@ -88,7 +129,7 @@ async def get_candidate_profile(runtime: ToolRuntime[CandidateRunContext, Candid
     _emit(runtime, "正在读取你的求职资料…")
     profile = await runtime.context.java_client.get_profile_context(
         _account_id(runtime), request_id=_request_id(runtime),
-        timeout=min(5, runtime.context.options.timeout_seconds),
+        timeout=remaining_seconds(runtime.context, cap=5),
     )
     return _json(_profile_summary(profile))
 
@@ -101,7 +142,7 @@ async def get_resume_analysis_report(
     _emit(runtime, "正在查看最近的简历分析…")
     reports = await runtime.context.java_client.get_resume_analyses(
         _account_id(runtime), limit=limit, request_id=_request_id(runtime),
-        timeout=min(5, runtime.context.options.timeout_seconds),
+        timeout=remaining_seconds(runtime.context, cap=5),
     )
     return _json([report.model_dump(by_alias=True) for report in reports])
 
@@ -114,7 +155,7 @@ async def get_interview_history_review(
     _emit(runtime, "正在整理你的模拟面试复盘…")
     reviews = await runtime.context.java_client.get_interview_reviews(
         _account_id(runtime), limit=limit, request_id=_request_id(runtime),
-        timeout=min(5, runtime.context.options.timeout_seconds),
+        timeout=remaining_seconds(runtime.context, cap=5),
     )
     return _json([review.model_dump(by_alias=True) for review in reviews])
 
@@ -139,7 +180,7 @@ async def search_jobs(
     jobs = await runtime.context.java_client.search_jobs(
         **filters, limit=10, candidate_account_id=_account_id(runtime),
         exclude_communicated=exclude_communicated, request_id=_request_id(runtime),
-        timeout=min(5, runtime.context.options.timeout_seconds),
+        timeout=remaining_seconds(runtime.context, cap=5),
     )
     retry_hint = None
     if not jobs and sum(value is not None for value in filters.values()) > 1:
@@ -165,7 +206,7 @@ async def get_job_detail(
         return _json({"error": "请提供真实 job_id 或有效的 recommended_index"})
     detail = await runtime.context.java_client.get_job(
         resolved_id, request_id=_request_id(runtime),
-        timeout=min(5, runtime.context.options.timeout_seconds),
+        timeout=remaining_seconds(runtime.context, cap=5),
     )
     return _json(detail.model_dump(by_alias=True))
 
@@ -182,7 +223,7 @@ async def search_knowledge_base(
     hits = await vectors.search(
         runtime.context.request,
         VectorQuery(query=query, kbIds=kb_ids, topK=6, minScore=0.28,
-                    timeoutMs=runtime.context.options.timeout_ms),
+                    timeoutMs=remaining_options(runtime.context).timeout_ms),
     )
     from app.modules.assistants.candidate.nodes import knowledge_source
 
@@ -218,7 +259,7 @@ async def prepare_mock_interview(
         try:
             detail = await runtime.context.java_client.get_job(
                 resolved_job_id, request_id=_request_id(runtime),
-                timeout=min(5, runtime.context.options.timeout_seconds),
+                timeout=remaining_seconds(runtime.context, cap=5),
             )
         except HTTPException as error:
             if error.status_code == 404:

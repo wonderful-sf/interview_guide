@@ -1,8 +1,10 @@
 import json
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import httpx
+from app.core.model_client import TimedCall
+from app.modules.assistants.hr.state import HrRunContext
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, AIMessageChunk
@@ -73,7 +75,7 @@ class HrGraphTests(unittest.TestCase):
 
     def stream(self, thread_id="hr-5", *, question="你好", history=None, account_id=5):
         return self.frames("stream", {
-            "timeoutMs": 2000,
+            "timeoutMs": 60000,
             "input": {"threadId": thread_id, "accountId": account_id, "question": question, "history": history or []},
         })
 
@@ -91,6 +93,14 @@ class HrGraphTests(unittest.TestCase):
             frames.append((event.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
         return frames
 
+    def test_force_answer_threshold_is_fifteen_seconds(self):
+        context = HrRunContext(request=None, options=TimedCall(timeoutMs=60000),
+                               java_client=None, deadline_at=100.0)
+        with patch.object(nodes, "monotonic", return_value=84.999):
+            self.assertFalse(nodes.near_deadline(context))
+        with patch.object(nodes, "monotonic", return_value=85.0):
+            self.assertTrue(nodes.near_deadline(context))
+
     def test_streams_general_chat_with_published_jobs_and_checkpoints_turn(self):
         frames = self.stream()
 
@@ -98,7 +108,7 @@ class HrGraphTests(unittest.TestCase):
         self.assertEqual(frames[1][1], {"stage": "GENERAL_CHAT"})
         self.assertEqual([data["text"] for event, data in frames if event == "chunk"], self.model.parts)
         self.assertEqual(frames[-1][1]["intent"], "GENERAL_CHAT")
-        self.java.get_hr_context.assert_awaited_once_with(5, request_id=REQUEST_ID, timeout=2)
+        self.java.get_hr_context.assert_awaited_once_with(5, request_id=REQUEST_ID, timeout=ANY)
         self.assertIn("Java 后端", self.model.chat_inputs[0][0].content)
         self.assertIn("Go 后端", self.model.chat_inputs[0][0].content)
         saved = self.client.portal.call(self.saver.aget_tuple, self.thread_config())
@@ -150,7 +160,7 @@ class HrGraphTests(unittest.TestCase):
         ]
         self.java.search_hr_candidates.side_effect = [[], [self.candidate(12)]]
 
-        frames = self.stream()
+        frames = self.stream(question="帮我找 Java 后端 的候选人")
 
         self.assertEqual(self.java.search_hr_candidates.await_count, 2)
         first, second = [call.kwargs for call in self.java.search_hr_candidates.await_args_list]
@@ -160,7 +170,10 @@ class HrGraphTests(unittest.TestCase):
         self.assertIn("放宽一项", frames[-1][1]["answer"])
         # 岗位绑定已放宽，匹配阶段不能再用原岗位打分。
         self.assertIn("null", self.model.match_inputs[0][-1].content)
-        self.assertNotIn("Java 后端", self.model.match_inputs[0][-1].content)
+        snapshot = self.client.portal.call(app.state.hr_graph.aget_state, self.thread_config())
+        self.assertIsNone(snapshot.values.get("search_job"))
+        prompt = self.model.match_inputs[0][-1].content
+        self.assertIn("Java 后端", prompt)  # 原问可以包含标题，岗位绑定仍由显式 search_job 控制。
 
         self.java.search_hr_candidates.reset_mock(side_effect=True)
         self.java.search_hr_candidates.side_effect = None
@@ -213,7 +226,7 @@ class HrGraphTests(unittest.TestCase):
             {"id": 9, "title": "Java 后端", "city": "杭州"},
             {"id": 21, "title": "Go 后端", "city": "杭州"},
         ])
-        self.java.get_hr_candidate.assert_awaited_once_with(5, 13, job_id=9, request_id=REQUEST_ID, timeout=2)
+        self.java.get_hr_candidate.assert_awaited_once_with(5, 13, job_id=9, request_id=REQUEST_ID, timeout=ANY)
         self.assertIn("订单系统", self.model.greeting_inputs[0][-1].content)
         self.java.start_hr_conversation.assert_not_called()
         # 确认卡挂起时重复提问只会回放同一份载荷。
@@ -449,7 +462,7 @@ class HrGraphTests(unittest.TestCase):
         frames = self.stream(question="帮我用第2个岗位联系候选人101")
 
         self.assertEqual(frames[-1][0], "done")
-        self.java.get_hr_candidate.assert_awaited_once_with(5, 101, job_id=21, request_id=REQUEST_ID, timeout=2)
+        self.java.get_hr_candidate.assert_awaited_once_with(5, 101, job_id=21, request_id=REQUEST_ID, timeout=ANY)
 
     def test_ordinal_reference_wins_over_a_model_supplied_candidate_id(self):
         self.recommend_two_candidates()
@@ -461,7 +474,7 @@ class HrGraphTests(unittest.TestCase):
 
         self.assertEqual(frames[-1][0], "interrupt")
         self.assertEqual(frames[-1][1]["payload"]["candidateId"], 13)
-        self.java.get_hr_candidate.assert_awaited_once_with(5, 13, job_id=9, request_id=REQUEST_ID, timeout=2)
+        self.java.get_hr_candidate.assert_awaited_once_with(5, 13, job_id=9, request_id=REQUEST_ID, timeout=ANY)
 
     def test_clarifies_when_no_published_job_or_candidate(self):
         self.java.get_hr_context.return_value = HrContext(published_jobs=[])

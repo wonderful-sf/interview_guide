@@ -56,7 +56,8 @@ class ModelHandler(BaseHTTPRequestHandler):
         if model == "missing-score":
             invalid = {key: value for key, value in SCORE.items() if key != "overallScore"}
         if model in INTERVIEW_RESULTS:
-            content = "\x60\x60\x60json\n" + json.dumps(INTERVIEW_RESULTS[model], ensure_ascii=False) + "\n\x60\x60\x60"
+            # Native JSON Schema responses contain raw JSON rather than Markdown fences.
+            content = json.dumps(INTERVIEW_RESULTS[model], ensure_ascii=False)
         else:
             content = "OK" if len(body["messages"]) == 1 else json.dumps(
                 invalid if model in ("invalid-score", "missing-score") else SCORE, ensure_ascii=False,

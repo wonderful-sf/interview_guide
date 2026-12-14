@@ -1,15 +1,18 @@
 import json
-from asyncio import Lock
+from asyncio import Lock, timeout_at
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass
+from time import monotonic
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from langgraph.types import Command
 
 from app.common.error_logging import log, request_state
 from app.core.generation import GenerationRequest
+from app.core.tracing import assistant_trace
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
 from app.modules.assistants.checkpoints import delete_thread
 from app.modules.assistants.hr.state import HrAgentState, HrRunContext
@@ -115,6 +118,7 @@ async def stream_assistant_turn(
     request: Request, options: GenerationRequest | CandidateResumeInput | HrResumeInput,
 ) -> AsyncGenerator[str, None]:
     role = role_of(options)
+    deadline_at = monotonic() + options.timeout_seconds
     context_token = request_state.set(request.state)
     try:
         resuming = isinstance(options, (CandidateResumeInput, HrResumeInput))
@@ -122,14 +126,18 @@ async def stream_assistant_turn(
             yield sse("stage", {"stage": "ROUTING"})
         turn = options if resuming else options.input
         lock = request.app.state.assistant_thread_locks.setdefault(turn.thread_id, Lock())
-        async with lock, aclosing(assistant_events(request, options, turn, role)) as events:
-            async for event in events:
-                yield event
+        async with timeout_at(deadline_at):
+            async with lock, aclosing(assistant_events(request, options, turn, role, deadline_at)) as events:
+                async for event in events:
+                    yield event
     except Exception as error:
         log.exception("Assistant stream failed: requestId=%s role=%s", request.state.request_id, role.name)
-        status = error.status_code if isinstance(error, HTTPException) else 500
+        status = 504 if isinstance(error, TimeoutError) else error.status_code if isinstance(error, HTTPException) else (
+            error.response.status_code if isinstance(error, httpx.HTTPStatusError) else 500
+        )
         message = {
             400: "所选参数无效，请重新选择后再确认",
+            401: "无法访问该助手资源",
             403: "无法访问该助手会话",
             409: "知识库配置有更新，请重试",
             502: "助手暂时无法生成回复，请重试",
@@ -142,7 +150,7 @@ async def stream_assistant_turn(
 
 async def assistant_events(
     request: Request, options: GenerationRequest | CandidateResumeInput | HrResumeInput,
-    turn: CandidateInput | CandidateResumeInput | HrInput | HrResumeInput, role: Role,
+    turn: CandidateInput | CandidateResumeInput | HrInput | HrResumeInput, role: Role, deadline_at: float,
 ) -> AsyncGenerator[str, None]:
     graph = getattr(request.app.state, role.graph)
     config = {"configurable": {"thread_id": turn.thread_id}}
@@ -187,20 +195,24 @@ async def assistant_events(
             "account_id": turn.account_id, "question": turn.question,
             "history": state.get("history", [item.model_dump() for item in turn.history]),
             role.found: [], role.draft: None, "search_relaxed": False, "answer": "", "cards": [],
+            **({"search_job": None} if role is HR else {}),
         }
 
-    runtime = role.context(request, options, request.app.state.java_assistant_client)
+    runtime = role.context(request, options, request.app.state.java_assistant_client, deadline_at)
     pending = None
-    async with aclosing(graph.astream(
-        graph_input, config, context=runtime, stream_mode=["custom", "values", "updates"], durability="sync",
-    )) as events:
-        async for mode, data in events:
-            if mode == "custom":
-                yield sse(data["event"], {key: value for key, value in data.items() if key != "event"})
-            elif mode == "values":
-                state = data
-            elif "__interrupt__" in data:
-                pending = data["__interrupt__"][0].value
+    with assistant_trace(request.state.request_id, turn.thread_id, turn.account_id, role.name) as trace_config:
+        run_config = {**config, **trace_config,
+                      "configurable": {**config.get("configurable", {}), **trace_config.get("configurable", {})}}
+        async with aclosing(graph.astream(
+            graph_input, run_config, context=runtime, stream_mode=["custom", "values", "updates"], durability="sync",
+        )) as events:
+            async for mode, data in events:
+                if mode == "custom":
+                    yield sse(data["event"], {key: value for key, value in data.items() if key != "event"})
+                elif mode == "values":
+                    state = data
+                elif "__interrupt__" in data:
+                    pending = data["__interrupt__"][0].value
     if pending is not None:
         yield sse("interrupt", pending)
         return

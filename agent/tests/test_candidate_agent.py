@@ -1,17 +1,25 @@
 import json
+import asyncio
+from contextlib import contextmanager
+from time import monotonic
+from types import SimpleNamespace
 import unittest
 from functools import partial
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 from uuid import uuid4
 
 import httpx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from openai import APIStatusError, APITimeoutError
 
 from app.core import generation
+from app.core.model_client import TimedCall
+from app.modules.assistants.candidate.state import CandidateRunContext
+from app.modules.assistants.candidate import tools as candidate_tools
+from app.modules.assistants import router as assistant_router
 from app.main import app
 from app.modules.assistants.candidate import nodes
 from app.modules.assistants.candidate.tools import TOOLS
@@ -45,6 +53,11 @@ class LocalBoundModel:
         if isinstance(response, BaseException):
             raise response
         for item in response:
+            if isinstance(item, BaseException):
+                raise item
+            if isinstance(item, dict) and "delay" in item:
+                await asyncio.sleep(item["delay"])
+                continue
             if isinstance(item, AIMessageChunk):
                 yield item
             elif isinstance(item, dict) and "tool" in item:
@@ -103,7 +116,7 @@ class CandidateAgentTests(unittest.TestCase):
 
     def stream(self, thread_id="candidate-17", *, question="你好", history=None, account_id=17):
         return self.frames("stream", {
-            "timeoutMs": 2000,
+            "timeoutMs": 60000,
             "input": {"threadId": thread_id, "accountId": account_id,
                       "question": question, "history": history or []},
         })
@@ -143,6 +156,117 @@ class CandidateAgentTests(unittest.TestCase):
             description="负责 Java 服务设计、开发和稳定性建设。",
             experience_level="UNLIMITED", education_level="BACHELOR",
         )
+
+    def test_force_answer_threshold_is_exactly_fifteen_seconds(self):
+        context = CandidateRunContext(request=None, options=TimedCall(timeoutMs=60000),
+                                      java_client=None, deadline_at=100.0)
+        with patch.object(nodes, "monotonic", return_value=84.999):
+            self.assertFalse(nodes._near_deadline(context))
+        with patch.object(nodes, "monotonic", return_value=85.0):
+            self.assertTrue(nodes._near_deadline(context))
+
+    def test_force_answer_threshold_blocks_tool_calls_even_with_old_answer(self):
+        state = {
+            "answer": "上一轮的回答",
+            "force_answer": True,
+            "turn_messages": [AIMessage(content="", tool_calls=[{
+                "name": "search_jobs", "args": {"query": "Java"}, "id": "call-1", "type": "tool_call",
+            }])],
+        }
+        self.assertEqual(nodes.after_agent(state), "force_answer_node")
+
+    def test_tool_error_contract_is_flat_and_auth_errors_keep_identity(self):
+        for status, error_name in ((404, "not_found"), (409, "conflict"),
+                                   (502, "dependency_unavailable"), (504, "dependency_timeout")):
+            error = HTTPException(status_code=status, detail="private detail")
+            self.assertEqual(json.loads(candidate_tools.handle_tool_error(error)), {
+                "ok": False, "status": status, "error": error_name,
+            })
+        for status in (401, 403):
+            error = HTTPException(status_code=status, detail="private detail")
+            with self.assertRaises(HTTPException) as raised:
+                candidate_tools.handle_tool_error(error)
+            self.assertIs(raised.exception, error)
+
+    def test_invalid_tool_arguments_are_returned_to_the_model_for_correction(self):
+        self.model.responses = [
+            self.calls(("search_jobs", {"employment_type": "INVALID"})),
+            self.calls(("search_jobs", {"employment_type": "FULL_TIME"})), ["已修正筛选条件。"],
+        ]
+        frames = self.stream()
+        self.assertEqual(frames[-1][0], "done")
+        error = json.loads(self.model.model_inputs[1][-1].content)
+        self.assertEqual(error["error"]["type"], "invalid_arguments")
+        self.java.search_jobs.assert_awaited_once()
+        self.assertEqual(self.java.search_jobs.await_args.kwargs["employment_type"], "FULL_TIME")
+
+    def test_tool_dependency_failures_have_flat_observations_and_finish_without_cards(self):
+        for status in (404, 409, 502, 504):
+            with self.subTest(status=status):
+                self.java.get_resume_analyses.side_effect = HTTPException(status_code=status)
+                self.model.responses = [self.calls(("get_resume_analysis_report", {})), ["暂时无法读取报告。"]]
+                frames = self.stream(thread_id=f"dependency-{status}")
+                result = json.loads(self.model.model_inputs[-1][-1].content)
+                self.assertEqual(set(result), {"ok", "status", "error"})
+                self.assertIs(result["ok"], False)
+                self.assertEqual(result["status"], status)
+                self.assertIsInstance(result["error"], str)
+                self.assertEqual(frames[-1][0], "done")
+                self.assertEqual(frames[-1][1]["cards"], [])
+
+    def test_tool_authentication_and_authorization_failures_stop_the_turn(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                self.java.get_resume_analyses.side_effect = HTTPException(status_code=status)
+                self.model.responses = [self.calls(("get_resume_analysis_report", {})), ["不应该生成。"]]
+                with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+                    frames = self.stream(thread_id=f"auth-{status}")
+                self.assertEqual(frames[-1][0], "error")
+                self.assertEqual(frames[-1][1]["code"], status)
+                self.assertNotIn("done", [event for event, _ in frames])
+
+    def test_transient_failure_before_first_chunk_retries_once_after_half_a_second(self):
+        self.model.responses = [httpx.ReadError("transient"), ["已恢复。"]]
+        with patch.object(nodes, "sleep", new_callable=AsyncMock) as backoff:
+            with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+                frames = self.stream()
+        backoff.assert_awaited_once_with(0.5)
+        self.assertEqual(len(self.model.model_inputs), 2)
+        self.assertEqual(frames[-1][1]["answer"], "已恢复。")
+
+    def test_transport_failure_after_first_internal_chunk_discards_text_without_retry(self):
+        self.model.responses = [["不能输出的半截文本", httpx.ReadError("stream disconnected")], ["不会重试。"]]
+        with patch.object(nodes, "sleep", new_callable=AsyncMock) as backoff:
+            with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+                frames = self.stream()
+        backoff.assert_not_awaited()
+        self.assertEqual(len(self.model.model_inputs), 1)
+        self.assertFalse(any(event in {"chunk", "done"} for event, _ in frames))
+        self.assertEqual(frames[-1][0], "error")
+        self.assertEqual(frames[-1][1]["code"], 502)
+
+    def test_deadline_cancels_a_partial_response_and_releases_the_thread(self):
+        self.model.responses = [["不能输出的半截文本", {"delay": 0.2}]]
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            frames = self.frames("stream", {"timeoutMs": 50, "input": {
+                "threadId": "candidate-17", "accountId": 17, "question": "你好",
+            }})
+        self.assertEqual(frames[-1][0], "error")
+        self.assertEqual(frames[-1][1]["code"], 504)
+        self.assertFalse(any(event in {"chunk", "done"} for event, _ in frames))
+        self.model.responses = [["完整回复。"]]
+        self.assertEqual(self.stream()[-1][1]["answer"], "完整回复。")
+
+    def test_trace_context_config_is_forwarded_for_initial_and_resume_turns(self):
+        trace_calls = []
+        @contextmanager
+        def trace(*args):
+            trace_calls.append(args)
+            yield {"configurable": {"thread_id": args[1]}, "metadata": {"trace_test": True}, "callbacks": []}
+        with patch.object(assistant_router, "assistant_trace", trace):
+            self.model.responses = [["你好。"]]
+            self.assertEqual(self.stream()[-1][0], "done")
+        self.assertEqual(trace_calls, [(REQUEST_ID, "candidate-17", 17, "CANDIDATE")])
 
     def test_plain_chat_streams_without_calling_any_tool(self):
         self.model.responses = [["你好，", "可以先说说你目前的求职目标。"]]
@@ -201,7 +325,7 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertTrue(profile_result["hasKnowledgeBase"])
         self.assertLessEqual(len(profile_result["onlineResume"]["workExperiences"][0]["description"]), 420)
         self.assertNotIn("phoneNumber", result_message.content)
-        self.java.get_profile_context.assert_awaited_with(17, request_id=REQUEST_ID, timeout=2)
+        self.java.get_profile_context.assert_awaited_with(17, request_id=REQUEST_ID, timeout=ANY)
         saved = self.client.portal.call(app.state.candidate_graph.aget_state, self.thread_config())
         self.assertTrue(saved.values["has_online_resume"])
         self.assertNotIn("online_resume", saved.values)
@@ -219,7 +343,7 @@ class CandidateAgentTests(unittest.TestCase):
         frames = self.stream(question="查看第一个岗位的 JD")
 
         self.assertEqual(frames[-1][0], "done")
-        self.java.get_job.assert_awaited_once_with(62, request_id=REQUEST_ID, timeout=2)
+        self.java.get_job.assert_awaited_once_with(62, request_id=REQUEST_ID, timeout=ANY)
         self.assertIn('"hrNickname": "真实 HR"', self.model.model_inputs[-1][-1].content)
 
     def test_unknown_job_index_returns_clarification_without_java_access(self):
@@ -268,11 +392,11 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertEqual(done["cards"][1]["meta"]["sources"][0]["chunkId"],
                          str(self.vector_search.return_value.chunks[0].id))
         self.assertNotIn("虚构", str(done["cards"]))
-        self.java.get_resume_analyses.assert_awaited_once_with(17, limit=3, request_id=REQUEST_ID, timeout=2)
+        self.java.get_resume_analyses.assert_awaited_once_with(17, limit=3, request_id=REQUEST_ID, timeout=ANY)
         self.java.search_jobs.assert_awaited_once_with(
             q="Java 后端", city="杭州", employment_type=None, skill_tag=None,
             limit=10, candidate_account_id=17, exclude_communicated=False,
-            request_id=REQUEST_ID, timeout=2,
+            request_id=REQUEST_ID, timeout=ANY,
         )
         saved = self.client.portal.call(app.state.candidate_graph.aget_state, self.thread_config())
         self.assertEqual(saved.values["history"][-1]["question"], "结合简历和知识库，找杭州 Java 岗位并分析短板")
@@ -392,7 +516,7 @@ class CandidateAgentTests(unittest.TestCase):
         ]
         for index, error in enumerate(errors):
             with self.subTest(error_type=type(error).__name__):
-                self.model.responses = [error]
+                self.model.responses = [error, error]
                 with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
                     frames = self.stream(thread_id=f"candidate-timeout-{index}")
                 self.assertEqual(frames[-1][0], "error")
@@ -402,7 +526,7 @@ class CandidateAgentTests(unittest.TestCase):
         request = httpx.Request("POST", "https://model.example/v1/chat/completions")
         self.model.responses = [APIStatusError(
             "provider unavailable", response=httpx.Response(503, request=request), body={"error": "unavailable"},
-        )]
+        )] * 2
 
         with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
             frames = self.stream(thread_id="candidate-upstream-error")

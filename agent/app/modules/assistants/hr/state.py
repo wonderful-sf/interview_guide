@@ -1,7 +1,8 @@
 from dataclasses import dataclass
+from time import monotonic
 from typing import TypedDict
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from app.core.model_client import TimedCall
 from app.modules.assistants.java_client import JavaAssistantClient
@@ -24,7 +25,9 @@ class HrAgentState(TypedDict, total=False):
     slots: dict
     last_recommended_candidates: list[dict]
     found_candidates: list[dict]
+    search_job: dict | None
     search_relaxed: bool
+    force_answer: bool
     conversation_draft: dict | None
     answer: str
     cards: list[dict]
@@ -37,3 +40,19 @@ class HrRunContext:
     request: Request
     options: TimedCall
     java_client: JavaAssistantClient
+    deadline_at: float
+
+
+def remaining_seconds(context: HrRunContext, *, cap: float | None = None) -> float:
+    """返回当前回合剩余秒数；预算耗尽时以 504 结束本轮。"""
+    remaining = context.deadline_at - monotonic()
+    if remaining <= 0:
+        raise HTTPException(status_code=504, detail="助手请求超时")
+    return min(remaining, cap) if cap is not None else remaining
+
+
+def remaining_options(context: HrRunContext) -> TimedCall:
+    """创建使用本轮剩余预算的模型调用参数。"""
+    return context.options.model_copy(update={
+        "timeout_ms": max(1, int(remaining_seconds(context) * 1000)),
+    })
