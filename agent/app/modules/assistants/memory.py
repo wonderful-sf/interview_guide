@@ -58,6 +58,9 @@ async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6
     retained_budget = int(token_budget * 0.70)
     retained = list(messages)
     while len(retained) > 1 and count_tokens(retained) > retained_budget:
+        if (len(retained) == 2 and isinstance(retained[0], HumanMessage)
+                and isinstance(retained[1], AIMessage) and count_tokens(retained) <= token_budget - 24):
+            break
         retained.pop(0)
         while retained and isinstance(retained[0], AIMessage):
             retained.pop(0)

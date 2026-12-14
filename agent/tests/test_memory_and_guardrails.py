@@ -106,6 +106,12 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await memory.compress_history([HumanMessage(content="large " * 500)], token_budget=128)
 
+    async def test_compression_keeps_latest_complete_pair_when_total_budget_allows_it(self):
+        latest = [HumanMessage(content="最近的问题 " * 25), AIMessage(content="回答 " * 25)]
+        retained, _summary = await memory.compress_history(latest, token_budget=256,
+            summarizer=AsyncMock(return_value="旧内容摘要"))
+        self.assertEqual(["human", "ai"], [message.type for message in retained])
+
     async def test_oversized_system_context_is_tail_bounded_instead_of_failing(self):
         with patch.dict(os.environ, {"AI_ASSISTANT_CONTEXT_TOKENS": "512"}):
             result = await memory.bounded_model_context(None, None, [SystemMessage(content="指令 " * 2000)])
