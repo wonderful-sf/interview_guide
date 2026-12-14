@@ -106,6 +106,11 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await memory.compress_history([HumanMessage(content="large " * 500)], token_budget=128)
 
+    async def test_oversized_system_context_is_tail_bounded_instead_of_failing(self):
+        with patch.dict(os.environ, {"AI_ASSISTANT_CONTEXT_TOKENS": "512"}):
+            result = await memory.bounded_model_context(None, None, [SystemMessage(content="指令 " * 2000)])
+        self.assertLessEqual(memory.count_tokens(result), 512)
+
     async def test_runtime_store_open_never_calls_setup_and_context_errors_propagate(self):
         store = Mock()
         store.__aenter__ = AsyncMock(return_value=store)

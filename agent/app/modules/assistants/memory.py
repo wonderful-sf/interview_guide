@@ -300,7 +300,10 @@ async def bounded_model_context(request, options, messages: list[BaseMessage]) -
         prefix = prefix[:1]
         allowance = budget - count_tokens(prefix) - 32
     if allowance < 128:
-        raise ValueError("System instructions exceed context budget")
+        system_text = "\n".join(str(message.content) for message in prefix)
+        token_limit = max(1, budget - 32)
+        bounded_system = _ENCODING.decode(_ENCODING.encode(system_text)[-token_limit:])
+        return [SystemMessage(content=bounded_system)]
     async def summarize(source):
         try:
             return await _summarize(request, options, source)
