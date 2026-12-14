@@ -188,7 +188,11 @@ class InternalAssistantToolServiceTests {
         analysis.setProjectScore(32);
         analysis.setSummary("摘要".repeat(300));
         analysis.setStrengthsJson("[\"优势\",\"项目经验\"]");
-        analysis.setSuggestionsJson("[\"建议A\",\"建议B\"]");
+        analysis.setSuggestionsJson("""
+                [{"category":"项目","priority":"高","issue":"缺少量化成果","recommendation":"补充指标"},
+                 {"category":"技能","priority":"中","issue":"技能描述较泛","recommendation":"补足技术细节"},
+                 "增加项目部署规模"]
+                """);
         when(resumes.findRecentFileResumes(ACCOUNT_ID, 5)).thenReturn(List.of(resume));
         when(resumes.getLatestAnalysis(801L)).thenReturn(Optional.of(analysis));
 
@@ -198,7 +202,10 @@ class InternalAssistantToolServiceTests {
         assertThat(result.getFirst().resumeId()).isEqualTo(801L);
         assertThat(result.getFirst().overallScore()).isEqualTo(82);
         assertThat(result.getFirst().summary()).hasSize(500);
-        assertThat(result.getFirst().suggestions()).containsExactly("建议A", "建议B");
+        assertThat(result.getFirst().suggestions()).containsExactly(
+                "[高][项目] 缺少量化成果 -> 补充指标",
+                "[中][技能] 技能描述较泛 -> 补足技术细节",
+                "增加项目部署规模");
         assertThat(result.toString()).doesNotContain("13800138000", "私人手机号", "resumeText");
         verify(resumes).findRecentFileResumes(ACCOUNT_ID, 5);
         verify(resumes).getLatestAnalysis(801L);

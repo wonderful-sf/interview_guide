@@ -34,7 +34,6 @@ class CandidateAgentState(TypedDict, total=False):
     tool_observations: list[dict]
     turn_messages: Annotated[list[AnyMessage], add_messages]
     interview_draft: dict | None
-    confirm_decision: str
     created_interview: dict | None
     answer: str
     cards: list[dict]

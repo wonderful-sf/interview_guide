@@ -10,8 +10,8 @@ from langchain_core.messages.utils import message_chunk_to_message
 from langgraph.runtime import Runtime
 from langgraph.types import Overwrite, StreamWriter, interrupt
 
-from app.core.generation import stream_text
-from app.core.model_client import chat_model
+from app.core.generation import generation_timeout, stream_text
+from app.core.model_client import TimedCall, chat_model
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
 from app.modules.assistants.candidate.tools import TOOLS
 from app.modules.assistants.schemas import AssistantCard, Intent, JobSummary, KnowledgeSource, MockInterviewRequest
@@ -70,36 +70,36 @@ AnyMessageLike = AIMessage | AIMessageChunk
 
 
 async def _stream_model(
-    model: Any, messages: list[Any], writer: StreamWriter, *, bind_tools: bool,
+    model: Any, messages: list[Any], writer: StreamWriter, options: TimedCall, *, bind_tools: bool,
 ) -> tuple[AIMessage, str]:
     if bind_tools:
         model = model.bind_tools(TOOLS)
     accumulated: AIMessageChunk | AIMessage | None = None
     answer_parts: list[str] = []
-    tool_call_seen = False
-    async for chunk in model.astream(messages):
-        if not isinstance(chunk, (AIMessageChunk, AIMessage)):
-            continue
-        if accumulated is None:
-            accumulated = chunk
-        elif isinstance(accumulated, AIMessageChunk) and isinstance(chunk, AIMessageChunk):
-            accumulated = accumulated + chunk
-        else:
-            accumulated = chunk
-        if _has_tool_calls(chunk):
-            tool_call_seen = True
-        text = _message_text(chunk.content)
-        if text:
-            answer_parts.append(text)
-            if not tool_call_seen:
-                writer({"event": "chunk", "text": text})
+    async with generation_timeout(options):
+        async for chunk in model.astream(messages):
+            if not isinstance(chunk, (AIMessageChunk, AIMessage)):
+                continue
+            if accumulated is None:
+                accumulated = chunk
+            elif isinstance(accumulated, AIMessageChunk) and isinstance(chunk, AIMessageChunk):
+                accumulated = accumulated + chunk
+            else:
+                accumulated = chunk
+            text = _message_text(chunk.content)
+            if text:
+                answer_parts.append(text)
     if accumulated is None:
         raise HTTPException(status_code=502, detail="模型未返回有效回复")
     message = message_chunk_to_message(accumulated) if isinstance(accumulated, AIMessageChunk) else accumulated
     answer = "".join(answer_parts)
     if not message.tool_calls and not answer.strip():
         raise HTTPException(status_code=502, detail="模型未返回有效回复")
-    return message, answer if not message.tool_calls else ""
+    if message.tool_calls:
+        return message, ""
+    for text in answer_parts:
+        writer({"event": "chunk", "text": text})
+    return message, answer
 
 
 async def agent_node(
@@ -116,7 +116,9 @@ async def agent_node(
     messages.append(HumanMessage(content=state["question"]))
     messages.extend(state.get("turn_messages", []))
     model = await chat_model(context.request, context.options)
-    response, answer = await _stream_model(model, messages, runtime.stream_writer, bind_tools=True)
+    response, answer = await _stream_model(
+        model, messages, runtime.stream_writer, context.options, bind_tools=True,
+    )
 
     # 准备面试后应立即进入人工确认，忽略同一批响应里可能附带的其他只读工具调用。
     prepare_call = next((call for call in response.tool_calls if call["name"] == "prepare_mock_interview"), None)
@@ -166,8 +168,8 @@ def capture_tool_results_node(state: CandidateAgentState) -> CandidateAgentState
     signatures = list(state.get("tool_call_signatures", []))
     observations = list(state.get("tool_observations", []))
     draft = state.get("interview_draft")
-    clarification = state.get("clarify_question")
-    need_clarification = state.get("need_clarification", False)
+    need_clarification = False
+    clarification = None
 
     for call in assistant.tool_calls:
         name = call["name"]
@@ -251,13 +253,13 @@ def confirm_interview_node(state: CandidateAgentState) -> CandidateAgentState:
                     if key not in {"requestId", "resumeSelection", "useResume"}},
     })
     if choice["decision"] == "cancel":
-        return {"interview_draft": None, "confirm_decision": "cancel"}
+        return {"interview_draft": None}
     merged = {**draft}
     if choice.get("difficulty") is not None:
         merged["difficulty"] = choice["difficulty"]
     if choice.get("questionCount") is not None:
         merged["questionCount"] = choice["questionCount"]
-    return {"interview_draft": merged, "confirm_decision": "confirm"}
+    return {"interview_draft": merged}
 
 
 async def create_interview_node(
@@ -301,13 +303,21 @@ def _job_card(job_data: dict) -> dict:
         f"{job.salary_min:g}–{job.salary_max:g} 元/月"
         if job.salary_min is not None and job.salary_max is not None else "薪资未标明"
     )
-    meta: dict[str, Any] = {"jobId": job.id, "communicated": job.communicated}
+    meta: dict[str, Any] = {
+        "jobId": job.id, "missingSkills": [], "communicated": job.communicated,
+    }
     if job.conversation_id is not None:
         meta["conversationId"] = job.conversation_id
     return AssistantCard(
         type="JOB_RECOMMENDATION", title=job.title, subtitle=f"{job.city} · {salary}",
         summary=job.description[:240], url=f"/jobs/{job.id}", action_label="查看岗位", meta=meta,
     ).model_dump(by_alias=True, exclude_none=True)
+
+
+def _answer_requests_clarification(answer: str) -> bool:
+    return any(marker in answer for marker in (
+        "请提供", "请补充", "请告诉", "请说明", "请确认", "请重新选择", "你想", "你希望", "需要你",
+    ))
 
 
 def finalize_node(state: CandidateAgentState) -> CandidateAgentState:
@@ -345,8 +355,13 @@ def finalize_node(state: CandidateAgentState) -> CandidateAgentState:
         intent = Intent.GENERAL_CHAT
 
     answer = state.get("answer", "").strip()
-    if not answer and state.get("clarify_question"):
-        answer = state["clarify_question"]
+    need_clarification = bool(state.get("need_clarification", False))
+    clarify_question = state.get("clarify_question")
+    if answer and not _answer_requests_clarification(answer):
+        need_clarification = False
+        clarify_question = None
+    elif need_clarification and clarify_question:
+        answer = clarify_question
     if not answer:
         answer = "我暂时无法整理出完整回复，请补充一些信息后再试。"
     history = [*state.get("history", []), {"question": state.get("question", ""), "answer": answer}]
@@ -363,10 +378,9 @@ def finalize_node(state: CandidateAgentState) -> CandidateAgentState:
         "tool_call_signatures": [],
         "tool_observations": [],
         "interview_draft": None,
-        "confirm_decision": "",
         "created_interview": None,
-        "need_clarification": bool(state.get("need_clarification", False)),
-        "clarify_question": state.get("clarify_question"),
+        "need_clarification": need_clarification,
+        "clarify_question": clarify_question,
     }
     if "search_jobs" in used:
         updates["last_recommended_jobs"] = [

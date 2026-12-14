@@ -30,6 +30,7 @@ import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Arrays;
@@ -103,7 +104,7 @@ public class InternalAssistantToolService {
                 analysis.getStructureScore(), analysis.getSkillMatchScore(), analysis.getExpressionScore(),
                 analysis.getProjectScore(), clean(analysis.getSummary(), 500),
                 readShortList(analysis.getStrengthsJson(), 4, 120, 500),
-                readShortList(analysis.getSuggestionsJson(), 5, 140, 700), analysis.getAnalyzedAt());
+                readSuggestions(analysis.getSuggestionsJson()), analysis.getAnalyzedAt());
     }
 
     private CandidateInterviewReviewSummary interviewReview(InterviewSessionEntity session, Map<String, String> skillNames) {
@@ -131,6 +132,33 @@ public class InternalAssistantToolService {
     private List<String> readShortList(String value, int maxItems, int itemLength, int totalLength) {
         if (value == null || value.isBlank()) return List.of();
         return cleanList(Arrays.asList(json.readValue(value, String[].class)), maxItems, itemLength, totalLength);
+    }
+
+    private List<String> readSuggestions(String value) {
+        if (value == null || value.isBlank()) return List.of();
+        JsonNode suggestions = json.readTree(value);
+        if (!suggestions.isArray()) return List.of();
+        List<String> summaries = new ArrayList<>();
+        for (JsonNode suggestion : suggestions) {
+            if (suggestion.isTextual()) {
+                summaries.add(suggestion.asText());
+            } else if (suggestion.isObject()) {
+                String priority = clean(suggestion.path("priority").asText(null), 20);
+                String category = clean(suggestion.path("category").asText(null), 40);
+                String issue = clean(suggestion.path("issue").asText(null), 80);
+                String recommendation = clean(suggestion.path("recommendation").asText(null), 100);
+                StringBuilder summary = new StringBuilder();
+                if (priority != null) summary.append('[').append(priority).append(']');
+                if (category != null) summary.append('[').append(category).append(']');
+                if (issue != null) summary.append(summary.isEmpty() ? "" : " ").append(issue);
+                if (recommendation != null) {
+                    summary.append(issue == null ? (summary.isEmpty() ? "" : " ") : " -> ")
+                            .append(recommendation);
+                }
+                summaries.add(summary.toString());
+            }
+        }
+        return cleanList(summaries, 5, 140, 700);
     }
 
     private List<String> cleanList(List<String> values, int maxItems, int itemLength, int totalLength) {

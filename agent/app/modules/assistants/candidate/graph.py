@@ -34,7 +34,7 @@ def build_candidate_graph(checkpointer: BaseCheckpointSaver) -> CompiledStateGra
     })
     graph.add_edge("force_answer_node", "finalize")
     graph.add_conditional_edges("confirm_interview", lambda state: (
-        "create_interview" if state.get("confirm_decision") == "confirm" else "cancel"
+        "create_interview" if state.get("interview_draft") else "cancel"
     ), {"create_interview": "create_interview", "cancel": "cancel"})
     graph.add_edge("create_interview", "finalize")
     graph.add_edge("cancel", "finalize")

@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessageChunk
 from langgraph.checkpoint.memory import MemorySaver
+from openai import APIStatusError, APITimeoutError
 
 from app.core import generation
 from app.main import app
@@ -41,6 +42,8 @@ class LocalBoundModel:
     async def astream(self, messages, **_kwargs):
         self.owner.model_inputs.append(messages)
         response = self.owner.responses.pop(0) if self.owner.responses else ["已根据现有信息整理。"]
+        if isinstance(response, BaseException):
+            raise response
         for item in response:
             if isinstance(item, AIMessageChunk):
                 yield item
@@ -81,10 +84,12 @@ class CandidateAgentTests(unittest.TestCase):
         self.java.get_resume_analyses.return_value = []
         self.java.get_interview_reviews.return_value = []
         self.java.search_jobs.return_value = []
+        self.model_api_key = "sk-candidate-model-secret"
         self.search_vectors = self.enterContext(patch.object(nodes, "chat_model", new_callable=AsyncMock))
         self.enterContext(patch.object(generation, "chat_model", new_callable=AsyncMock))
 
-        async def provide_model(_request, _options):
+        async def provide_model(request, _options):
+            request.state.model_api_key = self.model_api_key
             return self.model
 
         self.search_vectors.side_effect = provide_model
@@ -152,6 +157,20 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertTrue(all("account_id" not in schema for schema in self.model.bound_tool_schemas[0].values()))
         self.java.search_jobs.assert_not_awaited()
         self.java.get_resume_analyses.assert_not_awaited()
+
+    def test_transition_text_is_discarded_when_the_model_calls_a_tool(self):
+        self.java.search_jobs.return_value = [self.job(72)]
+        self.model.responses = [
+            ["我先核对一下，", {"tool": [{"name": "search_jobs", "args": {"query": "Java"}}]}],
+            ["找到了一个真实岗位。"],
+        ]
+
+        frames = self.stream(question="找 Java 岗位")
+
+        self.assertEqual(frames[-1][0], "done")
+        self.assertEqual([data["text"] for event, data in frames if event == "chunk"], ["找到了一个真实岗位。"])
+        self.assertEqual(frames[-1][1]["cards"][0]["meta"]["missingSkills"], [])
+        self.assertIsInstance(frames[-1][1]["cards"][0]["meta"]["missingSkills"], list)
 
     def test_profile_tool_returns_a_bounded_career_summary_from_the_trusted_account(self):
         self.java.get_profile_context.return_value = ProfileContext(
@@ -243,6 +262,7 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertEqual(done["intent"], "JOB_SEARCH")
         self.assertEqual([card["type"] for card in done["cards"]], ["JOB_RECOMMENDATION", "KNOWLEDGE_SOURCES"])
         self.assertEqual(done["cards"][0]["meta"]["jobId"], 91)
+        self.assertIsInstance(done["cards"][0]["meta"]["missingSkills"], list)
         self.assertEqual(done["cards"][0]["url"], "/jobs/91")
         self.assertEqual(done["cards"][1]["meta"]["sources"][0]["ref"], "S1")
         self.assertEqual(done["cards"][1]["meta"]["sources"][0]["chunkId"],
@@ -327,6 +347,93 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertEqual(frames[-1][1]["answer"], "已取消创建模拟面试。")
         self.assertEqual(frames[-1][1]["cards"], [])
         self.java.create_mock_interview.assert_not_awaited()
+
+    def test_cancel_after_create_failure_routes_to_cancel_without_retrying_write(self):
+        self.java.get_profile_context.return_value = ProfileContext(
+            preset_skills=[{"id": "system-design", "name": "系统设计", "description": "架构"}],
+        )
+        self.model.responses = [self.calls(("prepare_mock_interview", {"skill_id": "system-design"}))]
+        self.assertEqual(self.stream(thread_id="candidate-cancel-after-failure",
+                                     question="帮我模拟系统设计面试")[-1][0], "interrupt")
+        self.java.create_mock_interview.side_effect = HTTPException(status_code=504)
+
+        failed = self.frames("resume", {
+            "threadId": "candidate-cancel-after-failure", "accountId": 17, "decision": "confirm",
+        })
+        self.assertEqual(failed[-1][0], "error")
+        self.assertEqual(self.java.create_mock_interview.await_count, 1)
+
+        cancelled = self.frames("resume", {
+            "threadId": "candidate-cancel-after-failure", "accountId": 17, "decision": "cancel",
+        })
+
+        self.assertEqual(cancelled[-1][0], "done")
+        self.assertEqual(cancelled[-1][1]["answer"], "已取消创建模拟面试。")
+        self.assertEqual(self.java.create_mock_interview.await_count, 1)
+
+    def test_tool_error_followed_by_success_does_not_leave_stale_clarification(self):
+        self.java.search_jobs.return_value = [self.job(73)]
+        self.model.responses = [
+            self.calls(("get_job_detail", {"recommended_index": 1})),
+            self.calls(("search_jobs", {"query": "Java"})),
+            ["检索成功，找到一个 Java 岗位。"],
+        ]
+
+        frames = self.stream(question="查看首个岗位并找 Java 岗位")
+
+        self.assertEqual(frames[-1][0], "done")
+        self.assertFalse(frames[-1][1]["needClarification"])
+        self.assertIsNone(frames[-1][1]["clarifyQuestion"])
+
+    def test_model_stream_timeouts_map_to_sse_504(self):
+        errors = [
+            TimeoutError("generation timed out"),
+            APITimeoutError(request=httpx.Request("POST", "https://model.example/v1/chat/completions")),
+        ]
+        for index, error in enumerate(errors):
+            with self.subTest(error_type=type(error).__name__):
+                self.model.responses = [error]
+                with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+                    frames = self.stream(thread_id=f"candidate-timeout-{index}")
+                self.assertEqual(frames[-1][0], "error")
+                self.assertEqual(frames[-1][1]["code"], 504)
+
+    def test_upstream_model_status_errors_map_to_sse_502(self):
+        request = httpx.Request("POST", "https://model.example/v1/chat/completions")
+        self.model.responses = [APIStatusError(
+            "provider unavailable", response=httpx.Response(503, request=request), body={"error": "unavailable"},
+        )]
+
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            frames = self.stream(thread_id="candidate-upstream-error")
+
+        self.assertEqual(frames[-1][0], "error")
+        self.assertEqual(frames[-1][1]["code"], 502)
+
+    def test_stream_exception_redacts_model_key_from_logs_and_checkpoint(self):
+        self.model.responses = [RuntimeError(f"upstream rejected {self.model_api_key}")]
+
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR") as logs:
+            frames = self.stream(thread_id="candidate-redacted-error")
+
+        trace = "\n".join(logs.output)
+        saved = self.client.portal.call(
+            app.state.candidate_graph.aget_state, self.thread_config("candidate-redacted-error"),
+        )
+        self.assertEqual(frames[-1][0], "error")
+        self.assertIn("[redacted]", trace)
+        self.assertNotIn(self.model_api_key, trace)
+        self.assertNotIn(self.model_api_key, repr(saved.values))
+
+    def test_delete_assistant_thread_removes_its_checkpoint(self):
+        self.assertEqual(self.stream(thread_id="candidate-delete-thread")[-1][0], "done")
+
+        response = self.client.delete(BASE + "/threads/candidate-delete-thread")
+
+        self.assertEqual(response.status_code, 204)
+        self.assertIsNone(self.client.portal.call(
+            self.saver.aget_tuple, self.thread_config("candidate-delete-thread"),
+        ))
 
     def test_repeated_same_tool_arguments_force_answer_without_looping(self):
         self.java.search_jobs.return_value = [self.job(55)]
