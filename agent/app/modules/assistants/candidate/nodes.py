@@ -2,18 +2,16 @@ from __future__ import annotations
 
 import json
 import re
-from asyncio import sleep, to_thread
+from asyncio import to_thread
 from pathlib import Path
 from time import monotonic
 from typing import Any
 
-import httpx
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.utils import message_chunk_to_message
 from langgraph.runtime import Runtime
 from langgraph.types import Overwrite, StreamWriter, interrupt
-from openai import APIConnectionError, OpenAIError
 
 from app.core.generation import generation_timeout
 from app.core.model_client import chat_model
@@ -29,23 +27,10 @@ PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 AGENT_SYSTEM = (PROMPTS / "candidate-agent-system.st").read_text(encoding="utf-8")
 MAX_TOOL_STEPS = 5
 FORCE_ANSWER_THRESHOLD_SECONDS = 15.0
-MODEL_RETRY_DELAY_SECONDS = 0.5
 
 
 def _near_deadline(context: CandidateRunContext) -> bool:
     return context.deadline_at - monotonic() <= FORCE_ANSWER_THRESHOLD_SECONDS
-
-
-def _transient_model_error(error: Exception) -> bool:
-    current: BaseException | None = error
-    while current is not None:
-        if isinstance(current, (httpx.TransportError, APIConnectionError, TimeoutError)):
-            return True
-        if isinstance(current, OpenAIError):
-            status = getattr(current, "status_code", None)
-            return status in {429, 502, 503, 504}
-        current = current.__cause__
-    return False
 
 
 async def load_profile_node(
@@ -102,32 +87,21 @@ async def _stream_model(
     messages = await bounded_model_context(context.request, remaining_options(context), messages)
     if bind_tools:
         model = model.bind_tools(TOOLS)
-    for attempt in range(2):
-        accumulated: AIMessageChunk | AIMessage | None = None
-        answer_parts: list[str] = []
-        started = False
-        try:
-            async with generation_timeout(remaining_options(context)):
-                async for chunk in model.astream(messages):
-                    if not isinstance(chunk, (AIMessageChunk, AIMessage)):
-                        continue
-                    started = True
-                    if accumulated is None:
-                        accumulated = chunk
-                    elif isinstance(accumulated, AIMessageChunk) and isinstance(chunk, AIMessageChunk):
-                        accumulated = accumulated + chunk
-                    else:
-                        accumulated = chunk
-                    text = _message_text(chunk.content)
-                    if text:
-                        answer_parts.append(text)
-        except (HTTPException, httpx.HTTPError, OpenAIError, TimeoutError) as error:
-            if (attempt == 0 and not started and _transient_model_error(error)
-                    and remaining_seconds(context) > MODEL_RETRY_DELAY_SECONDS + 0.05):
-                await sleep(MODEL_RETRY_DELAY_SECONDS)
+    accumulated: AIMessageChunk | AIMessage | None = None
+    answer_parts: list[str] = []
+    async with generation_timeout(remaining_options(context)):
+        async for chunk in model.astream(messages):
+            if not isinstance(chunk, (AIMessageChunk, AIMessage)):
                 continue
-            raise
-        break
+            if accumulated is None:
+                accumulated = chunk
+            elif isinstance(accumulated, AIMessageChunk) and isinstance(chunk, AIMessageChunk):
+                accumulated = accumulated + chunk
+            else:
+                accumulated = chunk
+            text = _message_text(chunk.content)
+            if text:
+                answer_parts.append(text)
     if accumulated is None:
         raise HTTPException(status_code=502, detail="模型未返回有效回复")
     message = message_chunk_to_message(accumulated) if isinstance(accumulated, AIMessageChunk) else accumulated
@@ -164,16 +138,6 @@ def guarded_answer(text: str, state: dict) -> str:
     return re.sub(r"/(jobs/|hr/resumes\?candidate=)(\d+)",
         lambda match: match.group(0) if int(match.group(2)) in
         (job_ids if match.group(1) == "jobs/" else candidate_ids) else "", text)
-
-
-def guarded_card_data(value, state: dict, key: str = ""):
-    if isinstance(value, dict):
-        return {name: guarded_card_data(item, state, name) for name, item in value.items()}
-    if isinstance(value, list):
-        return [guarded_card_data(item, state, key) for item in value]
-    if isinstance(value, str):
-        return redact_value(value) if key in {"url", "chunkId", "ref", "sessionId", "skillId"} else guarded_answer(value, state)
-    return value
 
 
 async def fast_planner_configured() -> bool:
@@ -534,22 +498,14 @@ def _job_card(job_data: dict) -> dict:
     ).model_dump(by_alias=True, exclude_none=True)
 
 
-def _answer_requests_clarification(answer: str) -> bool:
-    return any(marker in answer for marker in (
-        "请提供", "请补充", "请告诉", "请说明", "请确认", "请重新选择", "你想", "你希望", "需要你",
-    ))
-
-
 async def finalize_node(state: CandidateAgentState, runtime: Runtime[CandidateRunContext]) -> CandidateAgentState:
     used = set(state.get("used_tools", []))
     cards: list[dict] = []
     if "search_jobs" in used:
         cards.extend(_job_card(job) for job in state.get("found_jobs", [])[:10])
     if "search_knowledge_base" in used and state.get("kb_sources"):
-        sources = [
-            KnowledgeSource.model_validate({**source, "ref": f"S{index}"})
-            for index, source in enumerate(state["kb_sources"][:12], 1)
-        ]
+        sources = [KnowledgeSource.model_validate(source) for source in state["kb_sources"][:12]]
+        sources.sort(key=lambda source: int(source.ref[1:]) if source.ref.startswith("S") and source.ref[1:].isdigit() else 10**9)
         cards.append(AssistantCard(
             type="KNOWLEDGE_SOURCES", title="知识库来源",
             summary=f"本次检索引用了 {len(sources)} 个真实片段。", url="/knowledgebase/chat",
@@ -577,7 +533,8 @@ async def finalize_node(state: CandidateAgentState, runtime: Runtime[CandidateRu
     answer = guarded_answer(state.get("answer", "").strip(), state)
     need_clarification = bool(state.get("need_clarification", False))
     clarify_question = state.get("clarify_question")
-    if answer and not _answer_requests_clarification(answer):
+    if answer and not need_clarification:
+        # 当前轮工具结果未请求澄清时，丢弃上一轮遗留状态。
         need_clarification = False
         clarify_question = None
     elif need_clarification and clarify_question:
@@ -590,7 +547,7 @@ async def finalize_node(state: CandidateAgentState, runtime: Runtime[CandidateRu
     updates: CandidateAgentState = {
         "answer": answer,
         "intent": intent.value,
-        "cards": guarded_card_data(cards, state),
+        "cards": cards,
         **compacted,
         "turn_messages": Overwrite([]),
         "found_jobs": [],

@@ -70,9 +70,9 @@ class KnowledgeBaseCragBridgeTests {
         var service = new KnowledgeBaseVectorService(mock(KnowledgeBaseMapper.class), mock(KnowledgeBaseChunkService.class),
                 client, mock(KnowledgeBaseVectorMapper.class), mock(KnowledgeBasePersistenceService.class),
                 mock(KnowledgeBaseVectorTaskService.class));
-        when(client.searchKnowledgeVectors("它呢", SCOPE, 6, .28, HISTORY)).thenReturn(List.of(hit()));
+        when(client.searchKnowledgeVectors("它呢", SCOPE, 6, .28, HISTORY, true)).thenReturn(List.of(hit()));
         assertThat(service.similaritySearch(" 它呢 ", SCOPE, 6, .28, HISTORY)).containsExactly(hit());
-        verify(client).searchKnowledgeVectors("它呢", SCOPE, 6, .28, HISTORY);
+        verify(client).searchKnowledgeVectors("它呢", SCOPE, 6, .28, HISTORY, true);
         verifyNoMoreInteractions(client);
     }
 

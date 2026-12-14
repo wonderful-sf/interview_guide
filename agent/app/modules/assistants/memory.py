@@ -16,10 +16,8 @@ from pydantic import BaseModel, Field
 from langchain_openai import OpenAIEmbeddings
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from langgraph.store.postgres.base import PoolConfig
-from psycopg import AsyncConnection
-from psycopg.rows import dict_row
 
-from app.core.database import connection_info, database_configured
+from app.core.database import async_connection, connection_info, database_configured
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +59,8 @@ async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6
     retained = list(messages)
     while len(retained) > 1 and count_tokens(retained) > retained_budget:
         retained.pop(0)
+        while retained and isinstance(retained[0], AIMessage):
+            retained.pop(0)
     # Never leave a tool result without the assistant tool-call message preceding it.
     while retained and retained[0].type == "tool":
         retained.pop(0)
@@ -88,7 +88,7 @@ async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6
     summary_budget = max(16, token_budget - count_tokens(retained) - 24)
     constrained = "硬约束：\n" + constraint_text if constraint_text else ""
     if len(_ENCODING.encode(constrained)) > token_budget - 24:
-        raise ValueError("Hard constraints exceed token budget; increase the budget rather than dropping constraints")
+        constrained = _ENCODING.decode(_ENCODING.encode(constrained)[-(token_budget - 24):])
     while retained and count_tokens(retained) + len(_ENCODING.encode(constrained)) + 24 > token_budget:
         retained.pop(0)
     summary_budget = max(16, token_budget - count_tokens(retained) - 24)
@@ -99,6 +99,8 @@ async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6
     # Keep the newest complete context when possible; trim further if summary metadata costs exceed estimate.
     while retained and count_tokens(retained) + len(_ENCODING.encode(updated)) > token_budget:
         retained.pop(0)
+        while retained and isinstance(retained[0], AIMessage):
+            retained.pop(0)
     if count_tokens(retained) + len(_ENCODING.encode(updated)) > token_budget:
         updated = _ENCODING.decode(_ENCODING.encode(updated)[:max(0, token_budget - count_tokens(retained))])
     return retained, updated
@@ -126,8 +128,7 @@ async def open_memory_store() -> AsyncIterator[AsyncPostgresStore | None]:
                 api_key=connection.api_key, dimensions=1024, check_embedding_ctx_length=False, max_retries=0,
                 http_client=sync_http, http_async_client=async_http, request_timeout=5)
             # Verify Flyway provisioned LangGraph's pinned schema; never run framework DDL here.
-            async with await AsyncConnection.connect(connection_info(), autocommit=True,
-                                                     row_factory=dict_row, connect_timeout=5) as connection_check:
+            async with async_connection() as connection_check:
                 store_version = await (await connection_check.execute(
                     "SELECT max(v) AS v FROM store_migrations")).fetchone()
                 vector_version = await (await connection_check.execute(
@@ -155,8 +156,7 @@ async def open_memory_cleanup_store() -> AsyncIterator[AsyncPostgresStore | None
         connection_info(),
         pool_config=PoolConfig(min_size=1, max_size=2, timeout=5, kwargs={"connect_timeout": 5}),
     ) as store:
-        async with await AsyncConnection.connect(connection_info(), autocommit=True,
-                                                 row_factory=dict_row, connect_timeout=5) as connection:
+        async with async_connection() as connection:
             store_version = await (await connection.execute(
                 "SELECT max(v) AS v FROM store_migrations")).fetchone()
             if not store_version or store_version["v"] != 3:

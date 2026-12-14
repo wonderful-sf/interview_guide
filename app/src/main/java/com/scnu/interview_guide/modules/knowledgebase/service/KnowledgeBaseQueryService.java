@@ -231,7 +231,8 @@ public class KnowledgeBaseQueryService {
         int topK = length <= search.getShortQueryLength() ? search.getTopkShort()
                 : length <= 12 ? search.getTopkMedium() : search.getTopkLong();
         double minScore = length <= search.getShortQueryLength() ? search.getMinScoreShort() : search.getMinScoreDefault();
-        var candidates = new LinkedHashSet<>(List.of(rewritten, original));
+            var candidates = history.isEmpty() ? new LinkedHashSet<>(List.of(rewritten, original))
+                    : new LinkedHashSet<>(List.of(rewritten));
         boolean merge = search.isMergeOriginalQuery() && candidates.size() > 1;
         long start = System.nanoTime();
         String result = "error";

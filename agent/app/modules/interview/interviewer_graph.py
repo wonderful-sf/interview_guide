@@ -7,9 +7,11 @@ from langgraph.types import interrupt
 from langgraph.config import get_stream_writer
 from pydantic import BaseModel, Field
 
-from app.core.generation import DATA_INSTRUCTION
+from app.core.generation import DATA_INSTRUCTION, structured_result
+from app.core.model_client import TimedCall
 
-PROMPTS = Path(__file__).with_name("prompts")
+PROMPTS = {name: (Path(__file__).with_name("prompts") / f"interviewer-{name}.st").read_text(encoding="utf-8")
+           for name in ("outline", "question", "evaluate", "report")}
 
 
 class Outline(BaseModel):
@@ -58,7 +60,7 @@ class InterviewState(TypedDict, total=False):
 
 
 def _messages(name, state, extra=""):
-    system = (PROMPTS / f"interviewer-{name}.st").read_text(encoding="utf-8")
+    system = PROMPTS[name]
     return [SystemMessage(content=system + "\n" + DATA_INSTRUCTION), HumanMessage(content=(
         f"岗位：{state.get('job_description', '')}\n简历：{state.get('resume_text', '')[:12000]}\n"
         f"当前考点：{state.get('focus', '')}\n历史：{state.get('history', [])}\n{extra}"
@@ -68,7 +70,9 @@ def _messages(name, state, extra=""):
 def build_interviewer_graph(checkpointer):
     async def plan_outline(state, config):
         model = config["configurable"]["model"]
-        result = await model.with_structured_output(Outline).ainvoke(_messages("outline", state))
+        result = await structured_result(config.get("configurable", {}).get("request"),
+            TimedCall(timeoutMs=60000), PROMPTS["outline"], _messages("outline", state)[1].content, Outline,
+            model_override=model)
         return {"topics": result.topics, "topic_index": 0, "focus": result.topics[0],
                 "followup_count": 0, "history": [], "status": "WAITING", "question_kind": "main"}
 
@@ -81,7 +85,8 @@ def build_interviewer_graph(checkpointer):
                 writer({"type": "chunk", "text": chunk.text})
         if not text.strip():
             raise ValueError("面试问题为空")
-        return {"question": text.strip(), "question_kind": "main"}
+        return {"question": text.strip(), "question_kind": "main", "focus": state.get("focus", ""),
+                "adaptive_turn": state.get("adaptive_turn", 0)}
 
     def await_answer(state):
         response = interrupt({"type": "question", "question": state["question"],
@@ -91,8 +96,10 @@ def build_interviewer_graph(checkpointer):
         return {"answer": response["answer"], "pending_turn_id": response["turnId"], "finish": False}
 
     async def evaluate_turn(state, config):
-        result = await config["configurable"]["model"].with_structured_output(TurnReview).ainvoke(_messages(
-            "evaluate", state, f"本轮问题：{state['question']}\n候选人回答：{state['answer']}"))
+        model = config["configurable"]["model"]
+        result = await structured_result(config.get("configurable", {}).get("request"), TimedCall(timeoutMs=60000),
+            PROMPTS["evaluate"], _messages("evaluate", state,
+            f"本轮问题：{state['question']}\n候选人回答：{state['answer']}")[1].content, TurnReview, model_override=model)
         review = result.model_dump()
         history = [*state.get("history", []), {"topic": state["focus"], "question": state["question"],
                     "answer": state["answer"], "kind": state.get("question_kind", "main"), **review}]
@@ -101,18 +108,22 @@ def build_interviewer_graph(checkpointer):
 
     def give_hint(state):
         return {"question": state["feedback"]["hint"] or "请补充具体实现、设计取舍和边界条件。",
-                "followup_count": state.get("followup_count", 0) + 1, "question_kind": "hint"}
+                "followup_count": state.get("followup_count", 0) + 1, "question_kind": "hint",
+                "focus": state.get("focus", ""), "adaptive_turn": state.get("adaptive_turn", 0)}
 
     def deep_followup(state):
         return {"question": state["feedback"]["followup"],
-                "followup_count": state.get("followup_count", 0) + 1, "question_kind": "followup"}
+                "followup_count": state.get("followup_count", 0) + 1, "question_kind": "followup",
+                "focus": state.get("focus", ""), "adaptive_turn": state.get("adaptive_turn", 0)}
 
     def advance(state):
         index = state.get("topic_index", 0) + 1
         return {"topic_index": index, "focus": state["topics"][index], "followup_count": 0}
 
     async def generate_report(state, config):
-        summary = await config["configurable"]["model"].with_structured_output(ReportSummary).ainvoke(_messages("report", state))
+        summary = await structured_result(config.get("configurable", {}).get("request"), TimedCall(timeoutMs=60000),
+            PROMPTS["report"], _messages("report", state)[1].content, ReportSummary,
+            model_override=config["configurable"]["model"])
         history = state.get("history", [])
         categories = []
         for topic in state.get("topics", []):

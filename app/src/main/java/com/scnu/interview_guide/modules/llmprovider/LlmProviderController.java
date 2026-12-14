@@ -27,7 +27,6 @@ public class LlmProviderController {
     @DeleteMapping("/{id}") public Result<Void> delete(@PathVariable String id) {service.deleteProvider(id);return Result.success(null);}
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
     @PostMapping("/{id}/test") public Result<TestResult> test(@PathVariable String id) {return Result.success(service.testProvider(id));}
-    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 30)
     @GetMapping("/default-provider") public Result<DefaultProvider> defaults() {return Result.success(service.getDefaultProvider());}
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)

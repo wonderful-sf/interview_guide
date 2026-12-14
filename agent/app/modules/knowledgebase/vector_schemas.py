@@ -54,6 +54,7 @@ class VectorQuery(TimedCall):
     topK: int = Field(gt=0)
     minScore: float = Field(ge=0, le=1)
     history: list[dict[str, str]] = Field(default_factory=list, max_length=10)
+    skipRewrite: bool = False
 
 
 class DocumentGrade(BaseModel):

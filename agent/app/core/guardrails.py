@@ -1,7 +1,7 @@
 """PII redaction and small output validation helpers shared by assistant nodes."""
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 _PATTERNS = {
@@ -14,13 +14,6 @@ _PATTERNS = {
 @dataclass
 class RedactedText:
     text: str
-    secrets: dict[str, str] = field(default_factory=dict, repr=False)
-
-    def restore(self, text: str) -> str:
-        for token, value in self.secrets.items():
-            text = text.replace(token, value)
-        return text
-
 
 def redact_pii(text: str) -> RedactedText:
     secrets: dict[str, str] = {}
@@ -36,11 +29,7 @@ def redact_pii(text: str) -> RedactedText:
             secrets[token] = value
             return match.group(0).replace(value, token)
         text = pattern.sub(replace, text)
-    return RedactedText(text, secrets)
-
-
-def safe_restore(text: str, redacted: RedactedText, *, allow: bool = False) -> str:
-    return redacted.restore(text) if allow else text
+    return RedactedText(text)
 
 
 def filter_entity_ids(text: str, allowed_ids: set[int | str]) -> str:

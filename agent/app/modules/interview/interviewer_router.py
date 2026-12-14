@@ -1,7 +1,6 @@
 """自适应面试内部协议；账号身份由 Java 内部令牌保护的业务桥接传入。"""
 import asyncio
 import json
-import re
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from weakref import WeakValueDictionary
@@ -10,13 +9,13 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from langgraph.types import Command
 from pydantic import BaseModel, Field
-from psycopg import AsyncConnection
 
 from app.common.error_logging import log
-from app.core.database import connection_info, database_configured
+from app.core.database import async_connection, database_configured
 from app.core.generation import generation_timeout
 from app.core.model_client import TimedCall, chat_model
-from app.core.guardrails import redact_pii, redact_value
+from app.core.guardrails import redact_value
+from app.core.tracing import assistant_trace
 from app.modules.assistants.memory import memory_enabled, namespace, open_memory_cleanup_store
 from app.modules.assistants.checkpoints import delete_thread
 from app.modules.interview.interviewer_graph import adaptive_config
@@ -64,26 +63,15 @@ def _lock(session_id):
 
 @asynccontextmanager
 async def _session_lock(session_id):
-    """Serialize one interview across local tasks and all workers sharing PostgreSQL."""
+    """Serialize mutations for one interview within this worker."""
     async with _lock(session_id):
-        if not database_configured():
-            yield
-            return
-        lock_key = int.from_bytes(sha256(session_id.encode()).digest()[:8], "big", signed=True)
-        async with await AsyncConnection.connect(connection_info(), autocommit=True) as connection:
-            await connection.execute("SET statement_timeout = '240s'")
-            await connection.execute("SET lock_timeout = '240s'")
-            await connection.execute("SELECT pg_advisory_lock(%s)", (lock_key,))
-            try:
-                yield
-            finally:
-                await connection.execute("SELECT pg_advisory_unlock(%s)", (lock_key,))
+        yield
 
 
 async def _check_session_active(session_id, account_id):
     if not database_configured():
         return
-    async with await AsyncConnection.connect(connection_info(), autocommit=True) as connection:
+    async with async_connection() as connection:
         cursor = await connection.execute(
             "SELECT 1 FROM interview_sessions WHERE session_id = %s AND account_id = %s "
             "AND mode = 'ADAPTIVE' AND adaptive_turn_status <> 'DELETING'", (session_id, account_id))
@@ -93,65 +81,6 @@ async def _check_session_active(session_id, account_id):
 
 def _event(name, value):
     return f"event: {name}\ndata: {json.dumps(redact_value(value), ensure_ascii=False, separators=(',', ':'))}\n\n"
-
-
-class _StreamRedactor:
-    """保留可能跨 token chunk 的尾部，完整识别后再发出。"""
-    _TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._%+-@_")
-    _MAX_TOKEN_LENGTH = 1024
-    _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9._%+@_-]+")
-    _WECHAT_PATTERN = re.compile(r"(?i)(?:微信(?:号)?|wechat)\s*[:：]?\s*([a-z][-_a-z0-9]{5,19})")
-
-    def __init__(self):
-        self._pending = ""
-        self._discard_until_boundary = False
-        self._context_tail = ""
-
-    def feed(self, text: str) -> str:
-        value = self._pending + text
-        self._pending = ""
-        if self._discard_until_boundary:
-            boundary = next((i for i, char in enumerate(value) if char not in self._TOKEN_CHARS), None)
-            if boundary is None:
-                return ""
-            value = value[boundary + 1:]
-            self._discard_until_boundary = False
-
-        split = len(value)
-        while split > 0 and value[split - 1] in self._TOKEN_CHARS:
-            split -= 1
-        safe, self._pending = value[:split], value[split:]
-        if len(self._pending) > self._MAX_TOKEN_LENGTH:
-            self._pending = ""
-            self._discard_until_boundary = True
-            return self._redact_complete(safe) + "[REDACTED]"
-        return self._redact_complete(safe)
-
-    def finish(self) -> str:
-        pending, self._pending = self._pending, ""
-        self._discard_until_boundary = False
-        return self._redact_complete(pending)
-
-    def _redact_complete(self, text: str) -> str:
-        # 前缀可以先流出，保留有限上下文识别下一批 token 中的微信号。
-        context = self._context_tail
-        combined = context + text
-        self._context_tail = re.sub(r"\s+", " ", combined)[-64:]
-        replacements = [(match.start(1) - len(context), match.end(1) - len(context))
-                        for match in self._WECHAT_PATTERN.finditer(combined)
-                        if match.start(1) >= len(context)]
-        for start, end in reversed(replacements):
-            text = text[:start] + "[WECHAT_1]" + text[end:]
-        result, cursor = [], 0
-        for match in self._TOKEN_PATTERN.finditer(text):
-            result.append(text[cursor:match.start()])
-            token = match.group()
-            suffix = token[len(token.rstrip(".")):]
-            body = token[:-len(suffix)] if suffix and "@" in token else token
-            result.append(redact_pii(body).text + suffix)
-            cursor = match.end()
-        result.append(text[cursor:])
-        return "".join(result)
 
 
 def _check_account(values, account_id):
@@ -209,7 +138,6 @@ def _remember_report(request, session_id, account_id, report):
 async def _run(request, payload, creating=False):
     graph = _graph(request)
     config = adaptive_config(payload.sessionId)
-    redactor = _StreamRedactor()
     try:
         # 从等待会话锁开始计算同一请求预算，避免排队额外消耗完整超时时间。
         async with generation_timeout(payload):
@@ -247,24 +175,23 @@ async def _run(request, payload, creating=False):
                 if not values or not _waiting(snapshot) and snapshot.next or argument is not None:
                     model = await chat_model(request, payload)  # strong 默认主模型；不要求额外配置。
                     config["configurable"]["model"] = model
-                    async for mode, update in graph.astream(argument, config, stream_mode=["updates", "custom"]):
-                        if mode == "custom":
-                            chunk = update.get("text", "") if isinstance(update, dict) else ""
-                            safe = redactor.feed(chunk) if isinstance(chunk, str) else ""
-                            if safe:
-                                yield _event("chunk", {**update, "text": safe})
-                            continue
-                        for node, state in update.items():
-                            if node == "evaluate_turn":
-                                yield _event("feedback", state["feedback"])
-                            elif node in ("give_hint", "deep_followup", "ask_question"):
-                                yield _event("question", {"sessionId": payload.sessionId,
-                                    "question": state["question"], "topic": state.get("focus", ""),
-                                    "kind": state.get("question_kind", "main"),
-                                    "turn": state.get("adaptive_turn", 0)})
-                tail = redactor.finish()
-                if tail:
-                    yield _event("chunk", {"type": "chunk", "text": tail})
+                    with assistant_trace(getattr(getattr(request, "state", None), "request_id", payload.sessionId), config["configurable"]["thread_id"],
+                                         payload.accountId, "interviewer") as trace_config:
+                        run_config = {**config, **trace_config, "configurable": {
+                            **config["configurable"], **trace_config.get("configurable", {})}}
+                        async for mode, update in graph.astream(argument, run_config, stream_mode=["updates", "custom"]):
+                            if mode == "custom":
+                                if isinstance(update, dict) and update.get("text"):
+                                    yield _event("chunk", update)
+                                continue
+                            for node, state in update.items():
+                                if node == "evaluate_turn":
+                                    yield _event("feedback", state["feedback"])
+                                elif node in ("give_hint", "deep_followup", "ask_question"):
+                                    yield _event("question", {"sessionId": payload.sessionId,
+                                        "question": state["question"], "topic": state.get("focus", values.get("focus", "")),
+                                        "kind": state.get("question_kind", "main"),
+                                        "turn": state.get("adaptive_turn", values.get("adaptive_turn", 0))})
                 snapshot = await graph.aget_state(config)
                 # 只有图全部挂起或终结才发 done；Java 在此处原子保存 turn、state 与 report。
                 if not was_completed and snapshot.values.get("status") == "COMPLETED":
@@ -279,8 +206,6 @@ async def _run(request, payload, creating=False):
 
 
 async def _delete_report_memories(store, session_id, account_id):
-    if store is None:
-        return
     if store is None:
         return
     owner = namespace("candidate", account_id)

@@ -51,7 +51,8 @@ export default function AdaptiveInterviewPage({ resumeText, resumeId, sessionIdT
   const [streamText, setStreamText] = useState('');
 
   const handlers = (): AdaptiveStreamHandlers => ({
-    onQuestion: question => {
+      onQuestion: question => {
+        setStreamText('');
       setDetail(current => current ? { ...current, sessionId: question.sessionId || current.sessionId,
         question: question.question, focus: question.topic, questionKind: question.kind as AdaptiveDetail['questionKind'],
         turn: question.turn, status: 'WAITING' } : ({ sessionId: question.sessionId, mode: 'ADAPTIVE',

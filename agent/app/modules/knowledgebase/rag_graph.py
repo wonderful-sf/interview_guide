@@ -82,7 +82,7 @@ async def _query_text(context: CragContext, system: str, payload: dict, fallback
 async def rewrite_query(state: CragState, runtime: Runtime[CragContext]) -> dict:
     original = state["original_query"]
     query = original
-    if state["history"]:
+    if state["history"] and not runtime.context.options.skipRewrite:
         query = await _query_text(runtime.context, REWRITE, {
             "question": original, "history": state["history"],
         }, original)

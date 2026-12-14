@@ -261,8 +261,13 @@ public class PythonAiClient {
     /** 把可选多轮历史交给共享 CRAG 检索，响应仍为原 chunks 契约。 */
     public List<VectorChunk> searchKnowledgeVectors(String query, List<Long> kbIds, int topK, double minScore,
                                                    List<?> history) {
+        return searchKnowledgeVectors(query, kbIds, topK, minScore, history, false);
+    }
+
+    public List<VectorChunk> searchKnowledgeVectors(String query, List<Long> kbIds, int topK, double minScore,
+                                                   List<?> history, boolean skipRewrite) {
         var request = new VectorQuery(properties.getVectorTimeout().toMillis(), query, kbIds, topK, minScore,
-                history == null ? List.of() : history);
+                history == null ? List.of() : history, skipRewrite);
         return post(vectors, "/internal/v1/ai/knowledge-vector-search", request, ChunkResult.class).chunks();
     }
 
@@ -376,7 +381,7 @@ public class PythonAiClient {
                                String attemptId, List<VectorChunk> chunks) {}
 
     private record VectorQuery(long timeoutMs, String query, List<Long> kbIds,
-                               int topK, double minScore, List<?> history) {}
+                               int topK, double minScore, List<?> history, boolean skipRewrite) {}
 
     private record ChunkResult(List<VectorChunk> chunks) {}
 

@@ -225,21 +225,17 @@ class CandidateAgentTests(unittest.TestCase):
                 self.assertEqual(frames[-1][1]["code"], status)
                 self.assertNotIn("done", [event for event, _ in frames])
 
-    def test_transient_failure_before_first_chunk_retries_once_after_half_a_second(self):
+    def test_transient_failure_before_first_chunk_is_not_retried_by_agent(self):
         self.model.responses = [httpx.ReadError("transient"), ["已恢复。"]]
-        with patch.object(nodes, "sleep", new_callable=AsyncMock) as backoff:
-            with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
-                frames = self.stream()
-        backoff.assert_awaited_once_with(0.5)
-        self.assertEqual(len(self.model.model_inputs), 2)
-        self.assertEqual(frames[-1][1]["answer"], "已恢复。")
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            frames = self.stream()
+        self.assertEqual(len(self.model.model_inputs), 1)
+        self.assertEqual(frames[-1][0], "error")
 
     def test_transport_failure_after_first_internal_chunk_discards_text_without_retry(self):
         self.model.responses = [["不能输出的半截文本", httpx.ReadError("stream disconnected")], ["不会重试。"]]
-        with patch.object(nodes, "sleep", new_callable=AsyncMock) as backoff:
-            with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
-                frames = self.stream()
-        backoff.assert_not_awaited()
+        with self.assertLogs("uvicorn.error.hireu", level="ERROR"):
+            frames = self.stream()
         self.assertEqual(len(self.model.model_inputs), 1)
         self.assertFalse(any(event in {"chunk", "done"} for event, _ in frames))
         self.assertEqual(frames[-1][0], "error")

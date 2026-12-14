@@ -130,6 +130,8 @@ public class AuthConfig {
                             .hasAnyRole("HR", "CANDIDATE")
                             .requestMatchers("/api/interview/sessions/{id:[a-f0-9]{16}}",
                                     "/api/interview/sessions/{id:[a-f0-9]{16}}/**").hasRole("CANDIDATE")
+                            .requestMatchers("/api/interview/sessions/adaptive",
+                                    "/api/interview/sessions/adaptive/**").hasRole("CANDIDATE")
                             .requestMatchers("/api/admin/accounts/**").hasRole("ADMIN")
                             .requestMatchers("/api/llm-provider", "/api/llm-provider/**").hasRole("ADMIN")
                             .requestMatchers("/api/rag-chat/sessions", "/api/rag-chat/sessions/**")

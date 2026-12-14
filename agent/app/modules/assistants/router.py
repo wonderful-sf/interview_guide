@@ -160,16 +160,6 @@ async def assistant_events(
     state: CandidateAgentState | HrAgentState = snapshot.values
     if state.get("account_id") not in (None, turn.account_id):
         raise HTTPException(status_code=403, detail="无法访问该助手会话")
-    # Clean old checkpoints before adding a graph-level callback, including resume inputs.
-    clean_state = redact_value(state)
-    if clean_state != state:
-        from langgraph.types import Overwrite
-        updates = dict(clean_state)
-        if role is CANDIDATE and "turn_messages" in updates:
-            updates["turn_messages"] = Overwrite(updates["turn_messages"])
-        config = await graph.aupdate_state(config, updates)
-        snapshot = await graph.aget_state(config)
-    state = clean_state
     allowed = memory.turn_memory_allowed(request, options)
     memory_budget = max(0.0, deadline_at - monotonic())
     recalled = await memory.recalled_context(request, role.name.lower(), turn.account_id,

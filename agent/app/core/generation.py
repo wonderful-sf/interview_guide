@@ -15,7 +15,6 @@ from pydantic import BaseModel, ValidationError
 
 from app.common.error_logging import log
 from app.core.model_client import TimedCall, chat_model
-from app.core.guardrails import redact_value
 
 Input = TypeVar("Input", bound=BaseModel)
 Result = TypeVar("Result", bound=BaseModel)
@@ -75,7 +74,7 @@ async def complete_text(request: Request, options: TimedCall, messages: list[Bas
                         tier: Literal["fast", "strong"] = "strong") -> str:
     async with generation_timeout(options):
         model = await model_for_tier(request, options, tier)
-        return (await model.ainvoke(redact_value(messages))).text
+        return (await model.ainvoke(messages)).text
 
 
 async def stream_text(model: ChatOpenAI, options: TimedCall, messages: list[BaseMessage]) -> AsyncGenerator[str, None]:
@@ -91,21 +90,24 @@ async def structured_result(
     system: str,
     user: str,
     response_model: type[Result],
-    *, tier: Literal["fast", "strong"] = "strong",
+    *, tier: Literal["fast", "strong"] = "strong", model_override=None,
 ) -> Result:
     parser = PydanticOutputParser(pydantic_object=response_model)
-    messages = redact_value([
+    messages = [
         SystemMessage(content=system + "\n\n" + DATA_INSTRUCTION),
         HumanMessage(content=user + "\n\n" + parser.get_format_instructions()),
-    ])
+    ]
     async with generation_timeout(options):
-        model = await model_for_tier(request, options, tier)
+        model = model_override or await model_for_tier(request, options, tier)
         try:
             structured = model.with_structured_output(
                 response_model, method="json_schema", strict=False, include_raw=True,
             )
         except (AttributeError, NotImplementedError, TypeError, ValueError):
-            structured = model | parser
+            try:
+                structured = model.with_structured_output(response_model)
+            except (AttributeError, NotImplementedError, TypeError, ValueError):
+                structured = model | parser
         try:
             result = await structured.ainvoke(messages)
         except BadRequestError as error:
@@ -145,14 +147,14 @@ async def _correct_once(
     else:
         invalid_output = ""
         validation = "模型不支持原生结构化输出，请按格式说明返回 JSON。"
-    correction_messages = redact_value([
+    correction_messages = [
         *messages,
         *([AIMessage(content=invalid_output)] if invalid_output else []),
         HumanMessage(content=(
             "上一次结构化结果未通过校验。请只修正结果并重新输出，严格符合目标结构。"
             f"目标类型：{response_model.__name__}。校验错误：{validation}"
         )),
-    ])
+    ]
     try:
         corrected = await runnable.ainvoke(correction_messages)
         return _parse_structured_result(corrected, parser, response_model)

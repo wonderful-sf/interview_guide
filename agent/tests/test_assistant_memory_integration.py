@@ -2,7 +2,7 @@
 import asyncio
 import json
 import unittest
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -18,6 +18,11 @@ from app.main import app
 from app.modules.assistants import memory, router
 from app.modules.assistants.candidate import nodes as candidate_nodes
 from app.modules.assistants.hr import nodes as hr_nodes
+
+
+@asynccontextmanager
+async def _memory_connection(connection):
+    yield connection
 from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.schemas import CandidateInput, HrContext, ProfileContext
 
@@ -213,7 +218,7 @@ class MemoryFailureAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
              patch.object(memory.httpx, "Client", return_value=sync), \
              patch.object(memory.httpx, "AsyncClient", return_value=async_client), \
              patch.object(memory, "OpenAIEmbeddings") as embeddings, \
-             patch.object(memory.AsyncConnection, "connect", new=AsyncMock(return_value=CheckConnection())), \
+             patch.object(memory, "async_connection", side_effect=lambda: _memory_connection(CheckConnection())), \
              patch.object(memory.AsyncPostgresStore, "from_conn_string", return_value=store) as factory:
             with self.assertRaisesRegex(RuntimeError, "consumer"):
                 async with memory.open_memory_store() as opened:

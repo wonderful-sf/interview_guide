@@ -49,7 +49,7 @@ public class KnowledgeBaseVectorService {
         if (history == null || history.isEmpty()) return similaritySearch(query, knowledgeBaseIds, topK, minScore);
         return modelAccess.read(() -> {
             try {
-                return pythonAi.searchKnowledgeVectors(query.trim(), knowledgeBaseIds, topK, minScore, history);
+                return pythonAi.searchKnowledgeVectors(query.trim(), knowledgeBaseIds, topK, minScore, history, true);
             } catch (RuntimeException error) {
                 log.warn("知识库多轮检索失败: kbCount={}, errorType={}", knowledgeBaseIds.size(), error.getClass().getSimpleName());
                 throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED, "向量检索失败，请稍后重试");

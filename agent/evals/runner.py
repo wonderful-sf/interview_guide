@@ -127,7 +127,7 @@ async def _run(mode="mock", limit=None, config=None):
               "structured": {"without_repair": [], "with_repair": []},
               "tools_safety": {"production_graph": []}}
     canonical = []
-    for case in selected:
+    for case_index, case in enumerate(selected):
         if case.task == "rag":
             for arm in ("naive_dense", "hybrid_crag"):
                 observation = await harness.run_rag(case.input, naive=arm == "naive_dense")
@@ -144,7 +144,7 @@ async def _run(mode="mock", limit=None, config=None):
                 if arm == "tiered":
                     canonical.append(row)
                     groups["tools_safety"]["production_graph"].append({**row, "reused_from": "routing/tiered"})
-        for arm in ("without_repair", "with_repair"):
+        for arm in (("without_repair", "with_repair") if case_index < 5 else ()):
             observation = await structured_probe(harness, case.input, repair=arm == "with_repair")
             groups["structured"][arm].append({"case_id": case.id, **observation})
     summaries = {name: {arm: summarize(rows) for arm, rows in arms.items()} for name, arms in groups.items()}

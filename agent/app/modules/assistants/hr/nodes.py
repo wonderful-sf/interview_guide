@@ -12,7 +12,7 @@ from langgraph.types import StreamWriter, interrupt
 
 from app.core.generation import stream_text, structured_result
 from app.core.model_client import chat_model
-from app.modules.assistants.candidate.nodes import _stream_model, guarded_answer, guarded_card_data
+from app.modules.assistants.candidate.nodes import _stream_model, guarded_answer
 from app.core.guardrails import redact_value
 from app.modules.assistants.memory import compress_turns, history_context
 from app.modules.assistants.hr.state import HrAgentState, HrRunContext, remaining_options, remaining_seconds
@@ -240,7 +240,7 @@ async def candidate_match_node(state: HrAgentState, runtime: Runtime[HrRunContex
     for part in parts:
         writer({"event": "chunk", "text": part})
     return {
-        "answer": "".join(parts), "cards": guarded_card_data(cards, state),
+        "answer": "".join(parts), "cards": cards,
         "last_recommended_candidates": [
             {"id": candidate_id, "name": candidates[candidate_id].display_name} for candidate_id in ranked
         ],
@@ -397,4 +397,4 @@ async def save_turn_node(state: HrAgentState, runtime: Runtime[HrRunContext]) ->
     return {**await compress_turns(runtime.context.request, remaining_options(runtime.context), history,
                                   state.get("conversation_summary", "")),
             "answer": guarded_answer(state["answer"], state),
-            "cards": guarded_card_data(state.get("cards", []), state)}
+            "cards": state.get("cards", [])}

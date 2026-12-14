@@ -25,6 +25,15 @@ def options(**updates) -> VectorQuery:
 
 
 class CragSubgraphTests(unittest.IsolatedAsyncioTestCase):
+    async def test_skip_rewrite_preserves_original_query_even_when_history_exists(self):
+        options_value = options(skipRewrite=True)
+        context = SimpleNamespace(options=options_value)
+        runtime = SimpleNamespace(context=context)
+        state = {"original_query": "它呢", "query": "它呢", "history": [{"question": "事务"}], "queries": []}
+        with patch.object(rag_graph, "_query_text", new=AsyncMock(side_effect=AssertionError("must skip rewrite"))):
+            result = await rag_graph.rewrite_query(state, runtime)
+        self.assertEqual({"query": "它呢", "queries": ["它呢"]}, result)
+
     async def test_rrf_merges_duplicate_dense_and_sparse_hits_in_stable_rank_order(self):
         first, second, third = chunk("first"), chunk("second"), chunk("third")
         dense = [first.model_dump(), second.model_dump()]

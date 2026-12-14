@@ -2,16 +2,22 @@ import asyncio
 import os
 import uuid
 import unittest
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, Mock, patch
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.embeddings import Embeddings
 
-from app.core.guardrails import filter_entity_ids, redact_pii, redact_value, safe_restore, validate_citations
+from app.core.guardrails import filter_entity_ids, redact_pii, redact_value, validate_citations
 from app.modules.providers.schemas import RoutingSettings
 from app.core.model_client import RoutedChatModel
 from app.modules.assistants import memory
 from app.modules.providers import repository
+
+
+@asynccontextmanager
+async def _connection_scope(connection):
+    yield connection
 
 
 class GuardrailTests(unittest.TestCase):
@@ -23,7 +29,7 @@ class GuardrailTests(unittest.TestCase):
         self.assertNotIn("a@example.com", str(redact_value(messages)))
         self.assertNotIn("wxid_abc123", str(redact_value(messages)))
         redacted = redact_pii("[PHONE_1] 电话13812345678")
-        self.assertEqual("[PHONE_1] 电话13812345678", safe_restore(redacted.text, redacted, allow=True))
+        self.assertNotIn("13812345678", redacted.text)
         self.assertGreater(memory.count_tokens(messages), memory.count_tokens([HumanMessage(content="")]))
 
     def test_redacts_phone_wechat_email_and_identity_with_explicit_restore(self):
@@ -31,8 +37,7 @@ class GuardrailTests(unittest.TestCase):
         result = redact_pii(raw)
         for value in ("13812345678", "wxid_abc123", "a@example.com", "110105199001011234"):
             self.assertNotIn(value, result.text)
-        self.assertIn("13812345678", safe_restore(result.text, result, allow=True))
-        self.assertEqual(result.text, safe_restore(result.text, result))
+        self.assertNotIn("13812345678", result.text)
 
     def test_entity_and_citation_guards_filter_unknown_values(self):
         self.assertEqual("job_id=4 ", filter_entity_ids("job_id=4 account_id=999", {4}))
@@ -109,7 +114,7 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
              patch.object(memory, "database_configured", return_value=True), \
              patch.object(repository, "default_embedding", return_value=Mock(
                  base_url="https://example.invalid/v1", model="test", api_key="secret")), \
-             patch.object(memory.AsyncConnection, "connect", new=AsyncMock()) as db_connect, \
+             patch.object(memory, "async_connection", side_effect=lambda: _connection_scope(CheckConnection())) as db_connect, \
              patch.object(memory.AsyncPostgresStore, "from_conn_string") as factory, \
              patch.object(memory.AsyncPostgresStore, "setup", new=AsyncMock(side_effect=AssertionError("DDL"))):
             class CheckConnection:
@@ -117,7 +122,6 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
                 async def __aexit__(self, *_args): return False
                 async def execute(self, sql):
                     return Mock(fetchone=AsyncMock(return_value={"v": 3 if "store_migrations" in sql else 2}))
-            db_connect.return_value = CheckConnection()
             factory.return_value = store
             with self.assertRaisesRegex(RuntimeError, "consumer failure"):
                 async with memory.open_memory_store() as opened:

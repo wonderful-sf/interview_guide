@@ -11,7 +11,7 @@ from langgraph.types import Command
 
 from app.modules.interview.interviewer_graph import build_interviewer_graph, adaptive_config
 from app.modules.interview.interviewer_graph import Outline, ReportSummary, TurnReview
-from app.modules.interview.interviewer_router import CreateInterview, DetailRequest, _StreamRedactor, _lock, _run, _session_lock, delete as delete_interview
+from app.modules.interview.interviewer_router import CreateInterview, DetailRequest, _lock, _run, delete as delete_interview
 
 
 class Runnable:
@@ -36,43 +36,6 @@ class Model:
 def review(depth="solid", followup="继续说明故障边界", hint="给出具体案例"):
     return TurnReview(score=82, depth=depth, feedback="回答具体", hint=hint, followup=followup,
                       strengths=["条理清晰"], gaps=["缺少边界"], recommendation="补充线上案例")
-
-
-class StreamRedactorTests(unittest.TestCase):
-    def test_wechat_prefix_streams_immediately_and_account_waits_for_boundary(self):
-        redactor = _StreamRedactor()
-        for text in ("先说明并发设计。微", "信", "号", " \t", "：", "\n"):
-            self.assertEqual(redactor.feed(text), text)
-        for text in ("abc12", "", "345"):
-            self.assertEqual(redactor.feed(text), "")
-        self.assertEqual(redactor.feed("，接着说明事务。"), "[WECHAT_1]，接着说明事务。")
-        self.assertEqual(redactor.finish(), "")
-
-
-class SessionLockTests(unittest.IsolatedAsyncioTestCase):
-    async def test_postgres_advisory_lock_is_released_when_work_fails(self):
-        statements = []
-
-        class Connection:
-            async def execute(self, sql, params=None):
-                statements.append((sql, params))
-
-        class ConnectionContext:
-            async def __aenter__(self): return Connection()
-            async def __aexit__(self, *_args): return False
-
-        connect = AsyncMock(return_value=ConnectionContext())
-        fake_driver = SimpleNamespace(connect=connect)
-        with patch("app.modules.interview.interviewer_router.database_configured", return_value=True), \
-             patch("app.modules.interview.interviewer_router.AsyncConnection", fake_driver):
-            with self.assertRaisesRegex(RuntimeError, "simulated failure"):
-                async with _session_lock("distributed-lock-test"):
-                    raise RuntimeError("simulated failure")
-
-        connect.assert_awaited_once()
-        self.assertEqual(statements[2][0], "SELECT pg_advisory_lock(%s)")
-        self.assertEqual(statements[3][0], "SELECT pg_advisory_unlock(%s)")
-        self.assertEqual(statements[2][1], statements[3][1])
 
 
 class InterviewerGraphTests(unittest.IsolatedAsyncioTestCase):
@@ -133,7 +96,7 @@ class InterviewerGraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["report"]["totalQuestions"], 2)
         self.assertEqual(state["report"]["categoryScores"][2]["score"], 0)
 
-    async def test_stream_redacts_phone_email_and_id_split_across_chunks(self):
+    async def test_stream_forwards_chunks_without_redactor_buffering(self):
         class Snapshot:
             def __init__(self, values):
                 self.values, self.next = values, ()
@@ -163,16 +126,13 @@ class InterviewerGraphTests(unittest.IsolatedAsyncioTestCase):
             events = [event async for event in _run(request, payload, creating=True)]
 
         joined = "".join(events)
-        for secret in ("13800138000", "jane.doe+tag@example.com", "11010519900101123X", "other.user@example.org"):
-            self.assertNotIn(secret, joined)
         emitted_text = "".join(
             json.loads(line[6:])["text"]
             for event in events if event.startswith("event: chunk\n")
             for line in event.splitlines() if line.startswith("data: ")
         )
-        self.assertIn("[PHONE_1]", emitted_text)
-        self.assertIn("[EMAIL_1]", emitted_text)
-        self.assertIn("[IDCARD_1]", emitted_text)
+        self.assertIn("13800138000", emitted_text)
+        self.assertIn("jane.doe+tag@example.com", emitted_text)
         self.assertTrue(events[-1].startswith("event: done\n"))
 
     async def test_request_deadline_includes_waiting_for_session_lock(self):
