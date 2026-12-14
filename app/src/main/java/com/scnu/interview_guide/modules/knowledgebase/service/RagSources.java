@@ -16,9 +16,17 @@ final class RagSources {
       }
       result.append("[S").append(i + 1).append("] 来源：")
           .append(description(documents.get(i))).append("\n")
-          .append(documents.get(i).text());
+          .append(evidence(documents.get(i)));
     }
     return result.toString();
+  }
+
+  /** 优先提供已验证子块所属的父块上下文，旧索引没有父块时保留原正文。 */
+  private static String evidence(VectorChunk document) {
+    Object parent = document.metadata().get("parent_content");
+    String content = parent instanceof String value && !value.isBlank() ? value : document.text();
+    Object section = document.metadata().get("section_path");
+    return section instanceof String value && !value.isBlank() ? "章节：" + text(value) + "\n" + content : content;
   }
 
   static String footer(List<VectorChunk> documents) {

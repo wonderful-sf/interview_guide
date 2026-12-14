@@ -6,6 +6,7 @@ import com.scnu.interview_guide.common.exception.ErrorCode;
 import com.scnu.interview_guide.infrastructure.ai.PythonAiClient;
 import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
 import com.scnu.interview_guide.modules.knowledgebase.entity.KnowledgeBaseEntity;
+import com.scnu.interview_guide.modules.knowledgebase.dto.RagMessage;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseMapper;
 import com.scnu.interview_guide.modules.knowledgebase.mapper.KnowledgeBaseVectorMapper;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +41,20 @@ public class KnowledgeBaseVectorService {
      */
     public List<VectorChunk> similaritySearch(String query, List<Long> knowledgeBaseIds, int topK, double minScore) {
         return modelAccess.read(() -> searchInternal(query,knowledgeBaseIds,topK,minScore));
+    }
+
+    /** 多轮问答共享 CRAG 的历史改写，空历史仍走兼容的四参数入口。 */
+    public List<VectorChunk> similaritySearch(String query, List<Long> knowledgeBaseIds, int topK, double minScore,
+                                              List<RagMessage> history) {
+        if (history == null || history.isEmpty()) return similaritySearch(query, knowledgeBaseIds, topK, minScore);
+        return modelAccess.read(() -> {
+            try {
+                return pythonAi.searchKnowledgeVectors(query.trim(), knowledgeBaseIds, topK, minScore, history);
+            } catch (RuntimeException error) {
+                log.warn("知识库多轮检索失败: kbCount={}, errorType={}", knowledgeBaseIds.size(), error.getClass().getSimpleName());
+                throw new BusinessException(ErrorCode.KNOWLEDGE_BASE_QUERY_FAILED, "向量检索失败，请稍后重试");
+            }
+        });
     }
 
     /** 同一次检索持有模型读锁，避免查询向量生成后默认模型和正式向量被切换。 */

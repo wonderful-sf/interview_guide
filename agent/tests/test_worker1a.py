@@ -173,9 +173,10 @@ class TracingTests(unittest.TestCase):
                 "LANGFUSE_SECRET_KEY": "sk",
             }, clear=True),
             patch.object(tracing, "get_client", return_value=client),
+            patch.object(tracing, "_initialized", True),
             patch.object(tracing.Langfuse, "create_trace_id", return_value="trace-id") as create_id,
             patch.object(tracing, "propagate_attributes", return_value=attrs) as propagate,
-            patch.object(tracing, "CallbackHandler", return_value=handler),
+            patch.object(tracing, "_SafeCallbackHandler", return_value=handler),
         ):
             with tracing.assistant_trace("request-9", "thread-4", 42, "HR") as config:
                 self.assertEqual(config["callbacks"], [handler])

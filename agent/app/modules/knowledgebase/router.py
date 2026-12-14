@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from app.core.generation import GenerationRequest
 from app.core.model_client import chat_model
-from app.modules.knowledgebase import service, vectors
+from app.modules.knowledgebase import rag_graph, service, vectors
 from app.modules.knowledgebase.schemas import (
     AnswerInput,
     GeneratedQuestions,
@@ -54,4 +54,7 @@ async def write_batch(options: VectorBatch, request: Request) -> StoredChunks:
 
 @router.post("/knowledge-vector-search")
 async def search(options: VectorQuery, request: Request) -> VectorChunks:
-    return await vectors.search(request, options)
+    result = await rag_graph.retrieve_verified_sources(request, options)
+    if result["status"] == "grading_unavailable":
+        raise HTTPException(status_code=502, detail="知识库来源审查暂不可用，请稍后重试")
+    return VectorChunks(chunks=result["verified_sources"])

@@ -108,6 +108,7 @@ class CragSubgraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(model.await_count, 1)
         payload = model.await_args.args[2][1].content
         self.assertIn("什么是 HNSW？", payload)
+        self.assertEqual(model.await_args.kwargs["tier"], "fast")
 
     async def test_structured_grading_filters_irrelevant_and_unknown_ids(self):
         relevant, irrelevant = chunk("relevant"), chunk("irrelevant")
@@ -121,10 +122,11 @@ class CragSubgraphTests(unittest.IsolatedAsyncioTestCase):
         state = {
             "original_query": "它如何工作？", "query": "HNSW 工作原理", "candidates": candidates,
         }
-        with patch.object(rag_graph, "structured_result", new=AsyncMock(return_value=result)):
+        with patch.object(rag_graph, "structured_result", new=AsyncMock(return_value=result)) as grade_model:
             graded = await rag_graph.grade_documents(state, SimpleNamespace(context=context))
         self.assertEqual(graded["status"], "verified")
         self.assertEqual(graded["verified_sources"], [relevant])
+        self.assertEqual(grade_model.await_args.kwargs["tier"], "fast")
 
     async def test_no_relevant_sources_retry_twice_then_stop_after_three_searches(self):
         calls = []

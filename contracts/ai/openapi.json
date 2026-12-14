@@ -244,6 +244,45 @@
         "title": "CandidateResumeInput",
         "type": "object"
       },
+      "CreateInterview": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "exclusiveMinimum": 0.0,
+            "title": "Accountid",
+            "type": "integer"
+          },
+          "jobDescription": {
+            "default": "",
+            "maxLength": 30000,
+            "title": "Jobdescription",
+            "type": "string"
+          },
+          "resumeText": {
+            "default": "",
+            "maxLength": 30000,
+            "title": "Resumetext",
+            "type": "string"
+          },
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "sessionId",
+          "accountId"
+        ],
+        "title": "CreateInterview",
+        "type": "object"
+      },
       "DefaultProvider": {
         "properties": {
           "defaultProvider": {
@@ -262,6 +301,26 @@
           "defaultProvider"
         ],
         "title": "DefaultProvider",
+        "type": "object"
+      },
+      "DetailRequest": {
+        "properties": {
+          "accountId": {
+            "exclusiveMinimum": 0.0,
+            "title": "Accountid",
+            "type": "integer"
+          },
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "accountId"
+        ],
+        "title": "DetailRequest",
         "type": "object"
       },
       "EmbeddingAvailability": {
@@ -1034,6 +1093,45 @@
         "type": "object"
       },
       "JsonValue": {},
+      "MemoryItem": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "title": "MemoryItem",
+        "type": "object"
+      },
+      "MemoryList": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "enabled"
+        ],
+        "title": "MemoryList",
+        "type": "object"
+      },
       "ParsedInvite": {
         "properties": {
           "companyName": {
@@ -1693,6 +1791,36 @@
         "title": "RewriteInput",
         "type": "object"
       },
+      "RoutingSettings": {
+        "properties": {
+          "fallbackChatProviderId": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallbackchatproviderid"
+          },
+          "fastChatProviderId": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fastchatproviderid"
+          }
+        },
+        "title": "RoutingSettings",
+        "type": "object"
+      },
       "ScoreDetail": {
         "properties": {
           "contentScore": {
@@ -1873,6 +2001,56 @@
         "title": "TimedCall",
         "type": "object"
       },
+      "TurnRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "exclusiveMinimum": 0.0,
+            "title": "Accountid",
+            "type": "integer"
+          },
+          "answer": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Answer",
+            "type": "string"
+          },
+          "expectedTurn": {
+            "minimum": 0.0,
+            "title": "Expectedturn",
+            "type": "integer"
+          },
+          "finish": {
+            "default": false,
+            "title": "Finish",
+            "type": "boolean"
+          },
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          },
+          "turnId": {
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Turnid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timeoutMs",
+          "sessionId",
+          "accountId",
+          "expectedTurn",
+          "turnId"
+        ],
+        "title": "TurnRequest",
+        "type": "object"
+      },
       "VectorBatch": {
         "additionalProperties": false,
         "properties": {
@@ -1974,6 +2152,17 @@
       "VectorQuery": {
         "additionalProperties": false,
         "properties": {
+          "history": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "maxItems": 10,
+            "title": "History",
+            "type": "array"
+          },
           "kbIds": {
             "items": {
               "exclusiveMinimum": 0.0,
@@ -3160,6 +3349,265 @@
         "summary": "Summary"
       }
     },
+    "/internal/v1/ai/interviewer/create": {
+      "post": {
+        "operationId": "create_internal_v1_ai_interviewer_create_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInterview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/internal/v1/ai/interviewer/delete": {
+      "delete": {
+        "operationId": "delete_internal_v1_ai_interviewer_delete_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Delete"
+      }
+    },
+    "/internal/v1/ai/interviewer/detail": {
+      "post": {
+        "operationId": "detail_internal_v1_ai_interviewer_detail_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Detail"
+      }
+    },
+    "/internal/v1/ai/interviewer/turn": {
+      "post": {
+        "operationId": "submit_internal_v1_ai_interviewer_turn_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Submit"
+      }
+    },
     "/internal/v1/ai/knowledge-answer": {
       "post": {
         "operationId": "answer_internal_v1_ai_knowledge_answer_post",
@@ -3634,6 +4082,176 @@
           }
         },
         "summary": "Write Batch"
+      }
+    },
+    "/internal/v1/ai/memories/{role}/{account_id}": {
+      "get": {
+        "operationId": "get_memories_internal_v1_ai_memories__role___account_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Get Memories"
+      }
+    },
+    "/internal/v1/ai/memories/{role}/{account_id}/{key}": {
+      "delete": {
+        "operationId": "remove_memory_internal_v1_ai_memories__role___account_id___key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "AI 服务执行失败"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用或结果校验失败"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "模型调用超时"
+          }
+        },
+        "summary": "Remove Memory"
       }
     },
     "/internal/v1/ai/resume-analysis": {
@@ -4588,6 +5206,143 @@
           }
         },
         "summary": "Test Saved Embedding"
+      }
+    },
+    "/internal/v1/providers/routing": {
+      "get": {
+        "operationId": "get_routing_internal_v1_providers_routing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get Routing"
+      },
+      "put": {
+        "operationId": "save_routing_internal_v1_providers_routing_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "请求字段无效"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Save Routing"
       }
     },
     "/internal/v1/providers/seed": {

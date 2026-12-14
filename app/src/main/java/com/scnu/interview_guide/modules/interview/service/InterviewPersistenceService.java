@@ -150,6 +150,7 @@ public class InterviewPersistenceService {
     /** 首次读取题目时启动面试；不会覆盖已交卷状态。 */
     @Transactional
     public void start(String id) {
+        ensureLegacyMode(require(id));
         sessions.update(null, new LambdaUpdateWrapper<InterviewSessionEntity>()
                 .eq(InterviewSessionEntity::getSessionId, id).eq(InterviewSessionEntity::getStatus, "CREATED")
                 .set(InterviewSessionEntity::getStatus, "IN_PROGRESS"));
@@ -159,6 +160,7 @@ public class InterviewPersistenceService {
     @Transactional
     public boolean writeAnswer(String id, AnswerRequest request, boolean advance) {
         InterviewSessionEntity e = lock(id);
+        ensureLegacyMode(e);
         ensureOpen(e);
         int index = request.questionIndex();
         if (index < 0 || index >= e.getTotalQuestions()) throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_NOT_FOUND);
@@ -186,6 +188,7 @@ public class InterviewPersistenceService {
     @Transactional
     public boolean complete(String id) {
         var e = lock(id);
+        ensureLegacyMode(e);
         if (!isOpen(e)) return false;
         var update = new LambdaUpdateWrapper<InterviewSessionEntity>().eq(InterviewSessionEntity::getId, e.getId())
                 .set(InterviewSessionEntity::getStatus, "COMPLETED")
@@ -305,7 +308,17 @@ public class InterviewPersistenceService {
 
     /** 删除会话后由数据库外键级联删除答案。 */
     @Transactional
-    public void delete(String id) { var e = require(id); sessions.deleteById(e.getId()); }
+    public void delete(String id) {
+        var e = require(id);
+        ensureLegacyMode(e);
+        sessions.deleteById(e.getId());
+    }
+
+    /** 旧静态面试入口不得更改动态面试状态，动态会话只能通过 adaptive API 管理。 */
+    private void ensureLegacyMode(InterviewSessionEntity e) {
+        if ("ADAPTIVE".equals(e.getMode()))
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "动态面试请使用动态面试接口");
+    }
 
     /** 统一执行权条件。 */
     private LambdaUpdateWrapper<InterviewSessionEntity> owned(String id, String attempt) {

@@ -255,7 +255,14 @@ public class PythonAiClient {
 
     /** 在 Java 已校验的范围内检索正式向量。 */
     public List<VectorChunk> searchKnowledgeVectors(String query, List<Long> kbIds, int topK, double minScore) {
-        var request = new VectorQuery(properties.getVectorTimeout().toMillis(), query, kbIds, topK, minScore);
+        return searchKnowledgeVectors(query, kbIds, topK, minScore, List.of());
+    }
+
+    /** 把可选多轮历史交给共享 CRAG 检索，响应仍为原 chunks 契约。 */
+    public List<VectorChunk> searchKnowledgeVectors(String query, List<Long> kbIds, int topK, double minScore,
+                                                   List<?> history) {
+        var request = new VectorQuery(properties.getVectorTimeout().toMillis(), query, kbIds, topK, minScore,
+                history == null ? List.of() : history);
         return post(vectors, "/internal/v1/ai/knowledge-vector-search", request, ChunkResult.class).chunks();
     }
 
@@ -369,7 +376,7 @@ public class PythonAiClient {
                                String attemptId, List<VectorChunk> chunks) {}
 
     private record VectorQuery(long timeoutMs, String query, List<Long> kbIds,
-                               int topK, double minScore) {}
+                               int topK, double minScore, List<?> history) {}
 
     private record ChunkResult(List<VectorChunk> chunks) {}
 

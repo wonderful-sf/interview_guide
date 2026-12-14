@@ -125,7 +125,7 @@ public class InterviewController {
     @DeleteMapping("/{id}")
     public Result<Void> delete(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String id) {
         persistence.requireAccessible(id, account.id());
-        history.delete(id);
+        history.delete(id, account.id());
         return Result.success();
     }
 }

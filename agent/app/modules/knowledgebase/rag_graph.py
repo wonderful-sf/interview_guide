@@ -68,7 +68,7 @@ async def _query_text(context: CragContext, system: str, payload: dict, fallback
         value = await complete_text(context.request, context.remaining_options(), [
             SystemMessage(content=system),
             HumanMessage(content=json.dumps(payload, ensure_ascii=False)),
-        ])
+        ], tier="fast")
         # 只接受有界单行查询；不把推理过程、空响应或长篇回答用于检索。
         value = value.strip()
         return value if value and "\n" not in value and len(value) <= 1000 else fallback
@@ -109,7 +109,7 @@ async def grade_documents(state: CragState, runtime: Runtime[CragContext]) -> di
                 "section_path": chunk.metadata.get("section_path", ""),
                 "parent_content": str(chunk.metadata.get("parent_content", ""))[:12000],
             } for chunk in state["candidates"]],
-        }, ensure_ascii=False), DocumentGrades)
+        }, ensure_ascii=False), DocumentGrades, tier="fast")
     except (HTTPException, ProviderFailure) as error:
         if not _recoverable(error):
             raise

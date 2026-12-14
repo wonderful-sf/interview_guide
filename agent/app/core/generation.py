@@ -1,7 +1,8 @@
 from asyncio import timeout
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Generic, TypeVar
+from typing import Generic, Literal, TypeVar
+from inspect import Parameter, signature
 
 from fastapi import HTTPException, Request
 import httpx
@@ -14,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.common.error_logging import log
 from app.core.model_client import TimedCall, chat_model
+from app.core.guardrails import redact_value
 
 Input = TypeVar("Input", bound=BaseModel)
 Result = TypeVar("Result", bound=BaseModel)
@@ -58,10 +60,22 @@ async def generation_timeout(options: TimedCall):
         raise HTTPException(status_code=502, detail="模型调用失败") from error
 
 
-async def complete_text(request: Request, options: TimedCall, messages: list[BaseMessage]) -> str:
+async def model_for_tier(request: Request, options: TimedCall, tier: Literal["fast", "strong"] = "strong"):
+    """Resolve a tier while retaining support for legacy injected two-argument factories."""
+    if tier not in {"fast", "strong"}:
+        raise ValueError("Unknown model tier")
+    parameters = signature(chat_model).parameters
+    if tier == "fast" and ("tier" in parameters or any(
+            item.kind == Parameter.VAR_KEYWORD for item in parameters.values())):
+        return await chat_model(request, options, tier=tier)
+    return await chat_model(request, options)
+
+
+async def complete_text(request: Request, options: TimedCall, messages: list[BaseMessage], *,
+                        tier: Literal["fast", "strong"] = "strong") -> str:
     async with generation_timeout(options):
-        model = await chat_model(request, options)
-        return (await model.ainvoke(messages)).text
+        model = await model_for_tier(request, options, tier)
+        return (await model.ainvoke(redact_value(messages))).text
 
 
 async def stream_text(model: ChatOpenAI, options: TimedCall, messages: list[BaseMessage]) -> AsyncGenerator[str, None]:
@@ -77,14 +91,15 @@ async def structured_result(
     system: str,
     user: str,
     response_model: type[Result],
+    *, tier: Literal["fast", "strong"] = "strong",
 ) -> Result:
     parser = PydanticOutputParser(pydantic_object=response_model)
-    messages = [
+    messages = redact_value([
         SystemMessage(content=system + "\n\n" + DATA_INSTRUCTION),
         HumanMessage(content=user + "\n\n" + parser.get_format_instructions()),
-    ]
+    ])
     async with generation_timeout(options):
-        model = await chat_model(request, options)
+        model = await model_for_tier(request, options, tier)
         try:
             structured = model.with_structured_output(
                 response_model, method="json_schema", strict=False, include_raw=True,
@@ -130,14 +145,14 @@ async def _correct_once(
     else:
         invalid_output = ""
         validation = "模型不支持原生结构化输出，请按格式说明返回 JSON。"
-    correction_messages = [
+    correction_messages = redact_value([
         *messages,
         *([AIMessage(content=invalid_output)] if invalid_output else []),
         HumanMessage(content=(
             "上一次结构化结果未通过校验。请只修正结果并重新输出，严格符合目标结构。"
             f"目标类型：{response_model.__name__}。校验错误：{validation}"
         )),
-    ]
+    ])
     try:
         corrected = await runnable.ainvoke(correction_messages)
         return _parse_structured_result(corrected, parser, response_model)

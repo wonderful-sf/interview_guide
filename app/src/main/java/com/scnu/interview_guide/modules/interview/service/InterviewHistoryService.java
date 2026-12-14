@@ -11,6 +11,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class InterviewHistoryService {
     private final InterviewPersistenceService persistence;
+    private final AdaptiveInterviewService adaptive;
     private final InterviewSessionCache cache;
     private final PdfExportService pdf;
 
@@ -50,6 +51,11 @@ public class InterviewHistoryService {
     /** 导出已经保存的报告，不在 GET 中重新评估。 */
     public byte[] export(String id) { return pdf.exportInterview(persistence.report(persistence.require(id))); }
 
-    /** 先删除数据库，再尽力清除缓存。 */
-    public void delete(String id) { persistence.delete(id); cache.evict(id); }
+    /** 按会话模式删除；动态面试还要清理 Python 检查点与派生记忆。 */
+    public void delete(String id, Long accountId) {
+        var session = persistence.require(id);
+        if ("ADAPTIVE".equals(session.getMode())) adaptive.delete(accountId, id);
+        else persistence.delete(id);
+        cache.evict(id);
+    }
 }

@@ -27,6 +27,16 @@ class InternalTokenRouteTests(unittest.TestCase):
                 self.assertEqual(client.post(ASSISTANT, json=self.payload("token-missing")).status_code, 403)
                 wrong = client.post(ASSISTANT, headers={HEADER: "wrong-token"}, json=self.payload("token-wrong"))
                 self.assertEqual(wrong.status_code, 403)
+                for path, method, payload in [
+                    ("/internal/v1/ai/interviewer/create", "post", {"sessionId": "auth-test", "accountId": 1}),
+                    ("/internal/v1/ai/interviewer/turn", "post", {}),
+                    ("/internal/v1/ai/interviewer/detail", "post", {"sessionId": "auth-test", "accountId": 1}),
+                    ("/internal/v1/ai/interviewer/delete", "delete", {"sessionId": "auth-test", "accountId": 1}),
+                    ("/internal/v1/ai/memories/candidate/1", "get", None),
+                    ("/internal/v1/ai/memories/candidate/1/key", "delete", None),
+                ]:
+                    kwargs = {"json": payload} if payload is not None else {}
+                    self.assertEqual(client.request(method, path, **kwargs).status_code, 403, path)
 
     def test_matching_token_passes_the_dependency(self):
         with patch.dict(os.environ, {"HIREU_INTERNAL_TOKEN": TOKEN}):

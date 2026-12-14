@@ -1,4 +1,5 @@
 import os
+import asyncio
 from contextlib import asynccontextmanager
 from weakref import WeakValueDictionary
 
@@ -16,12 +17,16 @@ from app.common.schemas import ErrorResponse
 from app.common.security import verify_internal_token
 from app.core.config import JAVA_INTERNAL_BASE_URL
 from app.core.database import open_pools
-from app.core.tracing import shutdown_tracing
+from app.core.tracing import initialize_tracing, shutdown_tracing
 from app.modules.assistants.candidate.graph import build_candidate_graph
 from app.modules.assistants.checkpoints import open_checkpointer
 from app.modules.assistants.hr.graph import build_hr_graph
 from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.router import router as assistant_router
+from app.modules.assistants.memory import open_memory_store
+from app.modules.assistants.memory_router import router as memory_router
+from app.modules.interview.interviewer_graph import build_interviewer_graph
+from app.modules.interview.interviewer_router import router as interviewer_router
 from app.modules.interview.router import router as interview_router
 from app.modules.interview_schedule.router import router as invite_router
 from app.modules.knowledgebase.router import router as knowledge_router
@@ -32,6 +37,8 @@ from app.modules.resume_analysis.router import router as resume_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.memory_tasks = set()
+    initialize_tracing()
     try:
         async with open_pools():
             with httpx.Client(follow_redirects=False) as sync_http:
@@ -43,11 +50,22 @@ async def lifespan(app: FastAPI):
                     app.state.java_assistant_client = JavaAssistantClient(async_http, JAVA_INTERNAL_BASE_URL)
                     override = getattr(app.state, "checkpoint_saver_override", None)
                     async with open_checkpointer(override) as checkpointer:
-                        app.state.checkpointer = checkpointer
-                        app.state.assistant_thread_locks = WeakValueDictionary()
-                        app.state.candidate_graph = build_candidate_graph(checkpointer) if checkpointer is not None else None
-                        app.state.hr_graph = build_hr_graph(checkpointer) if checkpointer is not None else None
-                        yield
+                        async with open_memory_store() as memory_store:
+                            app.state.checkpointer = checkpointer
+                            app.state.memory_store = memory_store
+                            app.state.assistant_thread_locks = WeakValueDictionary()
+                            app.state.candidate_graph = build_candidate_graph(checkpointer) if checkpointer is not None else None
+                            app.state.hr_graph = build_hr_graph(checkpointer) if checkpointer is not None else None
+                            app.state.interviewer_graph = build_interviewer_graph(checkpointer) if checkpointer is not None else None
+                            try:
+                                yield
+                            finally:
+                                tasks = list(app.state.memory_tasks)
+                                for task in tasks:
+                                    task.cancel()
+                                await asyncio.gather(*tasks, return_exceptions=True)
+                                app.state.memory_tasks.clear()
+                                app.state.memory_store = None
     finally:
         shutdown_tracing()
 
@@ -71,6 +89,8 @@ app.include_router(invite_router, responses=generation_errors, dependencies=inte
 app.include_router(interview_router, responses=generation_errors, dependencies=internal_auth)
 app.include_router(knowledge_router, responses=generation_errors, dependencies=internal_auth)
 app.include_router(assistant_router, responses=generation_errors, dependencies=internal_auth)
+app.include_router(interviewer_router, responses=generation_errors, dependencies=internal_auth)
+app.include_router(memory_router, responses=generation_errors, dependencies=internal_auth)
 
 
 @app.exception_handler(RequestValidationError)

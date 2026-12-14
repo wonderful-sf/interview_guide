@@ -74,17 +74,36 @@ class LlmProviderIntegrationTests {
                             "choices",List.of(Map.of("index",0,"delta",Map.of("role","assistant","content",model)))))+"\n\ndata: [DONE]\n\n").getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type","text/event-stream");
                 } else {
-                    String messages=body.path("messages").toString();
-                    String content=messages.contains("answer") ? "{\"answer\":\""+model+"\"}":model;
-                    if(messages.contains("questionEvaluations")) content="{\"overallFeedback\":\"本地评估\",\"strengths\":[\"清楚\"],\"improvements\":[\"补充边界\"],\"questionEvaluations\":[{\"questionIndex\":0,\"score\":75,\"feedback\":\"回答正确\",\"referenceAnswer\":\"替身答案\",\"keyPoints\":[\"要点\"]}]}";
-                    else if (messages.contains("overallScore")) {
+                    var properties = outputProperties(body);
+                    String system = systemMessage(body);
+                    String content = model;
+                    if (properties.has("grades")) {
+                        var grades = new ArrayList<Map<String, Object>>();
+                        for (var document : userPayload(body).path("documents")) {
+                            String id = document.path("id").asText();
+                            UUID.fromString(id);
+                            grades.add(Map.of("id", id, "relevant", true, "reason", "测试事务资料支持问题"));
+                        }
+                        content = JSON.writeValueAsString(Map.of("grades", grades));
+                    } else if (system.contains("你是知识库检索查询改写器") || system.contains("你是知识库检索修正器")) {
+                        content = userPayload(body).path("question").asText();
+                    } else if (properties.has("questionEvaluations")) {
+                        content = JSON.writeValueAsString(Map.of("overallFeedback", "本地评估", "strengths", List.of("清楚"),
+                                "improvements", List.of("补充边界"), "questionEvaluations", List.of(Map.of("questionIndex", 0,
+                                        "score", 75, "feedback", "回答正确", "referenceAnswer", "替身答案", "keyPoints", List.of("要点")))));
+                    } else if (properties.has("overallScore")) {
                         content = Files.readString(Path.of("..", "contracts", "ai", "examples", "resume-analysis-response.json"));
-                    } else if (messages.contains("companyName")) {
-                        content = "{\"companyName\":\"合成公司\",\"position\":\"Java开发\",\"interviewTime\":\"2026-12-01T14:00:00\",\"interviewType\":\"VIDEO\",\"roundNumber\":2}";
-                    } else if (messages.contains("categories") && !messages.contains("questions")) {
+                    } else if (properties.has("companyName")) {
+                        content = JSON.writeValueAsString(Map.of("companyName", "合成公司", "position", "Java开发",
+                                "interviewTime", "2026-12-01T14:00:00", "interviewType", "VIDEO", "roundNumber", 2));
+                    } else if (properties.has("categories")) {
                         content = JSON.writeValueAsString(Map.of("categories", List.of(Map.of("label", model))));
-                    } else if (messages.contains("questions")) {
-                        content = "{\"questions\":[{\"category\":\"事务\",\"question\":\"请解释事务原子性\",\"referenceAnswer\":\"全部成功或全部失败\",\"keyPoints\":[\"原子性\"],\"scoringRubric\":\"答出要点\",\"followUps\":[]}]}";
+                    } else if (properties.has("questions")) {
+                        content = JSON.writeValueAsString(Map.of("questions", List.of(Map.of("category", "事务",
+                                "question", "请解释事务原子性", "referenceAnswer", "全部成功或全部失败",
+                                "keyPoints", List.of("原子性"), "scoringRubric", "答出要点", "followUps", List.of()))));
+                    } else if (properties.has("answer")) {
+                        content = JSON.writeValueAsString(Map.of("answer", model));
                     }
                     response=JSON.writeValueAsBytes(Map.of("id","provider-test","created",1,"object","chat.completion","model",model,
                             "choices",List.of(Map.of("index",0,"message",Map.of("role","assistant","content",content),"finish_reason","stop"))));
@@ -173,6 +192,8 @@ class LlmProviderIntegrationTests {
         assertThat(pythonAi.generate("knowledge-answer", input, TextResult.class).text()).isEqualTo("model-A");
         var jd = pythonAi.generate("interview-jd", Map.of("jobDescription", "合成职位", "references", ""), JsonNode.class);
         assertThat(jd.path("categories").get(0).path("label").asText()).isEqualTo("model-A");
+        assertThat(requests.getLast().path("response_format").path("type").asText()).isEqualTo("json_schema");
+        assertThat(outputProperties(requests.getLast()).has("categories")).isTrue();
         assertCode(api("PUT", "/default-provider", Map.of("defaultProvider", "test-B")), 200);
         assertThat(pythonAi.streamKnowledgeAnswer(input).collectList().block(Duration.ofSeconds(10))).containsExactly("model-B");
         assertCode(api("DELETE", "/test-B", null), 11007);
@@ -255,13 +276,16 @@ class LlmProviderIntegrationTests {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
         while (!generationSubmission.getStatus(id).questionGenStatus().equals("COMPLETED") && System.nanoTime() < until) Thread.sleep(50);
         assertThat(generationSubmission.getStatus(id).questionGenStatus()).isEqualTo("COMPLETED");
-        assertThat(requests.stream().filter(body -> body.path("messages").isArray()).map(body -> body.path("model").asText()))
-                .containsExactly("generation-model");
+        assertThat(requests.stream().filter(body -> outputProperties(body).has("questions"))
+                .map(body -> body.path("model").asText()).toList()).containsExactly("generation-model");
+        assertThat(requests.stream().filter(body -> body.path("messages").isArray())
+                .map(body -> body.path("model").asText()).toList()).isNotEmpty().containsOnly("generation-model");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM knowledge_base_questions WHERE knowledge_base_id=?", Integer.class, id))
                 .isEqualTo(1);
     }
 
     @Test void switchingEmbeddingRebuildsExistingDocumentsAndPreservesVectorsOnKeyRotation() throws Exception {
+        create("test-vector-search", "retrieval-model");
         setEmbedding("vector-A");
         long id = indexedDocument();
         assertThat(search.similaritySearch("事务", List.of(id), 3, 0.2)).hasSize(1);
@@ -278,11 +302,13 @@ class LlmProviderIntegrationTests {
         while (!"COMPLETED".equals(vectorStatus(id)) && System.nanoTime() < until) Thread.sleep(50);
         assertThat(vectorStatus(id)).isEqualTo("COMPLETED");
         assertThat(search.similaritySearch("事务", List.of(id), 3, 0.2)).hasSize(1);
-        assertThat(requests.getLast().path("model").asText()).isEqualTo("vector-B");
+        assertThat(requests.stream().filter(body -> body.has("input")).toList().getLast().path("model").asText()).isEqualTo("vector-B");
+        assertThat(requests.stream().filter(body -> outputProperties(body).has("grades")).toList()).hasSize(2);
         assertThat(config.testEmbedding().success()).isTrue();
     }
 
     @Test void switchWaitsForWholeQueryBeforeInvalidatingOldSpace() throws Exception {
+        create("test-vector-lock", "retrieval-model");
         setEmbedding("vector-A");
         long id = indexedDocument();
         embeddingStarted = new CountDownLatch(1);
@@ -302,13 +328,16 @@ class LlmProviderIntegrationTests {
         } finally { embeddingRelease.countDown(); }
     }
 
-    @Test void globalDocumentsAreReadOnlyForHrAndCandidatesAndChatsBelongToTheirAccounts() throws Exception {
+    @Test void candidateDocumentsAreReadOnlyHrIsDeniedAndChatsBelongToTheirAccounts() throws Exception {
         create("test-shared", "platform-chat");
         setEmbedding("platform-vector");
         long id = indexedDocument();
         String document = "/api/knowledgebase/" + id;
         String sessions = "/api/rag-chat/sessions";
         assertCode(call(admin, "PUT", document + "/category", Map.of("category", "事务")), 200);
+        assertCode(call(hr, "GET", "/api/knowledgebase/search?keyword=provider", null), 403);
+        assertCode(call(hr, "GET", document + "/text", null), 403);
+        assertCode(call(hr, "POST", sessions, Map.of("knowledgeBaseIds", List.of(id))), 403);
         for (var user : List.of(hr, candidate)) {
             assertCode(call(user, "GET", "/api/llm-provider/list", null), 403);
             assertCode(call(user, "PUT", "/api/llm-provider/embedding/config", Map.of("baseUrl", base, "model", "x")), 403);
@@ -317,30 +346,74 @@ class LlmProviderIntegrationTests {
             assertCode(call(user, "POST", document + "/revectorize", null), 403);
             assertCode(call(user, "POST", document + "/questions/generate", Map.of()), 403);
             assertCode(call(user, "DELETE", document, null), 403);
-            assertThat(call(user, "GET", "/api/knowledgebase/search?keyword=provider", null).path("data").get(0).path("id").asLong()).isEqualTo(id);
+        }
+        for (var user : List.of(admin, candidate)) {
+            var listed = call(user, "GET", "/api/knowledgebase/search?keyword=provider", null);
+            assertCode(listed, 200);
+            assertThat(listed.path("data").isArray()).as(listed.toString()).isTrue();
+            assertThat(listed.path("data").size()).as(listed.toString()).isEqualTo(1);
+            assertThat(listed.path("data").get(0).path("id").asLong()).isEqualTo(id);
             assertThat(call(user, "GET", document + "/text", null).path("data").asText()).isEqualTo(DOCUMENT_TEXT);
         }
 
-        long hrSession = call(hr, "POST", sessions, Map.of("knowledgeBaseIds", List.of(id))).path("data").path("id").asLong();
-        assertThat(hrSession).isPositive();
-        chatIds.add(hrSession);
-        String hrPath = sessions + "/" + hrSession;
+        long adminSession = call(admin, "POST", sessions, Map.of("knowledgeBaseIds", List.of(id))).path("data").path("id").asLong();
+        assertThat(adminSession).isPositive();
+        chatIds.add(adminSession);
+        String adminPath = sessions + "/" + adminSession;
         assertThat(call(candidate, "GET", sessions, null).path("data").size()).isZero();
-        assertCode(call(candidate, "GET", hrPath, null), 404);
-        assertCode(call(candidate, "PUT", hrPath + "/pin", null), 404);
-        assertCode(call(candidate, "POST", hrPath + "/messages/cancel", null), 404);
-        assertCode(call(candidate, "DELETE", hrPath, null), 404);
+        assertCode(call(candidate, "GET", adminPath, null), 404);
+        assertCode(call(candidate, "PUT", adminPath + "/pin", null), 404);
+        assertCode(call(candidate, "POST", adminPath + "/messages/cancel", null), 404);
+        assertCode(call(candidate, "DELETE", adminPath, null), 404);
 
         long candidateSession = call(candidate, "POST", sessions, Map.of("knowledgeBaseIds", List.of(id))).path("data").path("id").asLong();
         assertThat(candidateSession).isPositive();
         chatIds.add(candidateSession);
-        assertCode(call(hr, "GET", sessions + "/" + candidateSession, null), 404);
-        for (var account : Map.of(hr, hrSession, candidate, candidateSession).entrySet()) {
+        assertCode(call(admin, "GET", sessions + "/" + candidateSession, null), 404);
+        for (var account : Map.of(admin, adminSession, candidate, candidateSession).entrySet()) {
             var response = account.getKey().send(request("POST", sessions + "/" + account.getValue() + "/messages/stream", Map.of("question", "事务是什么")),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.body()).contains("platform-chat");
         }
+    }
+
+    private static String systemMessage(JsonNode request) {
+        for (var message : request.path("messages")) {
+            if ("system".equals(message.path("role").asText())) return message.path("content").asText();
+        }
+        return "";
+    }
+
+    /** 只按输出格式分派，不用用户资料中的 questions/answer 等单词猜测任务。 */
+    private static JsonNode outputProperties(JsonNode request) {
+        var schema = request.path("response_format").path("json_schema").path("schema");
+        if (schema.isObject()) return schema.path("properties");
+        String fence = Character.toString(96).repeat(3);
+        for (var message : request.path("messages")) {
+            String content = message.path("content").asText();
+            int end = content.lastIndexOf(fence);
+            int start = end < 0 ? -1 : content.lastIndexOf(fence, end - 1);
+            if (start < 0) continue;
+            String fenced = content.substring(start + 3, end).trim();
+            if (fenced.startsWith("json")) fenced = fenced.substring(4).trim();
+            if (fenced.startsWith("{")) {
+                var properties = JSON.readTree(fenced).path("properties");
+                if (properties.isObject()) return properties;
+            }
+        }
+        return JSON.createObjectNode();
+    }
+
+    private static JsonNode userPayload(JsonNode request) {
+        for (var message : request.path("messages")) {
+            String content = message.path("content").asText().stripLeading();
+            if ("user".equals(message.path("role").asText()) && content.startsWith("{")) {
+                int instructions = content.indexOf("\n\n");
+                return JSON.readTree(instructions < 0 ? content : content.substring(0, instructions));
+            }
+        }
+        throw new IllegalArgumentException("CRAG test request is missing its JSON payload");
     }
 
     private String vectorStatus(long id) {

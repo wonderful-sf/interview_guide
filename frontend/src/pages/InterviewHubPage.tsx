@@ -25,6 +25,7 @@ export default function InterviewHubPage() {
   const navigate = useNavigate();
 
   const config = useInterviewConfig({ autoLoad: false });
+  const [mode, setMode] = useState<'STATIC' | 'ADAPTIVE'>('STATIC');
 
   // === 最近面试记录 ===
   const [recentInterviews, setRecentInterviews] = useState<RecentInterviewItem[]>([]);
@@ -72,6 +73,7 @@ export default function InterviewHubPage() {
       state: {
         resumeId: config.resumeId,
         interviewConfig: {
+          mode,
           skillId: config.skillId,
           difficulty: config.difficulty,
           questionCount: config.questionCount,
@@ -94,7 +96,27 @@ export default function InterviewHubPage() {
       </div>
 
       {/* 配置区域 */}
-      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 mb-8">
+      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-4 sm:p-6 mb-8">
+        <fieldset className="mb-6 min-w-0">
+          <legend className="mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">面试模式</legend>
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+            {([
+              { value: 'STATIC', label: '固定题目', description: '按设定题数逐题作答，交卷后查看报告' },
+              { value: 'ADAPTIVE', label: 'AI 动态追问', description: '根据回答深入追问，逐轮反馈并生成报告' },
+            ] as const).map(option => <label key={option.value}
+              className={'flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border-2 p-3 transition-colors ' + (mode === option.value
+                ? 'border-primary-500 bg-primary-50/80 dark:bg-primary-900/20'
+                : 'border-slate-200 dark:border-slate-700 hover:border-primary-300 dark:hover:border-primary-600')}>
+              <input type="radio" name="interview-mode" value={option.value} checked={mode === option.value}
+                onChange={() => setMode(option.value)} className="mt-1 shrink-0 accent-primary-600" />
+              <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                <span className="block font-semibold text-slate-800 dark:text-slate-100">{option.label}</span>
+                <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{option.description}</span>
+              </span>
+            </label>)}
+          </div>
+          {mode === 'ADAPTIVE' && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">动态模式按考点推进，题目数量由追问过程决定。</p>}
+        </fieldset>
         <InterviewConfigForm config={config} wide />
 
         {/* 开始面试按钮 */}
@@ -108,7 +130,7 @@ export default function InterviewHubPage() {
               bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700
               text-white shadow-lg shadow-primary-500/25 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            开始文字面试
+            {mode === 'ADAPTIVE' ? '开始动态面试' : '开始文字面试'}
           </motion.button>
         </div>
       </div>

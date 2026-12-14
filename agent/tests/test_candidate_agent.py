@@ -108,7 +108,7 @@ class CandidateAgentTests(unittest.TestCase):
         self.search_vectors.side_effect = provide_model
         generation.chat_model.side_effect = provide_model
         self.vector_search = self.enterContext(patch(
-            "app.modules.assistants.candidate.tools.vectors.search", new_callable=AsyncMock,
+            "app.modules.assistants.candidate.tools.rag_graph.retrieve_verified_sources", new_callable=AsyncMock,
         ))
         self.enterContext(patch.object(app.state, "checkpoint_saver_override", self.saver, create=True))
         self.client = self.enterContext(TestClient(app))
@@ -365,11 +365,11 @@ class CandidateAgentTests(unittest.TestCase):
             resume_id=8, filename="cv.pdf", overall_score=78, suggestions=["补充项目结果"],
         )]
         self.java.search_jobs.return_value = [self.job(91)]
-        self.vector_search.return_value = VectorChunks(chunks=[
+        self.vector_search.return_value = {"verified_sources": [
             VectorChunk(id=uuid4(), text="Spring 事务传播规则的知识库摘录。", metadata={
                 "source_kb_id": 4, "source_name": "Java 资料", "source_filename": "spring.md",
             }),
-        ])
+        ], "status": "verified", "query": "Spring 事务传播", "retry_count": 0}
         self.model.responses = [
             self.calls(
                 ("get_resume_analysis_report", {"limit": 3}),
@@ -390,7 +390,7 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertEqual(done["cards"][0]["url"], "/jobs/91")
         self.assertEqual(done["cards"][1]["meta"]["sources"][0]["ref"], "S1")
         self.assertEqual(done["cards"][1]["meta"]["sources"][0]["chunkId"],
-                         str(self.vector_search.return_value.chunks[0].id))
+                         str(self.vector_search.return_value["verified_sources"][0].id))
         self.assertNotIn("虚构", str(done["cards"]))
         self.java.get_resume_analyses.assert_awaited_once_with(17, limit=3, request_id=REQUEST_ID, timeout=ANY)
         self.java.search_jobs.assert_awaited_once_with(
@@ -403,6 +403,39 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertEqual(saved.values["turn_messages"], [])
         self.assertEqual(saved.values["used_tools"], [])
         self.assertEqual(saved.values["last_recommended_jobs"], [{"id": 91, "title": "Java 后端工程师"}])
+
+    def test_parallel_knowledge_searches_rewrite_model_messages_and_source_cards(self):
+        self.java.get_profile_context.return_value = ProfileContext(completed_kb_ids=[4])
+        chunks = [VectorChunk(id=uuid4(), text=f"Verified evidence {index}", metadata={
+            "source_kb_id": 4, "source_name": f"Source {index}",
+        }) for index in range(2)]
+
+        async def retrieve(_request, query, **_kwargs):
+            index = {"Spring": 0, "Redis": 1}[query.query]
+            return {"verified_sources": [chunks[index]], "status": "verified",
+                    "query": query.query, "retry_count": 0}
+
+        self.vector_search.side_effect = retrieve
+        self.model.responses = [
+            self.calls(("search_knowledge_base", {"query": "Spring"}),
+                       ("search_knowledge_base", {"query": "Redis"})),
+            ["Spring [S1], Redis [S2]."],
+        ]
+
+        frames = self.stream(question="比较 Spring 和 Redis，并引用知识库")
+
+        self.assertEqual(frames[-1][0], "done")
+        done = frames[-1][1]
+        self.assertEqual(done["answer"], "Spring [S1], Redis [S2].")
+        messages = [message for message in self.model.model_inputs[-1] if isinstance(message, ToolMessage)]
+        self.assertEqual(len(messages), 2)
+        results = [json.loads(message.content) for message in messages]
+        for index, result in enumerate(results):
+            self.assertEqual(result["sources"][0]["ref"], f"S{index + 1}")
+            self.assertTrue(result["evidence"][0].startswith(f"[S{index + 1}]"))
+        self.assertEqual([(source["chunkId"], source["ref"])
+                          for source in done["cards"][0]["meta"]["sources"]],
+                         [(str(chunk.id), f"S{index + 1}") for index, chunk in enumerate(chunks)])
 
     def test_zero_job_hits_can_trigger_one_model_selected_filter_relaxation(self):
         self.java.search_jobs.side_effect = [[], [self.job(31)]]
@@ -627,6 +660,143 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertEqual(frames[-1][0], "done")
         self.assertEqual(frames[-1][1]["answer"], "兼容旧会话成功。")
         self.assertEqual(self.model.model_inputs[0][-3].content, "过去的问题")
+
+
+class CandidateCitationCaptureTests(unittest.TestCase):
+    @staticmethod
+    def capture(results, *, kb_sources=None):
+        tool_calls = [
+            {"name": "search_knowledge_base", "args": {"query": f"query-{index}"},
+             "id": f"call-{index}", "type": "tool_call"}
+            for index in range(len(results))
+        ]
+        assistant = AIMessage(content="", tool_calls=tool_calls)
+        tool_messages = [
+            ToolMessage(content=json.dumps(result, ensure_ascii=False), tool_call_id=f"call-{index}")
+            for index, result in enumerate(results)
+        ]
+        runtime = SimpleNamespace(context=SimpleNamespace(deadline_at=monotonic() + 120))
+        update = nodes.capture_tool_results_node({
+            "turn_messages": [assistant, *tool_messages],
+            "kb_sources": kb_sources or [],
+            "tool_observations": [],
+        }, runtime)
+        messages = update["turn_messages"].value
+        rewritten = {message.tool_call_id: json.loads(message.content) for message in messages
+                     if isinstance(message, ToolMessage)}
+        observations = [json.loads(item["result"]) for item in update["tool_observations"]]
+        return update, rewritten, observations
+
+    @staticmethod
+    def result(sources, evidence):
+        return {"sources": sources, "evidence": evidence, "status": "verified", "query": "test"}
+
+    def test_parallel_results_with_local_s1_get_distinct_shared_refs(self):
+        update, rewritten, observations = self.capture([
+            self.result([{"chunkId": "chunk-a", "ref": "S1"}], ["[S1] evidence A"]),
+            self.result([{"chunkId": "chunk-b", "ref": "S1"}], ["[S1] evidence B"]),
+        ])
+
+        self.assertEqual([source["ref"] for source in update["kb_sources"]], ["S1", "S2"])
+        self.assertEqual([rewritten[f"call-{index}"]["sources"][0]["ref"] for index in range(2)],
+                         ["S1", "S2"])
+        self.assertEqual([rewritten[f"call-{index}"]["evidence"][0] for index in range(2)],
+                         ["[S1] evidence A", "[S2] evidence B"])
+        self.assertEqual([item["evidence"][0] for item in observations], ["[S1] evidence A", "[S2] evidence B"])
+
+    def test_duplicate_chunk_in_one_tool_message_is_deduplicated(self):
+        update, rewritten, observations = self.capture([self.result([
+            {"chunkId": "same-chunk", "ref": "S1"},
+            {"chunkId": "same-chunk", "ref": "S2"},
+        ], ["[S1] first evidence", "[S2] duplicate evidence"])])
+
+        self.assertEqual(len(update["kb_sources"]), 1)
+        result = rewritten["call-0"]
+        self.assertEqual([(source["chunkId"], source["ref"]) for source in result["sources"]],
+                         [("same-chunk", "S1")])
+        self.assertEqual(result["evidence"], ["[S1] first evidence", "[S1] duplicate evidence"])
+        self.assertEqual(observations[0]["sources"], result["sources"])
+        self.assertEqual(observations[0]["evidence"], result["evidence"])
+
+    def test_parallel_results_for_same_chunk_share_one_source_and_number(self):
+        update, rewritten, observations = self.capture([
+            self.result([{"chunkId": "same-chunk", "ref": "S1"}], ["[S1] first evidence"]),
+            self.result([{"chunkId": "same-chunk", "ref": "S1"}], ["[S1] second evidence"]),
+        ])
+
+        self.assertEqual(update["kb_sources"], [{"chunkId": "same-chunk", "ref": "S1"}])
+        for index in range(2):
+            result = rewritten[f"call-{index}"]
+            self.assertEqual(result["sources"], update["kb_sources"])
+            self.assertEqual(observations[index]["sources"], result["sources"])
+            self.assertTrue(result["evidence"][0].startswith("[S1]"))
+
+    def test_existing_source_number_is_preserved_when_new_batch_reuses_it(self):
+        existing = [
+            {"chunkId": "first-existing", "ref": "S1"},
+            {"chunkId": "second-existing", "ref": "S2"},
+        ]
+        update, rewritten, observations = self.capture([self.result([
+            {"chunkId": "second-existing", "ref": "S1"},
+            {"chunkId": "new-chunk", "ref": "S2"},
+        ], ["[S1] existing evidence with [S2]", "[S2] new evidence with [S1]"])], kb_sources=existing)
+
+        self.assertEqual(update["kb_sources"][:2], existing)
+        self.assertEqual(update["kb_sources"][2]["ref"], "S3")
+        self.assertEqual([source["ref"] for source in rewritten["call-0"]["sources"]], ["S2", "S3"])
+        self.assertEqual(rewritten["call-0"]["evidence"],
+                         ["[S2] existing evidence with [S3]", "[S3] new evidence with [S2]"])
+        self.assertEqual(observations[0]["evidence"], rewritten["call-0"]["evidence"])
+
+    def test_source_limit_drops_excluded_sources_and_their_evidence(self):
+        existing = [
+            {"chunkId": f"existing-{index}", "ref": f"S{index}"}
+            for index in range(1, 12)
+        ]
+        update, rewritten, observations = self.capture([self.result([
+            {"chunkId": "included-12", "ref": "S12"},
+            {"chunkId": "excluded-13", "ref": "S13"},
+        ], ["[S12] retained evidence", "[S13] evidence for excluded source"])], kb_sources=existing)
+
+        self.assertEqual(len(update["kb_sources"]), 12)
+        result = rewritten["call-0"]
+        self.assertEqual([source["chunkId"] for source in result["sources"]], ["included-12"])
+        self.assertEqual(result["sources"][0]["ref"], "S12")
+        self.assertEqual(result["evidence"], ["[S12] retained evidence"])
+        self.assertNotIn("S13", json.dumps(result, ensure_ascii=False))
+        self.assertEqual(observations[0]["evidence"], result["evidence"])
+        self.assertNotIn("excluded-13", json.dumps(observations[0], ensure_ascii=False))
+
+    def test_full_source_limit_removes_evidence_even_if_old_ref_is_globally_valid(self):
+        existing = [
+            {"chunkId": f"existing-{index}", "ref": f"S{index}"}
+            for index in range(1, 13)
+        ]
+        update, rewritten, observations = self.capture([self.result(
+            [{"chunkId": "excluded-chunk", "ref": "S1"}],
+            ["[S1] excluded evidence", "unattributed evidence", {"text": "unattributed object"}],
+        )], kb_sources=existing)
+
+        self.assertEqual(update["kb_sources"], existing)
+        self.assertEqual(rewritten["call-0"]["sources"], [])
+        self.assertEqual(rewritten["call-0"]["evidence"], [])
+        self.assertEqual(observations[0]["sources"], [])
+        self.assertEqual(observations[0]["evidence"], [])
+
+    def test_evidence_cannot_refer_to_an_excluded_local_source_via_an_existing_number(self):
+        existing = [
+            {"chunkId": f"existing-{index}", "ref": f"S{index}"}
+            for index in range(1, 13)
+        ]
+        _, rewritten, observations = self.capture([self.result([
+            {"chunkId": "excluded-chunk", "ref": "S1"},
+            {"chunkId": "existing-12", "ref": "S2"},
+        ], ["[S1] excluded evidence", "[S2] retained evidence",
+            "[S2] mentions excluded source [S1]"])], kb_sources=existing)
+
+        self.assertEqual(rewritten["call-0"]["sources"], [existing[-1]])
+        self.assertEqual(rewritten["call-0"]["evidence"], ["[S12] retained evidence"])
+        self.assertEqual(observations[0]["evidence"], ["[S12] retained evidence"])
 
 
 class CandidateJavaClientTests(unittest.IsolatedAsyncioTestCase):

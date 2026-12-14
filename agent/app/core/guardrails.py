@@ -57,6 +57,7 @@ def validate_citations(text: str, source_count: int | set[int]) -> str:
 
 def redact_value(value: Any) -> Any:
     from langchain_core.messages import BaseMessage
+    from pydantic import BaseModel
     if isinstance(value, BaseMessage):
         updates = {"content": redact_value(value.content),
                    "additional_kwargs": redact_value(value.additional_kwargs)}
@@ -64,6 +65,8 @@ def redact_value(value: Any) -> Any:
             if hasattr(value, field_name):
                 updates[field_name] = redact_value(getattr(value, field_name))
         return value.model_copy(update=updates)
+    if isinstance(value, BaseModel):
+        return redact_value(value.model_dump())
     if isinstance(value, str):
         return redact_pii(value).text
     if isinstance(value, list):

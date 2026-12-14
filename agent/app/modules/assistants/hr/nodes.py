@@ -12,7 +12,9 @@ from langgraph.types import StreamWriter, interrupt
 
 from app.core.generation import stream_text, structured_result
 from app.core.model_client import chat_model
-from app.modules.assistants.candidate.nodes import _stream_model
+from app.modules.assistants.candidate.nodes import _stream_model, guarded_answer, guarded_card_data
+from app.core.guardrails import redact_value
+from app.modules.assistants.memory import compress_turns, history_context
 from app.modules.assistants.hr.state import HrAgentState, HrRunContext, remaining_options, remaining_seconds
 from app.modules.assistants.schemas import (
     AssistantCard, CandidateMatches, CandidateSummary, GreetingDraft, HrConversationRequest, HrIntent,
@@ -28,7 +30,6 @@ MATCH_USER = (PROMPTS / "hr-candidate-match-user.st").read_text(encoding="utf-8"
 GREETING_SYSTEM = (PROMPTS / "hr-greeting-system.st").read_text(encoding="utf-8")
 GREETING_USER = (PROMPTS / "hr-greeting-user.st").read_text(encoding="utf-8")
 
-HISTORY_LIMIT = 5
 CANDIDATE_FILTERS = ("job_id", "skill_tags", "query")
 RELAX_ORDER = ("job_id", "skill_tags")
 FORCE_ANSWER_THRESHOLD_SECONDS = 15.0
@@ -49,7 +50,7 @@ async def load_hr_context_node(state: HrAgentState, runtime: Runtime[HrRunContex
         state["account_id"], request_id=context.request.state.request_id,
         timeout=remaining_seconds(context, cap=5),
     )
-    return {"published_jobs": [job.model_dump() for job in hr_context.published_jobs]}
+    return redact_value({"published_jobs": [job.model_dump() for job in hr_context.published_jobs]})
 
 
 async def intent_router(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
@@ -61,10 +62,12 @@ async def intent_router(state: HrAgentState, runtime: Runtime[HrRunContext]) -> 
         question=state["question"],
         published_jobs=json.dumps(state["published_jobs"], ensure_ascii=False),
         last_candidates=json.dumps(state.get("last_recommended_candidates", []), ensure_ascii=False),
-        history=json.dumps(state.get("history", []), ensure_ascii=False),
+        history=json.dumps({"history": state.get("history", []),
+            "summary": state.get("conversation_summary", ""),
+            "memories": state.get("recalled_memories", [])}, ensure_ascii=False),
     )
     try:
-        decision = await structured_result(context.request, remaining_options(context), ROUTE_SYSTEM, user, HrRouteDecision)
+        decision = await structured_result(context.request, remaining_options(context), ROUTE_SYSTEM, user, HrRouteDecision, tier="fast")
     except HTTPException as error:
         if not isinstance(error.__cause__, OutputParserException):
             raise
@@ -79,6 +82,7 @@ async def intent_router(state: HrAgentState, runtime: Runtime[HrRunContext]) -> 
 
 
 def emit_answer(writer: StreamWriter, stage: str, text: str) -> HrAgentState:
+    text = redact_value(text)
     writer({"event": "stage", "stage": stage})
     writer({"event": "chunk", "text": text})
     return {"answer": text}
@@ -97,7 +101,7 @@ async def emit_chunks(writer: StreamWriter, chunks: AsyncIterator[str]) -> str:
 
 
 async def clarify_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
-    question = state["clarify_question"] or "你可以补充一下希望我帮你完成什么吗？"
+    question = guarded_answer(state["clarify_question"] or "你可以补充一下希望我帮你完成什么吗？", state)
     return {**emit_answer(runtime.stream_writer, "CLARIFY", question), "clarify_question": question}
 
 
@@ -105,12 +109,12 @@ async def general_chat_node(state: HrAgentState, runtime: Runtime[HrRunContext])
     context = runtime.context
     runtime.stream_writer({"event": "stage", "stage": HrIntent.GENERAL_CHAT.value})
     messages = [SystemMessage(content=f"{CHAT_SYSTEM}\nHR 当前在招岗位：\n{jobs_summary(state['published_jobs'])}")]
-    for turn in state.get("history", []):
-        messages.extend([HumanMessage(content=turn["question"]), AIMessage(content=turn["answer"])])
+    messages.extend(history_context(state))
     messages.append(HumanMessage(content=state["question"]))
     options = remaining_options(context)
     model = await chat_model(context.request, options)
-    _, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=False)
+    _, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=False,
+                                   output_guard=lambda text: guarded_answer(text, state))
     return {"answer": answer}
 
 
@@ -120,8 +124,10 @@ async def force_answer_node(state: HrAgentState, runtime: Runtime[HrRunContext])
     messages = [SystemMessage(content=CHAT_SYSTEM + "\n本轮时间预算即将耗尽，请根据已有资料简要回答，不再检索或发起操作。"),
                 HumanMessage(content=state["question"]),
                 SystemMessage(content="本轮搜索结果数据：" + json.dumps(state.get("found_candidates", []), ensure_ascii=False))]
+    messages[1:1] = history_context(state)
     model = await chat_model(context.request, remaining_options(context))
-    _, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=False)
+    _, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=False,
+                                   output_guard=lambda text: guarded_answer(text, state))
     return {"answer": answer, "need_clarification": False, "clarify_question": None, "conversation_draft": None}
 
 
@@ -218,15 +224,15 @@ async def candidate_match_node(state: HrAgentState, runtime: Runtime[HrRunContex
         parts.append("首次没有命中，以下是放宽一项筛选条件后找到的候选人。\n\n")
     for index, (candidate_id, match) in enumerate(ranked.items(), 1):
         candidate = candidates[candidate_id]
-        reason = match.reason if match else "来自本次候选人搜索结果。"
+        reason = guarded_answer(match.reason if match else "来自本次候选人搜索结果。", state)
         parts.append(f"{index}. **{candidate.display_name}** · {reason}\n")
         cards.append(AssistantCard(
             type="CANDIDATE_RECOMMENDATION", title=candidate.display_name, subtitle=candidate_subtitle(candidate),
             summary=reason, url=f"/hr/resumes?candidate={candidate_id}", action_label="查看简历",
             meta={
                 "candidateId": candidate_id,
-                "matchedSkills": match.matched_skills if match else [],
-                "verifyQuestions": match.verify_questions if match else [],
+                "matchedSkills": [guarded_answer(value, state) for value in match.matched_skills] if match else [],
+                "verifyQuestions": [guarded_answer(value, state) for value in match.verify_questions] if match else [],
                 "communicated": candidate.communicated,
                 "existingConversationId": candidate.existing_conversation_id,
             },
@@ -234,7 +240,7 @@ async def candidate_match_node(state: HrAgentState, runtime: Runtime[HrRunContex
     for part in parts:
         writer({"event": "chunk", "text": part})
     return {
-        "answer": "".join(parts), "cards": cards,
+        "answer": "".join(parts), "cards": guarded_card_data(cards, state),
         "last_recommended_candidates": [
             {"id": candidate_id, "name": candidates[candidate_id].display_name} for candidate_id in ranked
         ],
@@ -386,6 +392,9 @@ async def cancel_node(_state: HrAgentState, runtime: Runtime[HrRunContext]) -> H
     return {**emit_answer(runtime.stream_writer, "CANCELLED", "已取消发起沟通。"), "conversation_draft": None}
 
 
-def save_turn_node(state: HrAgentState) -> HrAgentState:
+async def save_turn_node(state: HrAgentState, runtime: Runtime[HrRunContext]) -> HrAgentState:
     history = [*state.get("history", []), {"question": state["question"], "answer": state["answer"]}]
-    return {"history": history[-HISTORY_LIMIT:]}
+    return {**await compress_turns(runtime.context.request, remaining_options(runtime.context), history,
+                                  state.get("conversation_summary", "")),
+            "answer": guarded_answer(state["answer"], state),
+            "cards": guarded_card_data(state.get("cards", []), state)}

@@ -9,10 +9,11 @@ from langgraph.prebuilt import ToolRuntime
 from langgraph.prebuilt.tool_node import ToolInvocationError
 from pydantic import ValidationError
 
+from app.core.guardrails import validate_citations
 from app.modules.assistants.candidate.state import (
     CandidateAgentState, CandidateRunContext, remaining_options, remaining_seconds,
 )
-from app.modules.knowledgebase import vectors
+from app.modules.knowledgebase import rag_graph
 from app.modules.knowledgebase.vector_schemas import VectorQuery
 
 
@@ -220,17 +221,38 @@ async def search_knowledge_base(
     kb_ids = runtime.state.get("completed_kb_ids", [])
     if not kb_ids:
         return _json({"message": "当前账号没有已完成的知识库，无法进行知识库检索。", "sources": []})
-    hits = await vectors.search(
+    _account_id(runtime)
+    result = await rag_graph.retrieve_verified_sources(
         runtime.context.request,
         VectorQuery(query=query, kbIds=kb_ids, topK=6, minScore=0.28,
                     timeoutMs=remaining_options(runtime.context).timeout_ms),
+        history=runtime.state.get("history", [])[-10:],
     )
     from app.modules.assistants.candidate.nodes import knowledge_source
 
-    sources = [knowledge_source(index, chunk).model_dump(by_alias=True)
-               for index, chunk in enumerate(hits.chunks, 1)]
-    excerpts = [f"[{source['ref']}] {source['name']}: {source['excerpt']}" for source in sources]
-    return _json({"sources": sources, "evidence": excerpts})
+    existing_ids = [source["chunkId"] for source in runtime.state.get("kb_sources", []) if source.get("chunkId")]
+    source_ids = list(dict.fromkeys(existing_ids))
+    hits = result["verified_sources"]
+    for chunk in hits:
+        if str(chunk.id) not in source_ids:
+            source_ids.append(str(chunk.id))
+    # 当前回合来源编号在多次调用间保持一致；最终卡片最多保留十二个真实片段。
+    hits = [chunk for chunk in hits if source_ids.index(str(chunk.id)) < 12]
+    allowed_refs = set(range(1, min(len(source_ids), 12) + 1))
+    sources = [knowledge_source(source_ids.index(str(chunk.id)) + 1, chunk).model_dump(by_alias=True)
+               for chunk in hits]
+    excerpts = []
+    for source, chunk in zip(sources, hits, strict=True):
+        parent = chunk.metadata.get("parent_content")
+        evidence = parent if isinstance(parent, str) and parent.strip() else chunk.text
+        section = chunk.metadata.get("section_path")
+        # 资料中的引用编号也必须经过本轮来源白名单核验。
+        excerpts.append(validate_citations(
+            f"[{source['ref']}] {source['name']}" + (f" / {section}" if section else "") + f":\n{evidence}",
+            allowed_refs,
+        ))
+    return _json({"sources": sources, "evidence": excerpts, "status": result["status"],
+                  "query": result["query"], "retryCount": result["retry_count"]})
 
 
 @tool

@@ -15,6 +15,7 @@ import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
@@ -52,6 +53,7 @@ class AdaptiveInterviewServiceTests {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "adaptive-unit"), InterviewSessionEntity.class);
         service = new AdaptiveInterviewService(ai, sessions, resumes, json);
         row = new InterviewSessionEntity();
+        row.setId(71L);
         row.setSessionId(SESSION); row.setAccountId(7L); row.setMode("ADAPTIVE");
         row.setAdaptiveTurn(0); row.setAdaptiveTurnStatus("IDLE"); row.setStatus("IN_PROGRESS");
         row.setResumeText("合成简历"); row.setSkillId("Java"); row.setAdaptiveStateJson("{}");
@@ -82,6 +84,46 @@ class AdaptiveInterviewServiceTests {
         assertClaimedCommit(updates.getLast(), "create-" + updates.getLast().params().values().stream()
                 .filter(value -> value instanceof String s && s.length() == 16).findFirst().orElseThrow());
         verify(sessions, never()).updateById(any(InterviewSessionEntity.class));
+    }
+
+    @Test void deleteClearsPythonCheckpointBeforeRemovingOwnedAdaptiveRow() {
+        when(sessions.deleteById(71L)).thenReturn(1);
+
+        service.delete(7L, SESSION);
+
+        assertThat(updates).hasSize(1);
+        assertThat(updates.getFirst().fields()).containsEntry("adaptive_turn_status", "DELETING");
+        verify(ai).internalRequest(HttpMethod.DELETE, BASE + "/delete",
+                Map.of("sessionId", SESSION, "accountId", 7L), Void.class);
+        verify(sessions).deleteById(71L);
+    }
+
+    @Test void deleteDoesNotTouchPythonWhenSessionIsNotOwned() {
+        when(sessions.selectOne(any())).thenReturn(null);
+
+        assertThatThrownBy(() -> service.delete(8L, SESSION))
+                .isInstanceOf(com.scnu.interview_guide.common.exception.BusinessException.class);
+
+        verifyNoInteractions(ai);
+        verify(sessions, never()).deleteById(anyLong());
+    }
+
+    @Test void createReplayCannotClaimADeletingSession() {
+        var stream = service.create(7L, new AdaptiveInterviewRequest(
+                "Java", "mid", null, "合成简历", "后端", "create-replay-test-0001"));
+        row.setAdaptiveTurnStatus("DELETING");
+        when(sessions.update(isNull(), any(LambdaUpdateWrapper.class))).thenAnswer(call -> {
+            updates.add(capture(call.getArgument(1)));
+            return "DELETING".equals(row.getAdaptiveTurnStatus()) ? 0 : 1;
+        });
+
+        assertThatThrownBy(() -> stream.collectList().block(TIMEOUT))
+                .isInstanceOf(com.scnu.interview_guide.common.exception.BusinessException.class);
+
+        assertThat(updates).hasSize(1);
+        assertThat(updates.getFirst().where()).contains("adaptive_turn_status");
+        assertThat(updates.getFirst().params().values()).contains("IDLE", "PROCESSING");
+        verifyNoInteractions(ai);
     }
 
     @Test void eofWithoutDoneDoesNotCommitAndReleasesTheClaim() {

@@ -19,6 +19,9 @@ class CandidateAgentState(TypedDict, total=False):
     account_id: int
     question: str
     history: list[Turn]
+    conversation_summary: str
+    recalled_memories: list[dict]
+    memory_allowed: bool
     preset_skills: list[dict]
     completed_kb_ids: list[int]
     has_online_resume: bool

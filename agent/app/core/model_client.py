@@ -152,6 +152,9 @@ async def chat_model(request: Request, options: TimedCall, connection: ModelConn
             connection = await to_thread(request.app.state.default_chat)
         fallback_connection = await to_thread(repository.fallback_chat)
     request.state.model_api_key = connection.api_key.get_secret_value()
+    request.state.model_api_keys = [connection.api_key.get_secret_value()]
+    if fallback_connection:
+        request.state.model_api_keys.append(fallback_connection.api_key.get_secret_value())
     primary = _chat_client(request, options, connection)
     fallback = _chat_client(request, options, fallback_connection) if fallback_connection else None
     return RoutedChatModel(primary, fallback, timeout_seconds=options.timeout_seconds)

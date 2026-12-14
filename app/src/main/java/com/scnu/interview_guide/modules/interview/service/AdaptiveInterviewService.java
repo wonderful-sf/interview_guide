@@ -37,7 +37,8 @@ public class AdaptiveInterviewService {
         if (input.requestId() != null) {
             row = sessions.selectOne(new LambdaQueryWrapper<InterviewSessionEntity>()
                     .eq(InterviewSessionEntity::getRequestId, input.requestId()));
-            if (row != null && (!Objects.equals(row.getAccountId(), accountId) || !"ADAPTIVE".equals(row.getMode())))
+            if (row != null && (!Objects.equals(row.getAccountId(), accountId) || !"ADAPTIVE".equals(row.getMode())
+                    || "DELETING".equals(row.getAdaptiveTurnStatus())))
                 throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
         }
         String text = Objects.requireNonNullElse(input.resumeText(), "");
@@ -80,15 +81,21 @@ public class AdaptiveInterviewService {
         tools.jackson.databind.JsonNode upstream = ai.internalRequest(HttpMethod.POST, PATH + "/detail",
                 Map.of("sessionId", id, "accountId", accountId), tools.jackson.databind.JsonNode.class);
         JsonNode state = read(upstream.toString());
-        boolean active = "PROCESSING".equals(row.getAdaptiveTurnStatus()) && row.getEvaluateUpdatedAt() != null
+        boolean processing = "PROCESSING".equals(row.getAdaptiveTurnStatus());
+        boolean active = processing && row.getEvaluateUpdatedAt() != null
                 && row.getEvaluateUpdatedAt().isAfter(LocalDateTime.now().minusMinutes(4));
         // 已挂起或已结束的 checkpoint 才能提交；中间 evaluate 成功但下一题失败仍需原 turnId 重试。
-        if ((!active || Objects.equals(state.path("lastTurnId").asText(), row.getAdaptiveClaimedTurnId()))
+        boolean reconcilable = processing || "IDLE".equals(row.getAdaptiveTurnStatus());
+        if (reconcilable && (!active || Objects.equals(state.path("lastTurnId").asText(), row.getAdaptiveClaimedTurnId()))
                 && (state.path("waitingForAnswer").asBoolean() || "COMPLETED".equals(state.path("status").asText()))) {
             var update = owned(row).eq(InterviewSessionEntity::getAdaptiveTurn, row.getAdaptiveTurn());
-            if (active) update.eq(InterviewSessionEntity::getAdaptiveClaimedTurnId, row.getAdaptiveClaimedTurnId());
-            else update.and(q -> q.eq(InterviewSessionEntity::getAdaptiveTurnStatus, "IDLE")
-                    .or().lt(InterviewSessionEntity::getEvaluateUpdatedAt, LocalDateTime.now().minusMinutes(4)));
+            if (processing) {
+                update.eq(InterviewSessionEntity::getAdaptiveTurnStatus, "PROCESSING");
+                if (active) update.eq(InterviewSessionEntity::getAdaptiveClaimedTurnId, row.getAdaptiveClaimedTurnId());
+                else update.lt(InterviewSessionEntity::getEvaluateUpdatedAt, LocalDateTime.now().minusMinutes(4));
+            } else if ("IDLE".equals(row.getAdaptiveTurnStatus())) {
+                update.eq(InterviewSessionEntity::getAdaptiveTurnStatus, "IDLE");
+            }
             applySnapshot(update, row, state); sessions.update(null, update);
             active = false;
         }
@@ -101,11 +108,35 @@ public class AdaptiveInterviewService {
         return submit(accountId, id, new AdaptiveTurnRequest(input.expectedTurn(), input.turnId(), "", true));
     }
 
+    /** 清除当前账号的动态会话、Python 检查点及其派生记忆。 */
+    public void delete(Long accountId, String id) {
+        var row = sessions.selectOne(new LambdaQueryWrapper<InterviewSessionEntity>()
+                .eq(InterviewSessionEntity::getSessionId, id).eq(InterviewSessionEntity::getAccountId, accountId)
+                .eq(InterviewSessionEntity::getMode, "ADAPTIVE"));
+        if (row == null) throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
+        if (!"DELETING".equals(row.getAdaptiveTurnStatus())) {
+            int claimed = sessions.update(null, owned(row).ne(InterviewSessionEntity::getAdaptiveTurnStatus, "DELETING")
+                    .set(InterviewSessionEntity::getAdaptiveTurnStatus, "DELETING"));
+            if (claimed != 1) {
+                row = sessions.selectOne(new LambdaQueryWrapper<InterviewSessionEntity>()
+                        .eq(InterviewSessionEntity::getSessionId, id).eq(InterviewSessionEntity::getAccountId, accountId)
+                        .eq(InterviewSessionEntity::getMode, "ADAPTIVE"));
+                if (row == null || !"DELETING".equals(row.getAdaptiveTurnStatus()))
+                    throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
+            }
+        }
+        ai.internalRequest(HttpMethod.DELETE, PATH + "/delete",
+                Map.of("sessionId", id, "accountId", accountId), Void.class);
+        if (sessions.deleteById(row.getId()) != 1)
+            throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
+    }
+
     private Flux<ServerSentEvent<String>> start(InterviewSessionEntity row, String claim, AdaptiveTurnRequest turn, String path, Map<String,Object> body) {
         return Flux.defer(() -> {
             var condition = owned(row).eq(InterviewSessionEntity::getAdaptiveTurn, row.getAdaptiveTurn())
                     .and(q -> q.eq(InterviewSessionEntity::getAdaptiveTurnStatus, "IDLE")
-                            .or().lt(InterviewSessionEntity::getEvaluateUpdatedAt, LocalDateTime.now().minusMinutes(4)))
+                            .or(stale -> stale.eq(InterviewSessionEntity::getAdaptiveTurnStatus, "PROCESSING")
+                                    .lt(InterviewSessionEntity::getEvaluateUpdatedAt, LocalDateTime.now().minusMinutes(4))))
                     .set(InterviewSessionEntity::getAdaptiveTurnStatus, "PROCESSING")
                     .set(InterviewSessionEntity::getAdaptiveClaimedTurnId, claim)
                     .set(InterviewSessionEntity::getEvaluateUpdatedAt, LocalDateTime.now());
@@ -171,7 +202,9 @@ public class AdaptiveInterviewService {
     private InterviewSessionEntity requireAdaptive(Long accountId, String id) {
         var row = sessions.selectOne(new LambdaQueryWrapper<InterviewSessionEntity>().eq(InterviewSessionEntity::getSessionId, id)
                 .eq(InterviewSessionEntity::getAccountId, accountId).eq(InterviewSessionEntity::getMode, "ADAPTIVE"));
-        if (row == null) throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND); return row;
+        if (row == null || "DELETING".equals(row.getAdaptiveTurnStatus()))
+            throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
+        return row;
     }
     private LambdaUpdateWrapper<InterviewSessionEntity> owned(InterviewSessionEntity row) {
         return new LambdaUpdateWrapper<InterviewSessionEntity>().eq(InterviewSessionEntity::getSessionId, row.getSessionId())

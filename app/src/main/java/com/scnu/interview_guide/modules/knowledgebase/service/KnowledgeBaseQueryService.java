@@ -163,7 +163,7 @@ public class KnowledgeBaseQueryService {
                 if (!scopeValidated) vectorService.validateScope(ids);
                 String rewritten = rewriteQuestion(question, history);
                 checkInterrupted();
-                return retrieve(vectorService, ids, question, rewritten);
+                return retrieve(vectorService, ids, question, rewritten, history);
             });
             if (documents.isEmpty()) metrics.recordRefusal("no_hit");
             String names = String.join("、", listService.getKnowledgeBaseNames(ids));
@@ -224,7 +224,8 @@ public class KnowledgeBaseQueryService {
     }
 
     /** 按原问题紧凑长度分档；默认先改写检索，未命中才回退原问题。 */
-    private List<VectorChunk> retrieve(KnowledgeBaseVectorService vectors, List<Long> ids, String original, String rewritten) {
+    private List<VectorChunk> retrieve(KnowledgeBaseVectorService vectors, List<Long> ids, String original, String rewritten,
+                                       List<RagMessage> history) {
         var search = properties.getSearch();
         int length = original.replaceAll("\\s+", "").length();
         int topK = length <= search.getShortQueryLength() ? search.getTopkShort()
@@ -238,7 +239,8 @@ public class KnowledgeBaseQueryService {
             var merged = new LinkedHashMap<String, VectorChunk>();
             int route = 0;
             for (String query : candidates) {
-                var hits = vectors.similaritySearch(query, ids, topK, minScore).stream()
+                var hits = (history.isEmpty() ? vectors.similaritySearch(query, ids, topK, minScore)
+                        : vectors.similaritySearch(query, ids, topK, minScore, history)).stream()
                         .filter(document -> document.text() != null && !document.text().isBlank()).toList();
                 metrics.recordRetrievalHits(merge ? (route == 0 ? "rewritten" : "original") : "single", hits.size());
                 route++;

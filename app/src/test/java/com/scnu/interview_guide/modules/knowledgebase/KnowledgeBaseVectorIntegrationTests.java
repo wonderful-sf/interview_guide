@@ -27,6 +27,7 @@ import com.scnu.interview_guide.infrastructure.ai.VectorChunk;
 import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.CreateRequest;
 import com.scnu.interview_guide.modules.llmprovider.dto.ProviderDTO.EmbeddingRequest;
 import com.scnu.interview_guide.modules.llmprovider.service.LlmProviderConfigService;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
@@ -73,6 +74,12 @@ class KnowledgeBaseVectorIntegrationTests {
     private static final AtomicInteger REWRITE_CALLS = new AtomicInteger();
     private static final AtomicInteger REWRITE_STATUS = new AtomicInteger(200);
     private static final AtomicReference<String> REWRITE_ANSWER = new AtomicReference<>("事务");
+    private static final AtomicInteger GRADE_CALLS = new AtomicInteger();
+    private static final AtomicInteger GRADE_STATUS = new AtomicInteger(200);
+    private static final AtomicInteger REJECT_GRADE_ROUNDS = new AtomicInteger();
+    private static final AtomicInteger CRAG_REWRITE_CALLS = new AtomicInteger();
+    private static final AtomicInteger REFORMULATE_CALLS = new AtomicInteger();
+    private static final List<JsonNode> GRADE_REQUESTS = new CopyOnWriteArrayList<>();
     private static final AtomicReference<CountDownLatch> CHAT_GATE = new AtomicReference<>();
     private static volatile CountDownLatch chatStarted = new CountDownLatch(1);
     private static final AtomicReference<CountDownLatch> STREAM_GATE = new AtomicReference<>();
@@ -149,17 +156,37 @@ class KnowledgeBaseVectorIntegrationTests {
             finally { exchange.close(); }
         });
         server.createContext("/compatible-mode/v1/chat/completions", exchange -> {
-            CHAT_CALLS.incrementAndGet();
             var request = JSON.readTree(exchange.getRequestBody().readAllBytes());
-            boolean rewrite = request.path("messages").toString().contains("你是知识库检索查询改写助手");
-            if (rewrite) REWRITE_CALLS.incrementAndGet();
-            else CHAT_MESSAGES.set(request.path("messages").toString());
-            int status = rewrite ? REWRITE_STATUS.get() : CHAT_STATUS.get();
+            String system = systemMessage(request);
+            boolean grade = outputProperties(request).has("grades");
+            boolean rewrite = system.contains("你是知识库检索查询改写助手");
+            boolean cragRewrite = system.contains("你是知识库检索查询改写器");
+            boolean reformulate = system.contains("你是知识库检索修正器");
+            String content;
+            int status;
+            if (grade) {
+                int round = GRADE_CALLS.incrementAndGet();
+                GRADE_REQUESTS.add(request);
+                content = gradeResponse(request, round > REJECT_GRADE_ROUNDS.get());
+                status = GRADE_STATUS.get();
+            } else if (cragRewrite || reformulate) {
+                if (cragRewrite) CRAG_REWRITE_CALLS.incrementAndGet();
+                else REFORMULATE_CALLS.incrementAndGet();
+                // 修正保留本次问题，不能把无关的空检索改成固定的“事务”而制造假命中。
+                var payload = userPayload(request);
+                content = cragRewrite ? REWRITE_ANSWER.get() : payload.path("question").asText();
+                status = REWRITE_STATUS.get();
+            } else {
+                CHAT_CALLS.incrementAndGet();
+                if (rewrite) REWRITE_CALLS.incrementAndGet();
+                else CHAT_MESSAGES.set(request.path("messages").toString());
+                content = rewrite ? REWRITE_ANSWER.get() : CHAT_ANSWER.get();
+                status = rewrite ? REWRITE_STATUS.get() : CHAT_STATUS.get();
+            }
             if (status == 200 && request.path("stream").asBoolean()) {
                 exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
                 exchange.sendResponseHeaders(200, 0);
                 try (var output = exchange.getResponseBody()) {
-                    String content = CHAT_ANSWER.get();
                     int split = Math.min(160, content.length());
                     var parts = List.of(content.substring(0, split), content.substring(split));
                     for (int i = 0; i < parts.size(); i++) {
@@ -175,8 +202,8 @@ class KnowledgeBaseVectorIntegrationTests {
                 finally { exchange.close(); }
                 return;
             }
-            chatStarted.countDown();
-            var syncGate = CHAT_GATE.get();
+            if (!grade && !cragRewrite && !reformulate) chatStarted.countDown();
+            var syncGate = grade || cragRewrite || reformulate ? null : CHAT_GATE.get();
             if (syncGate != null) {
                 try { if (!syncGate.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("chat gate timed out"); }
                 catch (InterruptedException error) { Thread.currentThread().interrupt(); }
@@ -185,7 +212,7 @@ class KnowledgeBaseVectorIntegrationTests {
                     ? "{\"error\":{\"message\":\"test secret must not escape\",\"type\":\"test\"}}".getBytes(StandardCharsets.UTF_8)
                     : JSON.writeValueAsBytes(Map.of("id", "test-rag", "object", "chat.completion",
                             "created", 1, "model", "test-chat", "choices", List.of(Map.of("index", 0,
-                            "message", Map.of("role", "assistant", "content", rewrite ? REWRITE_ANSWER.get() : CHAT_ANSWER.get()), "finish_reason", "stop")),
+                            "message", Map.of("role", "assistant", "content", content), "finish_reason", "stop")),
                             "usage", Map.of("prompt_tokens", 1, "completion_tokens", 1, "total_tokens", 2)));
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(status, response.length);
@@ -215,6 +242,8 @@ class KnowledgeBaseVectorIntegrationTests {
         FAIL_AFTER_INPUTS.set(Integer.MAX_VALUE); OUTPUT_DIMENSIONS.set(1024); DURING_CALL.set(null);
         CHAT_CALLS.set(0); CHAT_STATUS.set(200); CHAT_ANSWER.set("事务保证数据一致性 [S1]。"); CHAT_MESSAGES.set(null);
         REWRITE_CALLS.set(0); REWRITE_STATUS.set(200); REWRITE_ANSWER.set("事务");
+        GRADE_CALLS.set(0); GRADE_STATUS.set(200); REJECT_GRADE_ROUNDS.set(0); GRADE_REQUESTS.clear();
+        CRAG_REWRITE_CALLS.set(0); REFORMULATE_CALLS.set(0);
         queryProperties.getRewrite().setEnabled(false);
         queryProperties.getSearch().setMergeOriginalQuery(false);
         STREAM_GATE.set(null); CHAT_GATE.set(null); chatStarted = new CountDownLatch(1);
@@ -361,8 +390,11 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(LAST_INPUT.get()).isEqualTo("[\"事务隔离级别\"]");
         assertThat(hits).hasSize(2);
         assertThat(hits.getFirst().text()).isEqualTo(transactions.getDocumentText());
-        assertThat(hits.getFirst().score()).isCloseTo(1, within(.0001));
-        assertThat(hits.get(1).score()).isCloseTo(.8, within(.0001));
+        // 混合检索返回 RRF 分数；余弦阈值仍只约束 Dense 候选通道。
+        assertThat(hits.getFirst().score()).isPositive().isLessThanOrEqualTo(2.0 / 61);
+        assertThat(hits.get(1).score()).isPositive().isLessThan(hits.getFirst().score());
+        assertThat(GRADE_CALLS.get()).isEqualTo(1);
+        assertThat(GRADE_REQUESTS.getFirst().path("response_format").path("type").asText()).isEqualTo("json_schema");
         assertThat(hits.getFirst().metadata())
                 .containsEntry("kb_id", transactions.getId().toString())
                 .containsEntry("source_kb_id", transactions.getId().toString())
@@ -393,7 +425,7 @@ class KnowledgeBaseVectorIntegrationTests {
         var hits = service.similaritySearch("事务隔离", List.of(selected.getId()), 1, .28);
         assertThat(hits).hasSize(1);
         assertThat(hits.getFirst().text()).isEqualTo(selected.getDocumentText());
-        assertThat(hits.getFirst().score()).isCloseTo(.8, within(.0001));
+        assertThat(hits.getFirst().score()).isPositive().isLessThanOrEqualTo(2.0 / 61);
         assertThat(countPending(selected.getId())).isEqualTo(1);
     }
 
@@ -504,7 +536,9 @@ class KnowledgeBaseVectorIntegrationTests {
         var response = query(List.of(entity.getId()), "事务");
         assertThat(response.path("code").asInt()).isEqualTo(200);
         assertThat(response.path("data").path("answer").asText()).contains("参考片段");
-        assertThat(CALLS.get() - before).isEqualTo(2);
+        // CRAG 先对改写问题初搜+两次修正，再由旧策略回退原问；不跳过子图。
+        assertThat(CALLS.get() - before).isEqualTo(4);
+        assertThat(REFORMULATE_CALLS.get()).isEqualTo(2);
         assertThat(LAST_INPUT.get()).contains("事务");
         assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(1);
     }
@@ -521,6 +555,68 @@ class KnowledgeBaseVectorIntegrationTests {
     }
 
     @Test
+    void cragRejectsFirstGradeThenUsesReformulatedSources() throws Exception {
+        var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
+        REJECT_GRADE_ROUNDS.set(1);
+        int before = CALLS.get();
+        var response = query(List.of(entity.getId()), "事务");
+        assertThat(response.path("code").asInt()).isEqualTo(200);
+        assertThat(response.path("data").path("answer").asText()).contains("参考片段");
+        assertThat(CALLS.get() - before).isEqualTo(2);
+        assertThat(GRADE_CALLS.get()).isEqualTo(2);
+        assertThat(REFORMULATE_CALLS.get()).isEqualTo(1);
+        assertThat(CHAT_CALLS.get()).isEqualTo(1);
+        assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void cragRejectsIrrelevantEvidenceAfterExactlyTwoResearchesWithoutGeneratingAnswer() throws Exception {
+        var entity = saved("Java事务 CRAG不相关：本段是不能支持问题的测试干扰资料。"); vectorize(entity.getId());
+        int before = CALLS.get();
+        var response = query(List.of(entity.getId()), "事务");
+        assertThat(response.path("code").asInt()).isEqualTo(200);
+        assertThat(response.path("data").path("answer").asText()).contains("未检索到相关信息").doesNotContain("参考片段");
+        assertThat(CALLS.get() - before).isEqualTo(3);
+        assertThat(GRADE_CALLS.get()).isEqualTo(3);
+        assertThat(REFORMULATE_CALLS.get()).isEqualTo(2);
+        assertThat(CHAT_CALLS.get()).isZero();
+        assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(1);
+        assertThat(GRADE_REQUESTS).allSatisfy(body -> {
+            assertThat(body.path("response_format").path("type").asText()).isEqualTo("json_schema");
+            var evidence = userPayload(body).path("documents");
+            assertThat(evidence).hasSize(1);
+            assertThat(evidence.get(0).path("parent_content").asText()).isEqualTo(entity.getDocumentText());
+            assertThat(activeIds(entity.getId())).contains(evidence.get(0).path("id").asText());
+        });
+    }
+
+    @Test
+    void cragGradeFailureIs6004WithoutAnswerGenerationOrQuestionCount() throws Exception {
+        var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
+        GRADE_STATUS.set(500);
+        var response = query(List.of(entity.getId()), "事务");
+        assertThat(response.path("code").asInt()).isEqualTo(6004);
+        assertThat(response.toString()).doesNotContain("test secret", "test-rag");
+        assertThat(GRADE_CALLS.get()).isEqualTo(1);
+        assertThat(REFORMULATE_CALLS.get()).isZero();
+        assertThat(CHAT_CALLS.get()).isZero();
+        assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isZero();
+    }
+
+    @Test
+    void cragRewritesFollowUpFromSessionHistoryBeforeGradingAndStreamingAnswer() throws Exception {
+        var entity = saved("Java事务保证数据一致性。"); vectorize(entity.getId());
+        long session = newSession(entity.getId());
+        assertThat(sessionStream(session, "事务是什么")).contains("参考片段");
+        assertThat(sessionStream(session, "它呢")).contains("参考片段");
+        assertThat(CRAG_REWRITE_CALLS.get()).isEqualTo(1);
+        assertThat(REWRITE_CALLS.get()).isZero();
+        assertThat(GRADE_CALLS.get()).isEqualTo(2);
+        assertThat(CHAT_MESSAGES.get()).contains("事务是什么", "它呢");
+        assertThat(userPayload(GRADE_REQUESTS.getLast()).path("resolved_query").asText()).isEqualTo("事务");
+    }
+
+    @Test
     void noHitReturnsFixedRefusalWithoutCallingChatButCountsParticipation() throws Exception {
         var entity = saved("Redis缓存提高读取性能。"); vectorize(entity.getId());
         var response = query(List.of(entity.getId()), "事务");
@@ -528,6 +624,8 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(response.path("data").path("answer").asText()).isEqualTo(
                 "抱歉，在选定的知识库中未检索到相关信息。请换一个更具体的关键词或补充上下文后再试。");
         assertThat(CHAT_CALLS.get()).isZero();
+        assertThat(GRADE_CALLS.get()).isZero();
+        assertThat(REFORMULATE_CALLS.get()).isEqualTo(2);
         assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(1);
     }
 
@@ -849,6 +947,55 @@ class KnowledgeBaseVectorIntegrationTests {
             generationApi.submit(kb.getId(),new GenerateRequest("mid",1,0,1));awaitQuestion(kb.getId(),"COMPLETED");
             assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).extracting(QuestionDTO::question).containsExactly("重做题目");
         } finally {questionConsumer.stop();questionProperties.setEnabled(false);redis.delete(KB_QUESTION_GEN_STREAM_KEY);}
+    }
+
+    private static String systemMessage(JsonNode request) {
+        for (var message : request.path("messages")) {
+            if ("system".equals(message.path("role").asText())) return message.path("content").asText();
+        }
+        return "";
+    }
+
+    /** 原生 Structured Outputs 优先；仅旧兼容请求才读取消息中的输出 schema。 */
+    private static JsonNode outputProperties(JsonNode request) {
+        var schema = request.path("response_format").path("json_schema").path("schema");
+        if (schema.isObject()) return schema.path("properties");
+        for (var message : request.path("messages")) {
+            String content = message.path("content").asText();
+            String fence = Character.toString(96).repeat(3);
+            int end = content.lastIndexOf(fence);
+            int start = end < 0 ? -1 : content.lastIndexOf(fence, end - 1);
+            if (start < 0) continue;
+            String fenced = content.substring(start + 3, end).trim();
+            if (fenced.startsWith("json")) fenced = fenced.substring(4).trim();
+            if (fenced.startsWith("{")) {
+                var properties = JSON.readTree(fenced).path("properties");
+                if (properties.isObject()) return properties;
+            }
+        }
+        return JSON.createObjectNode();
+    }
+
+    private static JsonNode userPayload(JsonNode request) {
+        for (var message : request.path("messages")) {
+            String content = message.path("content").asText().stripLeading();
+            if ("user".equals(message.path("role").asText()) && content.startsWith("{")) {
+                int instructions = content.indexOf("\n\n");
+                return JSON.readTree(instructions < 0 ? content : content.substring(0, instructions));
+            }
+        }
+        throw new IllegalArgumentException("CRAG test request is missing its JSON payload");
+    }
+
+    private static String gradeResponse(JsonNode request, boolean acceptRound) {
+        var grades = new ArrayList<Map<String, Object>>();
+        for (var document : userPayload(request).path("documents")) {
+            String id = document.path("id").asText();
+            UUID.fromString(id); // 替身只返回请求提供的原始 UUID。
+            boolean relevant = acceptRound && !document.path("text").asText().contains("CRAG不相关");
+            grades.add(Map.of("id", id, "relevant", relevant, "reason", relevant ? "测试资料支持问题" : "测试资料未通过审查"));
+        }
+        return JSON.writeValueAsString(Map.of("grades", grades));
     }
 
     private void awaitQuestion(Long id,String expected) throws Exception {

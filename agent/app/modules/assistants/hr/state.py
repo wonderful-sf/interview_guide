@@ -17,6 +17,9 @@ class HrAgentState(TypedDict, total=False):
     account_id: int
     question: str
     history: list[Turn]
+    conversation_summary: str
+    recalled_memories: list[dict]
+    memory_allowed: bool
     published_jobs: list[dict]
     active_job_id: int | None
     intent: str

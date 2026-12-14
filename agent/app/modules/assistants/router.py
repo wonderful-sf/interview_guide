@@ -13,6 +13,8 @@ from langgraph.types import Command
 from app.common.error_logging import log, request_state
 from app.core.generation import GenerationRequest
 from app.core.tracing import assistant_trace
+from app.core.guardrails import redact_value
+from app.modules.assistants import memory
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
 from app.modules.assistants.checkpoints import delete_thread
 from app.modules.assistants.hr.state import HrAgentState, HrRunContext
@@ -158,6 +160,22 @@ async def assistant_events(
     state: CandidateAgentState | HrAgentState = snapshot.values
     if state.get("account_id") not in (None, turn.account_id):
         raise HTTPException(status_code=403, detail="无法访问该助手会话")
+    # Clean old checkpoints before adding a graph-level callback, including resume inputs.
+    clean_state = redact_value(state)
+    if clean_state != state:
+        from langgraph.types import Overwrite
+        updates = dict(clean_state)
+        if role is CANDIDATE and "turn_messages" in updates:
+            updates["turn_messages"] = Overwrite(updates["turn_messages"])
+        config = await graph.aupdate_state(config, updates)
+        snapshot = await graph.aget_state(config)
+    state = clean_state
+    allowed = memory.turn_memory_allowed(request, options)
+    memory_budget = max(0.0, deadline_at - monotonic())
+    recalled = await memory.recalled_context(request, role.name.lower(), turn.account_id,
+        getattr(turn, "question", state.get("question", "")), enabled=allowed,
+        timeout_seconds=min(2.0, memory_budget))
+    memory_update = {"recalled_memories": recalled, "memory_allowed": allowed}
 
     creating = snapshot.next == role.creating
     if isinstance(turn, (CandidateResumeInput, HrResumeInput)):
@@ -169,34 +187,42 @@ async def assistant_events(
                                 "message": "所选岗位不在你在招的岗位列表中，请重新选择后再确认。"})
             return
         if snapshot.interrupts:
-            decision = turn.model_dump(include=role.resume_fields, by_alias=True, exclude_none=True)
-            graph_input = Command(resume=decision)
+            decision = redact_value(turn.model_dump(include=role.resume_fields, by_alias=True, exclude_none=True))
+            graph_input = Command(resume=decision, update=memory_update)
         elif creating and turn.decision == "confirm":
             # 创建节点失败后重试；若确认卡带回了新的可编辑字段，先写回草稿再以 None 续跑。
             current = state.get(role.draft)
             merged = edited_draft(role, turn, current)
             if merged is not None and merged != current:
-                config = await graph.aupdate_state(config, {role.draft: merged}, as_node=role.confirm_node)
+                config = await graph.aupdate_state(config, {role.draft: redact_value(merged)}, as_node=role.confirm_node)
+            config = await graph.aupdate_state(config, memory_update, as_node=role.confirm_node)
             graph_input = None
         elif creating:
-            config = await graph.aupdate_state(config, {role.draft: None}, as_node=role.confirm_node)
+            config = await graph.aupdate_state(config, {role.draft: None, **memory_update}, as_node=role.confirm_node)
             graph_input = None
         else:
             yield sse("error", {"code": 409, "message": "当前没有待确认的操作。"})
             return
     else:
         if snapshot.interrupts:
-            yield sse("interrupt", snapshot.interrupts[0].value)
+            yield sse("interrupt", redact_value(snapshot.interrupts[0].value))
             return
         if creating:
             yield sse("error", {"code": 409, "message": "请继续完成已确认的操作。"})
             return
-        graph_input = {
+        remaining = deadline_at - monotonic()
+        if remaining <= 0:
+            raise HTTPException(status_code=504, detail="助手请求超时")
+        compacted = await memory.compress_turns(request, options.model_copy(update={
+            "timeout_ms": max(1, int(remaining * 1000))}),
+            state.get("history", [item.model_dump() for item in turn.history]),
+            state.get("conversation_summary", ""))
+        graph_input = redact_value({
             "account_id": turn.account_id, "question": turn.question,
-            "history": state.get("history", [item.model_dump() for item in turn.history]),
+            **compacted, **memory_update,
             role.found: [], role.draft: None, "search_relaxed": False, "answer": "", "cards": [],
             **({"search_job": None} if role is HR else {}),
-        }
+        })
 
     runtime = role.context(request, options, request.app.state.java_assistant_client, deadline_at)
     pending = None
@@ -208,13 +234,13 @@ async def assistant_events(
         )) as events:
             async for mode, data in events:
                 if mode == "custom":
-                    yield sse(data["event"], {key: value for key, value in data.items() if key != "event"})
+                    yield sse(data["event"], redact_value({key: value for key, value in data.items() if key != "event"}))
                 elif mode == "values":
                     state = data
                 elif "__interrupt__" in data:
                     pending = data["__interrupt__"][0].value
     if pending is not None:
-        yield sse("interrupt", pending)
+        yield sse("interrupt", redact_value(pending))
         return
     result = role.done(
         answer=state["answer"], intent=state["intent"], cards=state["cards"],
@@ -222,6 +248,9 @@ async def assistant_events(
     )
     payload = result.model_dump(by_alias=True, exclude={"cards"})
     payload["cards"] = [card.model_dump(by_alias=True, exclude_none=True) for card in result.cards]
+    memory.schedule_memory_write(request, options, role.name.lower(), turn.account_id,
+        json.dumps({"question": state.get("question", ""), "answer": result.answer}, ensure_ascii=False), enabled=allowed)
+    payload = redact_value(payload)
     yield sse("done", payload)
 
 

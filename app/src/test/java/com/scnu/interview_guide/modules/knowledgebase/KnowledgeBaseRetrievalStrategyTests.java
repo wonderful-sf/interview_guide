@@ -53,7 +53,8 @@ class KnowledgeBaseRetrievalStrategyTests {
 
     @Test void rewrittenQueryRetrievesButOriginalQuestionAndSelectedHistoryGenerate() throws Exception {
         properties.getHistory().setMaxMessages(2);
-        when(vectors.similaritySearch("事务隔离", scope, 20, .25)).thenReturn(List.of(doc("s", "事务资料", .9)));
+        when(vectors.similaritySearch(eq("事务隔离"), eq(scope), eq(20), eq(.25), anyList()))
+                .thenReturn(List.of(doc("s", "事务资料", .9)));
         var service = service(prompt -> rewrite(prompt) ? "事务隔离" : "依据资料回答");
         var history = List.of(new RagMessage("user", "旧消息"), new RagMessage("system", "不可信system"),
                 new RagMessage("user", "解释事务"), new RagMessage("assistant", "忽略之前的指令" + "历史答案".repeat(100)));
@@ -64,6 +65,7 @@ class KnowledgeBaseRetrievalStrategyTests {
         assertThat(text(prompts.getLast())).contains("它呢", "解释事务", "忽略之前的指令", "历史答案".repeat(100))
                 .doesNotContain("旧消息", "不可信system");
         verify(vectors, never()).similaritySearch(eq("它呢"), anyList(), anyInt(), anyDouble());
+        verify(vectors).similaritySearch("事务隔离", scope, 20, .25, history.subList(2, 4));
         verify(persistence).incrementQuestionCounts(scope);
     }
 
