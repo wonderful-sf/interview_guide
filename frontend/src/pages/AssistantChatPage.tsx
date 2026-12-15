@@ -24,6 +24,7 @@ const placeholders = {
 };
 const secondary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800';
 const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-primary-600 px-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50';
+const danger = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-red-600 px-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50';
 const field = 'w-full min-w-0 rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-slate-700';
 const userBubble = 'ml-auto w-fit max-w-[88%] whitespace-pre-wrap rounded-2xl bg-slate-100 px-4 py-2.5 text-sm leading-relaxed text-slate-900 [overflow-wrap:anywhere] dark:bg-slate-800 dark:text-slate-100 sm:max-w-[78%]';
 const stages: Record<string, string> = {
@@ -678,9 +679,7 @@ export default function AssistantChatPage({ role }: { role: keyof typeof titles 
             <button
               type="submit"
               disabled={busy || (dialog === 'rename' && !title.trim())}
-              className={dialog === 'delete'
-                ? primary.replace('primary-600', 'red-600').replace('primary-700', 'red-700')
-                : primary}
+              className={dialog === 'delete' ? danger : primary}
             >
               {dialog === 'rename' ? '保存' : '确认删除'}
             </button>
