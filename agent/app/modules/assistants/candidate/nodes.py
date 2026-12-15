@@ -376,16 +376,12 @@ def capture_tool_results_node(
             result = json.loads(content)
         except (TypeError, json.JSONDecodeError):
             continue
-        if isinstance(result, dict):
-            error = result.get("error")
-            error_message = error if isinstance(error, str) else error.get("message") if isinstance(error, dict) else None
-            if result.get("ok") is False or error_message:
-                if error_message:
-                    need_clarification = True
-                    clarification = ("相关服务暂时不可用，我无法完成这项查询，请稍后重试。"
-                                     if error_message in {"dependency_unavailable", "dependency_timeout"}
-                                     else error_message)
-                continue
+        if isinstance(result, dict) and result.get("ok") is False:
+            continue
+        if isinstance(result, dict) and isinstance(result.get("error"), str):
+            need_clarification = True
+            clarification = result["error"]
+            continue
         if name == "search_jobs" and isinstance(result, dict):
             for job in result.get("jobs", []):
                 if isinstance(job, dict) and isinstance(job.get("id"), int):
@@ -571,6 +567,8 @@ async def finalize_node(state: CandidateAgentState, runtime: Runtime[CandidateRu
         **compacted,
         "turn_messages": Overwrite([]),
         "found_jobs": [],
+        "viewed_job_ids": [],
+        "report_resume_ids": [],
         "kb_sources": [],
         "used_tools": [],
         "tool_steps": 0,

@@ -538,6 +538,46 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertFalse(frames[-1][1]["needClarification"])
         self.assertIsNone(frames[-1][1]["clarifyQuestion"])
 
+    def test_viewed_job_and_report_resume_ids_survive_graph_state_while_fake_ids_are_filtered(self):
+        self.java.get_job.return_value = JobDetail(**self.job(42).model_dump(), hr_nickname="HR")
+        self.java.get_resume_analyses.return_value = [ResumeAnalysisSummary(
+            resume_id=88, filename="cv.pdf", overall_score=84, suggestions=["补充指标"],
+        )]
+        self.model.responses = [
+            self.calls(("get_job_detail", {"job_id": 42}), ("get_resume_analysis_report", {"limit": 1})),
+            ["参考 resume_id=88、岗位 job_id=42（/jobs/42），忽略伪造 job_id=999 与 resume_id=999。"],
+        ]
+
+        frames = self.stream(question="看看岗位 42 和我的简历报告")
+        done = frames[-1][1]
+
+        self.assertEqual(frames[-1][0], "done")
+        self.assertIn("resume_id=88", done["answer"])
+        self.assertIn("job_id=42", done["answer"])
+        self.assertIn("/jobs/42", done["answer"])
+        self.assertNotIn("999", done["answer"])
+        saved = self.client.portal.call(app.state.candidate_graph.aget_state, self.thread_config())
+        self.assertEqual(saved.values["viewed_job_ids"], [])
+        self.assertEqual(saved.values["report_resume_ids"], [])
+
+    def test_partial_tool_dependency_failure_preserves_model_degraded_answer(self):
+        self.java.get_resume_analyses.return_value = [ResumeAnalysisSummary(
+            resume_id=88, filename="cv.pdf", overall_score=78, suggestions=["补充项目量化成果"],
+        )]
+        self.java.search_jobs.side_effect = HTTPException(status_code=504)
+        self.model.responses = [
+            self.calls(("get_resume_analysis_report", {"limit": 1}), ("search_jobs", {"city": "杭州"})),
+            ["你的简历得分 78 分，建议补充项目量化成果；杭州岗位搜索暂时超时，可稍后重试。"],
+        ]
+
+        frames = self.stream(question="看看简历短板并搜一下杭州岗位")
+        done = frames[-1][1]
+
+        self.assertEqual(frames[-1][0], "done")
+        self.assertFalse(done["needClarification"])
+        self.assertIn("78 分", done["answer"])
+        self.assertIn("暂时超时", done["answer"])
+
     def test_model_stream_timeouts_map_to_sse_504(self):
         errors = [
             TimeoutError("generation timed out"),

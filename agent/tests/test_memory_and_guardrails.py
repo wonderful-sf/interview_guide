@@ -125,6 +125,15 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(isinstance(message, HumanMessage) for message in result))
         self.assertIn("我的问题是什么", result[-1].content)
 
+    async def test_bounded_model_context_terminates_when_latest_message_has_large_metadata(self):
+        heavy = AIMessage(content="继续", tool_calls=[{"name": "search", "args": {"blob": "x" * 4000}, "id": "call-1"}])
+        with patch.dict(os.environ, {"AI_ASSISTANT_CONTEXT_TOKENS": "512"}):
+            result = await memory.bounded_model_context(None, None, [
+                SystemMessage(content="指令 " * 2000), heavy,
+            ])
+        self.assertLessEqual(memory.count_tokens(result), 512)
+        self.assertEqual(len(result), 2)
+
     async def test_runtime_store_open_never_calls_setup_and_context_errors_propagate(self):
         store = Mock()
         store.__aenter__ = AsyncMock(return_value=store)
