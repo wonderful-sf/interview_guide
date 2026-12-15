@@ -93,7 +93,12 @@ async def _stream_model(
             async for chunk in model.astream(bounded):
                 if not isinstance(chunk, (AIMessageChunk, AIMessage)):
                     continue
-                accumulated = chunk if accumulated is None else accumulated + chunk
+                if accumulated is None:
+                    accumulated = chunk
+                elif isinstance(accumulated, AIMessageChunk) and isinstance(chunk, AIMessageChunk):
+                    accumulated = accumulated + chunk
+                else:
+                    accumulated = chunk
                 text = _message_text(chunk.content)
                 if text:
                     answer_parts.append(text)

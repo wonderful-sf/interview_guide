@@ -179,8 +179,8 @@ class EvaluationHarness:
 
         stack.enter_context(patch.object(repository, "enabled", return_value=True))
         stack.enter_context(patch.object(repository, "_database_ready", return_value=True))
-        fast_id = ("eval-fast" if self.mode == "mock" and self.routing == "tiered" else
-                   getattr(self.live.fast, "provider_id", None) if self.mode == "live" and self.live.fast else None)
+        fast_id = ("eval-fast" if self.routing == "tiered" and (self.mode == "mock" or (self.live and self.live.fast))
+                   else None)
         stack.enter_context(patch.object(repository, "routing_settings", return_value=RoutingSettings(
             fastChatProviderId=fast_id)))
         stack.enter_context(patch.object(repository, "_cached", side_effect=lambda _key, loader: loader()))

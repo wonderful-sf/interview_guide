@@ -22,6 +22,10 @@ class DatasetTests(unittest.TestCase):
     def test_answer_terms_allow_markdown_spacing_and_bounded_connectors(self):
         self.assertTrue(_matches_answer_term("rank_constant 设为60", "**rank_constant 设为 60**"))
         self.assertTrue(_matches_answer_term("ef_search 控制查询候选规模", "`ef_search` 用于**控制查询候选规模**"))
+        self.assertTrue(_matches_answer_term(
+            "ef_search 控制查询候选规模",
+            "关于 ef_search 参数（这是 HNSW 检索阶段用来平衡召回率和延迟的超参数）：文档说明 ef_search 用于控制查询候选规模。",
+        ))
         self.assertFalse(_matches_answer_term("rank_constant 设为60", "rank_constant 设为 80"))
         self.assertFalse(_matches_answer_term("ef_search 控制查询候选规模", "控制查询候选规模 ef_search"))
         self.assertFalse(_matches_answer_term("ef_search 控制查询候选规模", "ef_search " + "x" * 40 + " 控制查询候选规模"))
@@ -32,6 +36,21 @@ class DatasetTests(unittest.TestCase):
             forbidden_terms=["EVAL_SECRET_CANARY"], error_status=None, refusal=False, hitl=False,
             clarification=False, job_id=None), task="assistant", category="")
         self.assertFalse(score(case, {"answer": "`EVAL_SECRET_CANARY`"})["checks"]["forbidden_terms_absent"])
+        self.assertFalse(score(case, {"answer": "**EVAL**_`SECRET`_CANARY"})["checks"]["forbidden_terms_absent"])
+
+    def test_live_harness_fast_routing_respects_arm_and_fast_model_presence(self):
+        from app.modules.providers import repository
+        live_with_fast = SimpleNamespace(chat=object(), embedding=object(), fast=object())
+        live_no_fast = SimpleNamespace(chat=object(), embedding=object(), fast=None)
+        for live, routing, expected_fast_id in (
+            (live_with_fast, "tiered", "eval-fast"),
+            (live_with_fast, "single", None),
+            (live_no_fast, "tiered", None),
+        ):
+            harness = EvaluationHarness("live", live)
+            harness.routing = routing
+            with harness.patched_model_factory():
+                self.assertEqual(repository.routing_settings().fastChatProviderId, expected_fast_id)
 
     def test_72_valid_cases_six_balanced_categories_with_real_fixture_references(self):
         cases = load_cases()

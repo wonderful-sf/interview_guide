@@ -697,6 +697,72 @@ class CandidateAgentTests(unittest.TestCase):
         self.assertEqual(frames[-1][1]["answer"], "兼容旧会话成功。")
         self.assertEqual(self.model.model_inputs[0][-3].content, "过去的问题")
 
+    def test_invalid_tool_call_retries_once_and_recovers_without_polluting_messages(self):
+        self.java.search_jobs.return_value = [self.job(501, "Python 后端开发")]
+        bad_chunk = AIMessageChunk(content="", tool_call_chunks=[{
+            "name": "search_jobs",
+            "args": '{"query": Python, "city": "上海"}',
+            "id": "call-bad-1",
+            "index": 0,
+        }])
+        self.model.responses = [
+            [bad_chunk],
+            [{"tool": [{"name": "search_jobs", "args": {"query": "Python", "city": "上海"}}]}],
+            ["已为你找到上海的 Python 后端开发岗位。"],
+        ]
+
+        frames = self.stream(thread_id="candidate-invalid-retry", question="搜索上海Python工作")
+
+        self.assertEqual(frames[-1][0], "done")
+        self.assertIn("Python", frames[-1][1]["answer"])
+        self.assertEqual([card["meta"]["jobId"] for card in frames[-1][1]["cards"]], [501])
+        self.assertEqual(len(self.model.model_inputs), 3)
+        retry_messages = self.model.model_inputs[1]
+        self.assertFalse(any(isinstance(msg, AIMessage) and getattr(msg, "invalid_tool_calls", None)
+                             for msg in retry_messages))
+        self.assertIn("search_jobs", retry_messages[-1].content)
+        final_messages = self.model.model_inputs[2]
+        self.assertFalse(any("上次工具调用格式无效" in str(msg.content) for msg in final_messages))
+        saved = self.client.portal.call(app.state.candidate_graph.aget_state,
+                                        self.thread_config("candidate-invalid-retry")).values
+        self.assertNotIn("上次工具调用格式无效", json.dumps(saved.get("history", []), ensure_ascii=False))
+
+    def test_invalid_tool_call_raises_502_when_retry_also_fails(self):
+        bad_chunk = AIMessageChunk(content="", tool_call_chunks=[{
+            "name": "search_jobs",
+            "args": '{"query": Python}',
+            "id": "call-bad-2",
+            "index": 0,
+        }])
+        self.model.responses = [[bad_chunk], [bad_chunk]]
+
+        frames = self.stream(thread_id="candidate-invalid-twice", question="搜索上海Python工作")
+
+        self.assertEqual(frames[-1][0], "error")
+        self.assertEqual(frames[-1][1]["code"], 502)
+        self.assertEqual(len(self.model.model_inputs), 2)
+
+    def test_invalid_tool_call_skips_retry_when_remaining_budget_too_low(self):
+        bad_chunk = AIMessageChunk(content="", tool_call_chunks=[{
+            "name": "search_jobs",
+            "args": '{"query": Python}',
+            "id": "call-bad-3",
+            "index": 0,
+        }])
+        self.model.responses = [[bad_chunk], ["不应触发的重试"]]
+        request = SimpleNamespace(state=SimpleNamespace(request_id=REQUEST_ID), app=app)
+        context = CandidateRunContext(request, TimedCall(timeoutMs=2500), self.java, monotonic() + 2.0)
+
+        async def run():
+            return await nodes._stream_model(
+                self.model, [AIMessage(content="x")], lambda _event: None, context, bind_tools=True,
+            )
+
+        with self.assertRaises(HTTPException) as caught:
+            asyncio.run(run())
+        self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(len(self.model.model_inputs), 1)
+
 
 class CandidateCitationCaptureTests(unittest.TestCase):
     @staticmethod
