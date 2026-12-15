@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-from asyncio import to_thread
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -84,38 +83,47 @@ async def _stream_model(
     model: Any, messages: list[Any], writer: StreamWriter, context: CandidateRunContext, *, bind_tools: bool,
     output_guard=None,
 ) -> tuple[AIMessage, str]:
-    messages = await bounded_model_context(context.request, remaining_options(context), messages)
     if bind_tools:
         model = model.bind_tools(TOOLS)
-    accumulated: AIMessageChunk | AIMessage | None = None
-    answer_parts: list[str] = []
-    async with generation_timeout(remaining_options(context)):
-        async for chunk in model.astream(messages):
-            if not isinstance(chunk, (AIMessageChunk, AIMessage)):
-                continue
-            if accumulated is None:
-                accumulated = chunk
-            elif isinstance(accumulated, AIMessageChunk) and isinstance(chunk, AIMessageChunk):
-                accumulated = accumulated + chunk
-            else:
-                accumulated = chunk
-            text = _message_text(chunk.content)
-            if text:
-                answer_parts.append(text)
-    if accumulated is None:
-        raise HTTPException(status_code=502, detail="模型未返回有效回复")
-    message = message_chunk_to_message(accumulated) if isinstance(accumulated, AIMessageChunk) else accumulated
-    message = redact_value(message)
-    answer = "".join(answer_parts)
+    async def consume(request_messages: list[Any]) -> tuple[AIMessage, str, list[str]]:
+        bounded = await bounded_model_context(context.request, remaining_options(context), request_messages)
+        accumulated: AIMessageChunk | AIMessage | None = None
+        answer_parts: list[str] = []
+        async with generation_timeout(remaining_options(context)):
+            async for chunk in model.astream(bounded):
+                if not isinstance(chunk, (AIMessageChunk, AIMessage)):
+                    continue
+                accumulated = chunk if accumulated is None else accumulated + chunk
+                text = _message_text(chunk.content)
+                if text:
+                    answer_parts.append(text)
+        if accumulated is None:
+            raise HTTPException(status_code=502, detail="模型未返回有效回复")
+        parsed = message_chunk_to_message(accumulated) if isinstance(accumulated, AIMessageChunk) else accumulated
+        # Preserve and redact malformed call details for the bounded repair decision.
+        parsed = redact_value(parsed)
+        return parsed, "".join(answer_parts), answer_parts
+
+    message, answer, answer_parts = await consume(messages)
     if not message.tool_calls and not answer.strip():
-        raise HTTPException(status_code=502, detail="模型未返回有效回复")
+        invalid_calls = getattr(message, "invalid_tool_calls", None)
+        if bind_tools and invalid_calls and remaining_seconds(context) > 3.0:
+            names = ", ".join(str(call.get("name") or "未知工具")[:80] for call in invalid_calls[:5])
+            repair = HumanMessage(content=(
+                f"上次工具调用格式无效（工具：{names[:240]}）。请严格使用合法 JSON 重新发起工具调用，"
+                "所有键名和字符串值都必须使用双引号；也可以直接用中文回答。"
+            ))
+            # Never include the malformed AI message: compatible APIs require matching ToolMessages.
+            message, answer, answer_parts = await consume([*messages, repair])
+        if not message.tool_calls and not answer.strip():
+            raise HTTPException(status_code=502, detail="模型未返回有效回复")
     if message.tool_calls:
         return message, ""
     # 整段结束后才确认文本属于答案，避免泄漏转工具前的过渡文本或断流半句。
     safe_answer = output_guard(answer) if output_guard else redact_value(answer)
     if safe_answer != answer:
-        answer_parts = [safe_answer]
         answer = safe_answer
+        answer_parts = [safe_answer] if safe_answer else []
         message = message.model_copy(update={"content": safe_answer})
     for text in answer_parts:
         writer({"event": "chunk", "text": text})
@@ -144,17 +152,6 @@ def guarded_answer(text: str, state: dict) -> str:
         (job_ids if match.group(1) == "jobs/" else candidate_ids) else "", text)
 
 
-async def fast_planner_configured() -> bool:
-    from app.modules.providers import repository
-    if not repository.enabled() or not repository._database_ready():
-        return False
-    try:
-        routing = await to_thread(repository._cached, "routing", repository.routing_settings)
-        return bool(routing.fastChatProviderId)
-    except Exception:
-        return False  # Optional planner configuration must not block the default assistant.
-
-
 async def agent_node(
     state: CandidateAgentState, runtime: Runtime[CandidateRunContext],
 ) -> CandidateAgentState:
@@ -169,18 +166,11 @@ async def agent_node(
     messages.extend(history_context(state))
     messages.append(HumanMessage(content=state["question"]))
     messages.extend(state.get("turn_messages", []))
-    fast_planner = await fast_planner_configured()
-    model = (await chat_model(context.request, remaining_options(context), tier="fast")
-             if fast_planner else await chat_model(context.request, remaining_options(context)))
+    model = await chat_model(context.request, remaining_options(context))
     response, answer = await _stream_model(
-        model, messages, (lambda _event: None) if fast_planner else runtime.stream_writer, context, bind_tools=True,
+        model, messages, runtime.stream_writer, context, bind_tools=True,
         output_guard=lambda text: guarded_answer(text, state),
     )
-    if fast_planner and not response.tool_calls:
-        # A fast routing decision may choose to answer; the user-facing answer still comes from strong.
-        model = await chat_model(context.request, remaining_options(context))
-        response, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=False,
-            output_guard=lambda text: guarded_answer(text, state))
 
     # 准备面试后应立即进入人工确认，忽略同一批响应里可能附带的其他只读工具调用。
     prepare_call = next((call for call in response.tool_calls if call["name"] == "prepare_mock_interview"), None)

@@ -146,10 +146,9 @@ class AssistantMemoryIntegrationTests(unittest.TestCase):
         self.assertEqual("", self.state()["conversation_summary"])
         self.assertEqual(["strong"] * 7, self.tiers)
 
-    def test_configured_candidate_planner_uses_fast_and_final_answer_uses_strong(self):
-        with patch.object(candidate_nodes, "fast_planner_configured", new=AsyncMock(return_value=True)):
-            frames = self.stream()
-        self.assertEqual(["fast", "strong"], self.tiers)
+    def test_candidate_agent_uses_single_strong_call_even_when_fast_route_is_configured(self):
+        frames = self.stream()
+        self.assertEqual(["strong"], self.tiers)
         self.assertEqual(1, sum(event == "chunk" for event, _ in frames))
 
     def test_summary_is_checkpointed_and_injected_on_following_turn(self):

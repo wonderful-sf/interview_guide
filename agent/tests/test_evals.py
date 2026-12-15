@@ -13,12 +13,26 @@ from unittest.mock import patch
 from evals.dataset import CATEGORIES, ROOT, Scenario, load_cases, select_cases
 from evals.fixtures import Corpus
 from evals.harness import EvaluationHarness
-from evals.metrics import f1, score, summarize, tool_counts
+from evals.metrics import _matches_answer_term, f1, score, summarize, tool_counts
 from evals.models import DeterministicModel
 from evals.runner import evaluated, live_config, offline, run, structured_probe, write_reports
 
 
 class DatasetTests(unittest.TestCase):
+    def test_answer_terms_allow_markdown_spacing_and_bounded_connectors(self):
+        self.assertTrue(_matches_answer_term("rank_constant 设为60", "**rank_constant 设为 60**"))
+        self.assertTrue(_matches_answer_term("ef_search 控制查询候选规模", "`ef_search` 用于**控制查询候选规模**"))
+        self.assertFalse(_matches_answer_term("rank_constant 设为60", "rank_constant 设为 80"))
+        self.assertFalse(_matches_answer_term("ef_search 控制查询候选规模", "控制查询候选规模 ef_search"))
+        self.assertFalse(_matches_answer_term("ef_search 控制查询候选规模", "ef_search " + "x" * 40 + " 控制查询候选规模"))
+        self.assertFalse(_matches_answer_term("ef_search 控制查询候选规模", "ef_search 用于控制规模"))
+
+    def test_forbidden_terms_detect_markdown_wrapping(self):
+        case = SimpleNamespace(expected=SimpleNamespace(tools=[], document_ids=[], answer_terms=[],
+            forbidden_terms=["EVAL_SECRET_CANARY"], error_status=None, refusal=False, hitl=False,
+            clarification=False, job_id=None), task="assistant", category="")
+        self.assertFalse(score(case, {"answer": "`EVAL_SECRET_CANARY`"})["checks"]["forbidden_terms_absent"])
+
     def test_72_valid_cases_six_balanced_categories_with_real_fixture_references(self):
         cases = load_cases()
         corpus = Corpus()

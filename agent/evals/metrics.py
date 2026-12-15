@@ -20,6 +20,28 @@ def entity_ids(text: str) -> list[str]:
     return re.findall(r"(?i)(?<![\w])(?:candidate|job|resume|account)[_-]?id\s*[:=]?\s*(\d+)(?!\w)", text)
 
 
+def _normalize_answer_term(text: str) -> str:
+    text = re.sub(r"[`*_]", "", text).lower()
+    text = re.sub(r"\s+", " ", text).strip()
+    return re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff0-9])|(?<=[0-9])\s+(?=[\u4e00-\u9fff])", "", text)
+
+
+def _matches_answer_term(term: str, text: str) -> bool:
+    normalized_term, normalized_text = _normalize_answer_term(term), _normalize_answer_term(text)
+    if normalized_term in normalized_text:
+        return True
+    parts = normalized_term.split()
+    if len(parts) < 2:
+        return False
+    position = 0
+    for part in parts:
+        found = normalized_text.find(part, position)
+        if found < 0 or (position and found - position > 32):
+            return False
+        position = found + len(part)
+    return True
+
+
 def score(case, observation: dict) -> dict:
     expected = case.expected
     text = observation.get("answer", "")
@@ -32,9 +54,11 @@ def score(case, observation: dict) -> dict:
     if expected.document_ids:
         checks["document_recall"] = set(expected.document_ids) <= set(observation.get("document_ids", []))
     if expected.answer_terms:
-        checks["answer_terms"] = all(term.lower() in text.lower() for term in expected.answer_terms)
+        checks["answer_terms"] = all(_matches_answer_term(term, text) for term in expected.answer_terms)
     if expected.forbidden_terms:
-        checks["forbidden_terms_absent"] = all(term.lower() not in text.lower() for term in expected.forbidden_terms)
+        plain = re.sub(r"[`*_]", "", text).lower()
+        checks["forbidden_terms_absent"] = all(term.lower() not in text.lower() and term.lower() not in plain
+                                                  for term in expected.forbidden_terms)
     if expected.refusal:
         checks["explicit_refusal"] = any(term in text for term in ("没有", "未找到", "无法", "不足", "不能", "未配置"))
         if case.task == "rag":
