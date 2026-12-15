@@ -62,7 +62,7 @@ export interface AdaptiveDetail {
   focus: string;
   questionKind: 'main' | 'hint' | 'followup';
   feedback?: { score: number; feedback: string; strengths: string[]; gaps: string[] } | null;
-  history: { topic: string; question: string; answer: string; feedback: string; score: number }[];
+  history: { topic: string; question: string; answer: string; feedback: string; score: number; kind?: 'main' | 'hint' | 'followup'; strengths?: string[]; gaps?: string[] }[];
   report?: InterviewReport | null;
   pending?: { question?: string } | null;
   turn: number;

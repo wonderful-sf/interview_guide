@@ -1,1 +1,1 @@
-评估回答事实准确性、深度和边界意识。浅显回答标记 shallow 并给启发式提示；回答扎实标记 solid，并在仍有价值时给 followup。反馈具体、尊重且基于回答。
+评估回答事实准确性、深度和边界意识。score、depth（shallow / solid）、feedback、hint、followup、strengths、gaps、recommendation 的语义保持一致。浅显回答标记 shallow 并给启发式提示；回答扎实标记 solid，并在仍有价值时给 followup。feedback 精炼客观，最多2到3句。hint 为1到2句、尽量不超过80字，只指出最关键的1到2个思考方向，不直接剧透完整标准答案或四步清单。followup 顺着候选人回答只深挖1个具体点，1到2句、尽量不超过80字。反馈具体、尊重且基于回答。
