@@ -175,7 +175,7 @@ async def _read_hits(options: VectorQuery, vector: list[float], version: int) ->
                 """SELECT id, content AS text, metadata,
                           GREATEST(
                               ts_rank_cd(to_tsvector('simple', content), plainto_tsquery('simple', %s)),
-                              public.similarity(content, %s)
+                              public.word_similarity(%s, content)
                           ) AS score
                    FROM vector_store
                    WHERE metadata->>'kb_id' IN (
@@ -184,7 +184,7 @@ async def _read_hits(options: VectorQuery, vector: list[float], version: int) ->
                    )
                      AND NOT (metadata ? 'kb_vector_job_id')
                      AND (to_tsvector('simple', content) @@ plainto_tsquery('simple', %s)
-                          OR content OPERATOR(public.%%) %s)
+                          OR %s OPERATOR(public.<%%) content)
                    ORDER BY score DESC, id
                    LIMIT %s""",
                 (options.query, options.query, options.kbIds, options.query, options.query, 20),

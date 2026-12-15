@@ -3,14 +3,16 @@ import os
 import uuid
 import unittest
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.embeddings import Embeddings
+import httpx
 
 from app.core.guardrails import filter_entity_ids, redact_pii, redact_value, validate_citations
 from app.modules.providers.schemas import RoutingSettings
-from app.core.model_client import RoutedChatModel
+from app.core.model_client import EmbeddingConnection, ModelConnection, RoutedChatModel, TimedCall
 from app.modules.assistants import memory
 from app.modules.providers import repository
 
@@ -108,14 +110,20 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_compression_keeps_latest_complete_pair_when_total_budget_allows_it(self):
         latest = [HumanMessage(content="最近的问题 " * 25), AIMessage(content="回答 " * 25)]
-        retained, _summary = await memory.compress_history(latest, token_budget=256,
-            summarizer=AsyncMock(return_value="旧内容摘要"))
+        summarizer = AsyncMock(return_value="旧内容摘要")
+        history = [HumanMessage(content="早期问题 " * 80), AIMessage(content="早期回答 " * 80), *latest]
+        retained, _summary = await memory.compress_history(history, token_budget=256, summarizer=summarizer)
+        summarizer.assert_awaited_once()
         self.assertEqual(["human", "ai"], [message.type for message in retained])
 
     async def test_oversized_system_context_is_tail_bounded_instead_of_failing(self):
         with patch.dict(os.environ, {"AI_ASSISTANT_CONTEXT_TOKENS": "512"}):
-            result = await memory.bounded_model_context(None, None, [SystemMessage(content="指令 " * 2000)])
+            result = await memory.bounded_model_context(None, None, [
+                SystemMessage(content="指令 " * 2000), HumanMessage(content="我的问题是什么"),
+            ])
         self.assertLessEqual(memory.count_tokens(result), 512)
+        self.assertTrue(any(isinstance(message, HumanMessage) for message in result))
+        self.assertIn("我的问题是什么", result[-1].content)
 
     async def test_runtime_store_open_never_calls_setup_and_context_errors_propagate(self):
         store = Mock()
@@ -200,6 +208,50 @@ class PostgresStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_connection_failure_uses_fallback_before_any_stream_chunk(self):
+        primary, fallback = Mock(), Mock()
+        primary_calls = 0
+        async def primary_stream(*_args, **_kwargs):
+            nonlocal primary_calls
+            primary_calls += 1
+            raise httpx.ConnectError("offline")
+            yield
+        async def fallback_stream(*_args, **_kwargs):
+            yield "backup"
+        primary.astream, fallback.astream = primary_stream, fallback_stream
+        wrapper = RoutedChatModel(primary, fallback, timeout_seconds=2)
+        self.assertEqual(["backup"], [item async for item in wrapper.astream("q")])
+        self.assertEqual(1, primary_calls)
+
+    async def test_single_provider_retries_once_before_first_chunk_only(self):
+        primary = Mock()
+        calls = 0
+        async def chunks(*_args, **_kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise httpx.RemoteProtocolError("connect dropped")
+            yield "retried"
+        primary.astream = chunks
+        with patch("app.core.model_client.sleep", new=AsyncMock()) as delay:
+            self.assertEqual(["retried"], [item async for item in RoutedChatModel(primary, timeout_seconds=2).astream("q")])
+        self.assertEqual(2, calls)
+        delay.assert_awaited_once_with(0.5)
+
+    async def test_model_api_key_tracking_appends_deduplicated_chat_and_embedding_keys(self):
+        from app.core import model_client
+        primary = ModelConnection(baseUrl="https://primary.example/v1", model="p", apiKey="key-p", temperature=0)
+        fallback = ModelConnection(baseUrl="https://fallback.example/v1", model="f", apiKey="key-f", temperature=0)
+        embedding = EmbeddingConnection(baseUrl="https://embed.example/v1", model="e", apiKey="key-e", dimensions=1024)
+        request = SimpleNamespace(state=SimpleNamespace(model_api_keys=["prior"]), app=SimpleNamespace(state=SimpleNamespace(
+            default_chat=lambda: primary, default_embedding=lambda: embedding, sync_http=Mock(), async_http=Mock())))
+        with patch("app.modules.providers.repository.fallback_chat", return_value=fallback), \
+             patch.object(model_client, "_chat_client", side_effect=[Mock(), Mock()]), \
+             patch.object(model_client, "OpenAIEmbeddings", return_value=Mock()):
+            await model_client.chat_model(request, TimedCall(timeoutMs=1000))
+            await model_client.embedding_model(request, TimedCall(timeoutMs=1000))
+        self.assertEqual(["prior", "key-p", "key-f", "key-e"], request.state.model_api_keys)
+
     async def test_timeout_never_uses_backup_and_structured_binding_is_eager(self):
         primary, backup = Mock(), Mock()
         primary.ainvoke = AsyncMock(side_effect=TimeoutError("deadline"))

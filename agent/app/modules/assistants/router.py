@@ -211,6 +211,7 @@ async def assistant_events(
             "account_id": turn.account_id, "question": turn.question,
             **compacted, **memory_update,
             role.found: [], role.draft: None, "search_relaxed": False, "answer": "", "cards": [],
+            **({"viewed_job_ids": [], "report_resume_ids": []} if role.name == "CANDIDATE" else {}),
             **({"search_job": None} if role is HR else {}),
         })
 

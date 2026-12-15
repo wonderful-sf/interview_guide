@@ -126,11 +126,15 @@ def guarded_answer(text: str, state: dict) -> str:
     """Only trusted tool results may introduce entity IDs and knowledge citations."""
     job_ids = {item.get("id") for field in ("found_jobs", "last_recommended_jobs", "published_jobs")
                for item in state.get(field, [])} - {None}
+    job_ids.update(state.get("viewed_job_ids", []))
     candidate_ids = {item.get("candidate_account_id", item.get("id"))
                      for field in ("found_candidates", "last_recommended_candidates")
                      for item in state.get(field, [])} - {None}
+    latest_resume = state.get("latest_resume") or {}
+    resume_ids = {latest_resume.get("id"), latest_resume.get("resumeId")} - {None}
+    resume_ids.update(state.get("report_resume_ids", []))
     allowed = {"job": job_ids, "candidate": candidate_ids,
-               "account": {state.get("account_id")}, "resume": set()}
+               "account": {state.get("account_id")}, "resume": resume_ids}
     text = re.sub(r"(?<![\w])(candidate|job|resume|account)[_-]?id\s*[:=]?\s*(\d+)(?!\w)",
         lambda match: filter_entity_ids(match.group(0), allowed[match.group(1).lower()]),
         redact_value(text), flags=re.I)
@@ -175,7 +179,7 @@ async def agent_node(
     if fast_planner and not response.tool_calls:
         # A fast routing decision may choose to answer; the user-facing answer still comes from strong.
         model = await chat_model(context.request, remaining_options(context))
-        response, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=True,
+        response, answer = await _stream_model(model, messages, runtime.stream_writer, context, bind_tools=False,
             output_guard=lambda text: guarded_answer(text, state))
 
     # 准备面试后应立即进入人工确认，忽略同一批响应里可能附带的其他只读工具调用。
@@ -227,6 +231,8 @@ def capture_tool_results_node(
         return {}
     by_id = {message.tool_call_id: message for message in messages if isinstance(message, ToolMessage)}
     jobs = {item.get("id"): item for item in state.get("found_jobs", []) if item.get("id") is not None}
+    viewed_job_ids = set(state.get("viewed_job_ids", []))
+    report_resume_ids = set(state.get("report_resume_ids", []))
     sources: dict[str, dict] = {}
     used_refs: set[int] = set()
 
@@ -370,12 +376,27 @@ def capture_tool_results_node(
             result = json.loads(content)
         except (TypeError, json.JSONDecodeError):
             continue
-        if isinstance(result, dict) and result.get("ok") is False:
-            continue
+        if isinstance(result, dict):
+            error = result.get("error")
+            error_message = error if isinstance(error, str) else error.get("message") if isinstance(error, dict) else None
+            if result.get("ok") is False or error_message:
+                if error_message:
+                    need_clarification = True
+                    clarification = ("相关服务暂时不可用，我无法完成这项查询，请稍后重试。"
+                                     if error_message in {"dependency_unavailable", "dependency_timeout"}
+                                     else error_message)
+                continue
         if name == "search_jobs" and isinstance(result, dict):
             for job in result.get("jobs", []):
                 if isinstance(job, dict) and isinstance(job.get("id"), int):
                     jobs[job["id"]] = job
+        elif name == "get_job_detail" and isinstance(result, dict):
+            job_id = result.get("id", result.get("jobId"))
+            if isinstance(job_id, int):
+                viewed_job_ids.add(job_id)
+        elif name == "get_resume_analysis_report" and isinstance(result, list):
+            report_resume_ids.update(item.get("resumeId") for item in result
+                                     if isinstance(item, dict) and isinstance(item.get("resumeId"), int))
         elif name == "search_knowledge_base" and isinstance(result, dict):
             for source in result.get("sources", []):
                 if isinstance(source, dict) and source.get("chunkId"):
@@ -386,12 +407,11 @@ def capture_tool_results_node(
             if isinstance(result.get("clarification"), str):
                 need_clarification = True
                 clarification = result["clarification"]
-        elif isinstance(result, dict) and isinstance(result.get("error"), str):
-            need_clarification = True
-            clarification = result["error"]
 
     return {
         "found_jobs": list(jobs.values())[:10],
+        "viewed_job_ids": sorted(viewed_job_ids),
+        "report_resume_ids": sorted(report_resume_ids),
         "kb_sources": list(sources.values())[:12],
         "used_tools": used_tools,
         "tool_steps": state.get("tool_steps", 0) + len(assistant.tool_calls),

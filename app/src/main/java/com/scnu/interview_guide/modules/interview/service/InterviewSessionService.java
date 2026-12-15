@@ -49,6 +49,8 @@ public class InterviewSessionService {
     private Optional<InterviewSessionEntity> findReplay(Long accountId, String requestId, boolean accountScoped) {
         var prior = persistence.findByRequestId(requestId);
         if (prior.isPresent()) {
+            if ("ADAPTIVE".equals(prior.get().getMode()))
+                throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);
             boolean ownedByCaller = Objects.equals(prior.get().getAccountId(), accountId);
             if (accountScoped) {
                 if (!ownedByCaller) throw new BusinessException(ErrorCode.INTERVIEW_SESSION_NOT_FOUND);

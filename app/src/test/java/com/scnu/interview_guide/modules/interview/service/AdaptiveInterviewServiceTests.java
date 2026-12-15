@@ -185,6 +185,35 @@ class AdaptiveInterviewServiceTests {
         verifyNoInteractions(ai); assertThat(updates).isEmpty();
     }
 
+    @Test void syncedIdleDetailDoesNotWriteAgain() throws Exception {
+        var state = waiting(SESSION, 0, "");
+        when(ai.internalRequest(eq(HttpMethod.POST), eq(BASE + "/detail"), any(), eq(JsonNode.class)))
+                .thenReturn(wireJson.readTree(json.writeValueAsString(state)));
+        row.setAdaptiveTurnStatus("IDLE"); row.setStatus("IN_PROGRESS");
+
+        var result = service.detail(7L, SESSION);
+
+        assertThat(result.get("turn")).isEqualTo(0);
+        verify(sessions, never()).update(isNull(), any(LambdaUpdateWrapper.class));
+    }
+
+    @Test void syncedEvaluatedDetailDoesNotWriteOrReplaceCompletionTime() throws Exception {
+        var completedAt = java.time.LocalDateTime.of(2026, 1, 2, 3, 4);
+        row.setStatus("EVALUATED"); row.setEvaluateStatus("COMPLETED"); row.setAdaptiveTurn(1);
+        row.setCompletedAt(completedAt);
+        var state = new HashMap<String,Object>(waiting(SESSION, 1, TURN));
+        state.put("status", "COMPLETED"); state.put("waitingForAnswer", false);
+        state.put("report", Map.of("overallScore", 90)); state.put("history", List.of(Map.of(
+                "question", "Q", "answer", "A", "topic", "Java", "score", 90, "feedback", "OK")));
+        when(ai.internalRequest(eq(HttpMethod.POST), eq(BASE + "/detail"), any(), eq(JsonNode.class)))
+                .thenReturn(wireJson.readTree(json.writeValueAsString(state)));
+
+        service.detail(7L, SESSION);
+
+        verify(sessions, never()).update(isNull(), any(LambdaUpdateWrapper.class));
+        assertThat(row.getCompletedAt()).isEqualTo(completedAt);
+    }
+
     @Test void createRequestIdCannotReplayAnotherAccountsSession() {
         assertThatThrownBy(() -> service.create(99L, new AdaptiveInterviewRequest(
                 "Java", "mid", null, "", "后端", "create-test-0001"))).isInstanceOf(BusinessException.class);

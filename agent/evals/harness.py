@@ -59,7 +59,10 @@ class EvaluationHarness:
         if self.mode == "mock":
             return [toy_embedding(text) for text in texts]
         model = await model_client.embedding_model(request, options, self.live.embedding)
-        return await model.aembed_documents(texts)
+        vectors_out = []
+        for start in range(0, len(texts), 10):
+            vectors_out.extend(await model.aembed_documents(texts[start:start + 10]))
+        return vectors_out
 
     def ranked_hits(self, options, vector, version=0, *, hybrid=True):
         embeddings = self.real_embeddings

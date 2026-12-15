@@ -31,6 +31,7 @@ class CandidateAgentState(TypedDict, total=False):
     clarify_question: str | None
     last_recommended_jobs: list[dict]
     found_jobs: list[dict]
+    viewed_job_ids: list[int]
     kb_sources: list[dict]
     used_tools: list[str]
     tool_steps: int

@@ -205,8 +205,8 @@ class CragSubgraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY", sql)
         self.assertIn("vector_space_version", sql)
         self.assertIn("NOT (metadata ? 'kb_vector_job_id')", sql)
-        self.assertIn("similarity(content", sql)
-        self.assertIn("OPERATOR(public.%%) %s", sql)
+        self.assertIn("public.word_similarity(%s, content)", sql)
+        self.assertIn("%s OPERATOR(public.<%%) content", sql)
         self.assertIn("SET LOCAL hnsw.iterative_scan", sql)
 
 

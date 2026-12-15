@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { interviewApi } from '../api/interview';
 import type { AdaptiveDetail, AdaptiveStreamHandlers } from '../types/interview';
 
@@ -46,7 +45,6 @@ export default function AdaptiveInterviewPage({ resumeText, resumeId, sessionIdT
   const announcedSession = useRef('');
   const [ready, setReady] = useState(false);
   const [hasPendingTurn, setHasPendingTurn] = useState(false);
-  const navigate = useNavigate();
   const pendingTurn = useRef<PendingTurn | null>(null);
   const [streamText, setStreamText] = useState('');
 
@@ -91,7 +89,7 @@ export default function AdaptiveInterviewPage({ resumeText, resumeId, sessionIdT
         setReady(value.status === 'COMPLETED' || waiting && Boolean(value.question));
       } else {
         await interviewApi.streamAdaptiveCreate({ skillId: initialConfig?.skillId ?? 'java-backend',
-          difficulty: initialConfig?.difficulty ?? 'mid', resumeId, resumeText, jobDescription: initialConfig?.jdText,
+          difficulty: initialConfig?.difficulty ?? 'mid', resumeId, ...(!resumeId ? { resumeText } : {}), jobDescription: initialConfig?.jdText,
           requestId: stableRequestId }, handlers());
       }
     } catch (err) {
@@ -138,7 +136,7 @@ export default function AdaptiveInterviewPage({ resumeText, resumeId, sessionIdT
     <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
       <div className="min-w-0 flex-1"><h1 className="text-lg font-bold text-slate-900 dark:text-white">AI 动态追问面试</h1>
         <p className="text-sm text-slate-500">考点 {Math.min(detail.topicIndex + 1, detail.topics.length)} / {detail.topics.length} · {detail.focus}</p></div>
-      <button type="button" onClick={() => navigate(-1)} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">离开</button>
+      <button type="button" onClick={onBack} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">离开</button>
     </header>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-200">{error}</p>}
     {!ready && detail.status !== 'COMPLETED' && <div className="flex flex-wrap items-center gap-2 text-sm">

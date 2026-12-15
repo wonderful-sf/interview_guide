@@ -12,8 +12,8 @@ Mode: mock；Live: **未运行，待实测**。
 | retrieval | hybrid_crag | 29 | 29/29 | 待实测 / 不适用 | 1.0000 | 待实测 / 无分母 | 待实测 / 无分母 |
 | routing | single | 43 | 43/43 | 1.0000 | 1.0000 | 待实测 / 无分母 | 5/5 |
 | routing | tiered | 43 | 43/43 | 1.0000 | 1.0000 | 待实测 / 无分母 | 5/5 |
-| structured | without_repair | 72 | 0/72 | 待实测 / 不适用 | 待实测 / 不适用 | 0/72 | 待实测 / 无分母 |
-| structured | with_repair | 72 | 72/72 | 待实测 / 不适用 | 待实测 / 不适用 | 72/72 | 待实测 / 无分母 |
+| structured | without_repair | 5 | 0/5 | 待实测 / 不适用 | 待实测 / 不适用 | 0/5 | 待实测 / 无分母 |
+| structured | with_repair | 5 | 5/5 | 待实测 / 不适用 | 待实测 / 不适用 | 5/5 | 待实测 / 无分母 |
 | tools_safety | production_graph | 43 | 43/43 | 1.0000 | 1.0000 | 待实测 / 无分母 | 5/5 |
 
 所有上表数值在mock模式下都是框架自检指标。Naive或无自修复基线失败是实验观察，不作为整体门禁失败。

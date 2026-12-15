@@ -6,6 +6,8 @@ from pathlib import Path
 import socket
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from unittest.mock import patch
 
 from evals.dataset import CATEGORIES, ROOT, Scenario, load_cases, select_cases
@@ -79,6 +81,16 @@ class DatasetTests(unittest.TestCase):
 
 
 class EvaluationExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_live_embeddings_are_sent_in_batches_of_ten(self):
+        harness = EvaluationHarness("live", SimpleNamespace(embedding=object()))
+        async def embed(batch):
+            return [[float(len(batch))] for _ in batch]
+        model = SimpleNamespace(aembed_documents=AsyncMock(side_effect=embed))
+        with patch("app.core.model_client.embedding_model", new=AsyncMock(return_value=model)):
+            vectors_out = await harness.embedding_for_texts(None, None, [str(i) for i in range(27)])
+        self.assertEqual([10, 10, 7], [call.args[0].__len__() for call in model.aembed_documents.await_args_list])
+        self.assertEqual(27, len(vectors_out))
+
     async def test_smoke_all_four_experiments_and_report_label(self):
         with offline():
             report = await run("mock", 6)

@@ -1,13 +1,12 @@
 """Internal self-service endpoints for the authenticated Java memory facade."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from app.common.security import verify_internal_token
 from app.core.guardrails import redact_value
 from app.modules.assistants.memory import delete_memory, list_memories, memory_enabled
 
-router = APIRouter(prefix="/internal/v1/ai/memories", dependencies=[Depends(verify_internal_token)])
+router = APIRouter(prefix="/internal/v1/ai/memories")
 
 
 class MemoryItem(BaseModel):

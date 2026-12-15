@@ -138,6 +138,7 @@ def _remember_report(request, session_id, account_id, report):
 async def _run(request, payload, creating=False):
     graph = _graph(request)
     config = adaptive_config(payload.sessionId)
+    config["configurable"]["deadline_at"] = asyncio.get_running_loop().time() + payload.timeout_seconds
     try:
         # 从等待会话锁开始计算同一请求预算，避免排队额外消耗完整超时时间。
         async with generation_timeout(payload):

@@ -1,4 +1,5 @@
 from pathlib import Path
+from asyncio import get_running_loop
 from typing import Literal, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -59,6 +60,12 @@ class InterviewState(TypedDict, total=False):
     pending_turn_id: str
 
 
+def _remaining_options(config) -> TimedCall:
+    deadline = config.get("configurable", {}).get("deadline_at")
+    remaining = 60.0 if deadline is None else max(0.001, deadline - get_running_loop().time())
+    return TimedCall(timeoutMs=max(1, int(remaining * 1000)))
+
+
 def _messages(name, state, extra=""):
     system = PROMPTS[name]
     return [SystemMessage(content=system + "\n" + DATA_INSTRUCTION), HumanMessage(content=(
@@ -70,8 +77,8 @@ def _messages(name, state, extra=""):
 def build_interviewer_graph(checkpointer):
     async def plan_outline(state, config):
         model = config["configurable"]["model"]
-        result = await structured_result(config.get("configurable", {}).get("request"),
-            TimedCall(timeoutMs=60000), PROMPTS["outline"], _messages("outline", state)[1].content, Outline,
+        result = await structured_result(None, _remaining_options(config),
+            PROMPTS["outline"], _messages("outline", state)[1].content, Outline,
             model_override=model)
         return {"topics": result.topics, "topic_index": 0, "focus": result.topics[0],
                 "followup_count": 0, "history": [], "status": "WAITING", "question_kind": "main"}
@@ -97,7 +104,7 @@ def build_interviewer_graph(checkpointer):
 
     async def evaluate_turn(state, config):
         model = config["configurable"]["model"]
-        result = await structured_result(config.get("configurable", {}).get("request"), TimedCall(timeoutMs=60000),
+        result = await structured_result(None, _remaining_options(config),
             PROMPTS["evaluate"], _messages("evaluate", state,
             f"本轮问题：{state['question']}\n候选人回答：{state['answer']}")[1].content, TurnReview, model_override=model)
         review = result.model_dump()
@@ -121,7 +128,7 @@ def build_interviewer_graph(checkpointer):
         return {"topic_index": index, "focus": state["topics"][index], "followup_count": 0}
 
     async def generate_report(state, config):
-        summary = await structured_result(config.get("configurable", {}).get("request"), TimedCall(timeoutMs=60000),
+        summary = await structured_result(None, _remaining_options(config),
             PROMPTS["report"], _messages("report", state)[1].content, ReportSummary,
             model_override=config["configurable"]["model"])
         history = state.get("history", [])

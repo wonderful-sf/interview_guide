@@ -211,7 +211,7 @@ def get_default_id() -> str | None:
 
 
 def create_provider(request: ProviderCreate) -> None:
-    if request.id in {"list", "default-provider"}:
+    if request.id in {"list", "default-provider", "routing", "embedding"}:
         raise ProviderFailure(400, "请使用其他供应商编号")
     with settings(write=True) as connection:
         if connection.execute("SELECT id FROM llm_providers WHERE id = %s", (request.id,)).fetchone():

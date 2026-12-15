@@ -38,18 +38,22 @@ public class InterviewController {
     }
 
     @PostMapping(value = "/adaptive", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
+    @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
     public Flux<ServerSentEvent<String>> createAdaptive(@AuthenticationPrincipal AccountPrincipal account,
             @Valid @RequestBody AdaptiveInterviewRequest request) {
         return adaptive.create(account.id(), request);
     }
 
     @PostMapping(value = "/{id}/adaptive/turns", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
     public Flux<ServerSentEvent<String>> adaptiveTurn(@AuthenticationPrincipal AccountPrincipal account,
             @PathVariable String id, @Valid @RequestBody AdaptiveTurnRequest request) {
         return adaptive.submit(account.id(), id, request);
     }
 
     @PostMapping(value = "/{id}/adaptive/finish", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
     public Flux<ServerSentEvent<String>> adaptiveFinish(@AuthenticationPrincipal AccountPrincipal account,
             @PathVariable String id, @Valid @RequestBody AdaptiveTurnRequest request) {
         return adaptive.finish(account.id(), id, request);

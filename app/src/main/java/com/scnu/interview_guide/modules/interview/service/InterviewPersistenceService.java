@@ -49,6 +49,10 @@ public class InterviewPersistenceService {
         return Optional.ofNullable(sessions.selectOne(new LambdaQueryWrapper<InterviewSessionEntity>()
                 .eq(InterviewSessionEntity::getResumeId, resumeId)
                 .in(InterviewSessionEntity::getStatus, "CREATED", "IN_PROGRESS")
+                .and(mode -> mode.isNull(InterviewSessionEntity::getMode)
+                        .or().ne(InterviewSessionEntity::getMode, "ADAPTIVE"))
+                .and(turn -> turn.isNull(InterviewSessionEntity::getAdaptiveTurnStatus)
+                        .or().ne(InterviewSessionEntity::getAdaptiveTurnStatus, "DELETING"))
                 .orderByDesc(InterviewSessionEntity::getCreatedAt).last("LIMIT 1")));
     }
 

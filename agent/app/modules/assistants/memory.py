@@ -68,12 +68,15 @@ async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6
     while retained and retained[0].type == "tool":
         retained.pop(0)
     # A single exceptionally long latest message must also be bounded.
-    if count_tokens(retained) > retained_budget and retained:
+    keep_latest_pair = (len(retained) == 2 and isinstance(retained[0], HumanMessage)
+                        and isinstance(retained[1], AIMessage)
+                        and count_tokens(retained) <= token_budget - 24)
+    if count_tokens(retained) > retained_budget and retained and not keep_latest_pair:
         last = retained[-1]
         content = str(last.content)
         allowance = max(16, retained_budget - count_tokens([last.model_copy(update={"content": ""})]))
         retained[-1] = last.model_copy(update={"content": _ENCODING.decode(_ENCODING.encode(content)[-allowance:])})
-        if count_tokens(retained) > retained_budget:
+        if count_tokens(retained) > retained_budget and not keep_latest_pair:
             retained = []
 
     old = messages[:len(messages) - len(retained)]
@@ -304,9 +307,24 @@ async def bounded_model_context(request, options, messages: list[BaseMessage]) -
         allowance = budget - count_tokens(prefix) - 32
     if allowance < 128:
         system_text = "\n".join(str(message.content) for message in prefix)
-        token_limit = max(1, budget - 32)
-        bounded_system = _ENCODING.decode(_ENCODING.encode(system_text)[-token_limit:])
-        return [SystemMessage(content=bounded_system)]
+        latest = next((message for message in reversed(rest) if isinstance(message, HumanMessage)),
+                      rest[-1] if rest else None)
+        latest_budget = min(128, max(32, budget // 4)) if latest is not None else 0
+        if latest is not None:
+            latest_tokens = _ENCODING.encode(str(latest.content))
+            latest_content = _ENCODING.decode(latest_tokens[-latest_budget:])
+            latest = latest.model_copy(update={"content": latest_content})
+        system_budget = max(1, budget - (count_tokens([latest]) if latest is not None else 0) - 16)
+        bounded_system = _ENCODING.decode(_ENCODING.encode(system_text)[:system_budget])
+        result = [SystemMessage(content=bounded_system)] + ([latest] if latest is not None else [])
+        while count_tokens(result) > budget and latest is not None:
+            latest_budget -= 1
+            latest_source = next((message for message in reversed(rest) if isinstance(message, HumanMessage)),
+                                 rest[-1])
+            latest_tokens = _ENCODING.encode(str(latest_source.content))
+            latest = latest_source.model_copy(update={"content": _ENCODING.decode(latest_tokens[-max(1, latest_budget):])})
+            result = [SystemMessage(content=bounded_system), latest]
+        return result
     async def summarize(source):
         try:
             return await _summarize(request, options, source)

@@ -85,8 +85,14 @@ public class AdaptiveInterviewService {
         boolean active = processing && row.getEvaluateUpdatedAt() != null
                 && row.getEvaluateUpdatedAt().isAfter(LocalDateTime.now().minusMinutes(4));
         // 已挂起或已结束的 checkpoint 才能提交；中间 evaluate 成功但下一题失败仍需原 turnId 重试。
+        boolean checkpointCompleted = "COMPLETED".equals(state.path("status").asText());
+        boolean checkpointHasQuestion = !state.path("question").asText().isBlank();
+        boolean behind = processing || state.path("turn").asInt() > Objects.requireNonNullElse(row.getAdaptiveTurn(), 0)
+                || (checkpointCompleted && !"EVALUATED".equals(row.getStatus()))
+                || ("CREATED".equals(row.getStatus()) && checkpointHasQuestion);
         boolean reconcilable = processing || "IDLE".equals(row.getAdaptiveTurnStatus());
-        if (reconcilable && (!active || Objects.equals(state.path("lastTurnId").asText(), row.getAdaptiveClaimedTurnId()))
+        if (behind && reconcilable
+                && (!active || Objects.equals(state.path("lastTurnId").asText(), row.getAdaptiveClaimedTurnId()))
                 && (state.path("waitingForAnswer").asBoolean() || "COMPLETED".equals(state.path("status").asText()))) {
             var update = owned(row).eq(InterviewSessionEntity::getAdaptiveTurn, row.getAdaptiveTurn());
             if (processing) {
@@ -195,7 +201,8 @@ public class AdaptiveInterviewService {
                 compatible.set(field, report.path(field));
             update.set(InterviewSessionEntity::getAdaptiveReportJson, report.toString())
                     .set(InterviewSessionEntity::getReportJson, compatible.toString()).set(InterviewSessionEntity::getOverallScore, report.path("overallScore").asInt())
-                    .set(InterviewSessionEntity::getEvaluateStatus, "COMPLETED").set(InterviewSessionEntity::getCompletedAt, LocalDateTime.now());
+                    .set(InterviewSessionEntity::getEvaluateStatus, "COMPLETED");
+            if (row.getCompletedAt() == null) update.set(InterviewSessionEntity::getCompletedAt, LocalDateTime.now());
         }
     }
 
