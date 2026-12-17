@@ -215,7 +215,7 @@ export default function Layout() {
     <div className="flex min-h-screen bg-gradient-to-br from-slate-50 to-indigo-50 dark:from-slate-900 dark:to-slate-800">
       {/* 左侧边栏 */}
       <aside className={`fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-slate-100 bg-white transition-[width] duration-200 dark:border-slate-700 dark:bg-slate-900 ${sidebarCollapsed ? 'w-20' : 'w-20 md:w-64'}`}>
-        {/* Logo */}
+        {/* 品牌标识 */}
         <div className={`flex items-center border-b border-slate-100 dark:border-slate-700 ${sidebarCollapsed ? 'justify-center p-3' : 'justify-center p-3 md:justify-between md:p-6'}`}>
           <Link to={account ? ROLE_HOME[account.role] : "/"} aria-label="HireU 工作台" title="HireU 工作台" className={`flex min-w-0 items-center gap-3 ${sidebarCollapsed ? 'justify-center' : 'justify-center md:justify-start'}`}>
             <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-primary-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-primary-500/30">

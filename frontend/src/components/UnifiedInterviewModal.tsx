@@ -85,7 +85,7 @@ export default function UnifiedInterviewModal({
               onClick={e => e.stopPropagation()}
               className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
             >
-              {/* Header */}
+              {/* 标题栏 */}
               <div className="px-6 py-5 border-b border-slate-100 dark:border-slate-700/50">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -110,7 +110,7 @@ export default function UnifiedInterviewModal({
                 </div>
               </div>
 
-              {/* Content */}
+              {/* 内容区 */}
               <div className="px-6 py-5 space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="group" aria-label="面试模式">
                   {([['STATIC', '标准固定题'], ['ADAPTIVE', 'AI 动态追问']] as const).map(([value, label]) => (
@@ -125,7 +125,7 @@ export default function UnifiedInterviewModal({
                 <InterviewConfigForm config={config} />
               </div>
 
-              {/* Footer */}
+              {/* 底部操作区 */}
               <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-700/50 rounded-b-2xl">
                 <div className="flex gap-3">
                   <motion.button
