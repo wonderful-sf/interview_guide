@@ -1,4 +1,4 @@
-// frontend/src/hooks/useInterviewSchedule.ts
+// 面试日程状态管理。
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { interviewScheduleApi } from '../api/interviewSchedule';

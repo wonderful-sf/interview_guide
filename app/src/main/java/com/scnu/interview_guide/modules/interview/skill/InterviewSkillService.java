@@ -248,7 +248,7 @@ public class InterviewSkillService {
         Map<String, Integer> allocation = new LinkedHashMap<>();
         int remaining = totalQuestions;
 
-        // Phase 1: ALWAYS_ONE 保底各 1 题
+        // 第一阶段：ALWAYS_ONE 类目各保底 1 题。
         for (CategoryDTO cat : alwaysOneCats) {
             if (remaining > 0) {
                 allocation.put(cat.key(), 1);
@@ -256,7 +256,7 @@ public class InterviewSkillService {
             }
         }
 
-        // Phase 2: 先给所有类目各 1 题（CORE 优先），保证覆盖率
+        // 第二阶段：先为所有类目各分配 1 题，优先 CORE，保证覆盖面。
         for (CategoryDTO cat : coreCats) {
             if (remaining > 0) {
                 allocation.put(cat.key(), 1);
@@ -270,7 +270,7 @@ public class InterviewSkillService {
             }
         }
 
-        // Phase 3: 剩余名额按 CORE 优先轮转分配
+        // 第三阶段：剩余名额按 CORE 优先的顺序轮转分配。
         while (remaining > 0) {
             for (CategoryDTO cat : coreCats) {
                 if (remaining <= 0) break;
@@ -361,7 +361,7 @@ public class InterviewSkillService {
                 continue;
             }
 
-            // custom 模式下非 shared 的 ref 需要查原始 skillId 拼路径
+            // custom 模式下，非 shared 的 ref 需查询原始 skillId 并拼接路径。
             String effectiveSkillId = skill.id();
             if (CUSTOM_SKILL_ID.equals(skill.id()) && !category.shared() && category.ref() != null) {
                 RefMapping mapping = categoryRefIndex.get(category.key());

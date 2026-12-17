@@ -45,7 +45,7 @@ export function useInterviewConfig(options?: {
       setSkills(data);
       return data;
     } catch (err) {
-      console.error('Failed to load skills:', err);
+      console.error('加载面试方向失败：', err);
       return [];
     } finally {
       setLoadingSkills(false);
@@ -57,7 +57,7 @@ export function useInterviewConfig(options?: {
       const data = await historyApi.getResumes();
       setResumes(data);
     } catch (err) {
-      console.error('Failed to load resumes:', err);
+      console.error('加载简历列表失败：', err);
     }
   };
 
@@ -91,7 +91,7 @@ export function useInterviewConfig(options?: {
   }, [autoLoad, defaultResumeId]);
 
   return {
-    // State
+    // 状态
     skillId, setSkillId,
     difficulty, setDifficulty,
     skills, setSkills,
@@ -107,7 +107,7 @@ export function useInterviewConfig(options?: {
     jdNeedsReparse,
     isCustomStartDisabled,
     isCustomSkill,
-    // Actions
+    // 操作
     loadSkills,
     loadResumes,
     handleParseJd,

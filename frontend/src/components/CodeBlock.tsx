@@ -2,7 +2,7 @@ import { useState, lazy, Suspense } from 'react';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { Check, Copy } from 'lucide-react';
 
-// Lazy load SyntaxHighlighter
+// 延迟加载代码高亮组件。
 const SyntaxHighlighter = lazy(() =>
   import('react-syntax-highlighter/dist/esm/prism').then(module => ({ default: module.default }))
 );

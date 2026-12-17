@@ -100,7 +100,7 @@ export default function Interview({
       onSessionCreated?.(newSession.sessionId);
     } catch (err) {
       setError('创建面试失败，请重试');
-      console.error(err);
+      console.error('创建面试失败：', err);
     } finally {
       setIsCreating(false);
     }
@@ -121,7 +121,7 @@ export default function Interview({
       }
     } catch (err) {
       setError('恢复面试失败，请重试');
-      console.error(err);
+      console.error('恢复面试失败：', err);
     } finally {
       setIsCreating(false);
     }
@@ -197,7 +197,7 @@ export default function Interview({
         return index < 0 ? prev : [...prev.slice(0, index), ...prev.slice(index + 1)];
       });
       setError('提交答案失败，请重试');
-      console.error(err);
+      console.error('提交回答失败：', err);
     } finally {
       setIsSubmitting(false);
     }
@@ -213,7 +213,7 @@ export default function Interview({
       onInterviewComplete();
     } catch (err) {
       setError('提前交卷失败，请重试');
-      console.error(err);
+      console.error('结束面试失败：', err);
     } finally {
       setIsSubmitting(false);
     }

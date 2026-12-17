@@ -1,4 +1,4 @@
-// frontend/src/components/interviewschedule/ScheduleHeader.tsx
+// 面试日历标题栏。
 
 import React from 'react';
 import { motion } from 'framer-motion';

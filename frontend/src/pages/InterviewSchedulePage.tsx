@@ -1,4 +1,4 @@
-// frontend/src/pages/InterviewSchedulePage.tsx
+// 面试日程页面。
 
 import React, { useState, useCallback } from 'react';
 import { View } from 'react-big-calendar';
@@ -66,7 +66,7 @@ export const InterviewSchedulePage: React.FC = () => {
   }, [updateStatus]);
 
   const handleEventDrop = useCallback(async (data: { event: any; start: Date | string; end: Date | string }) => {
-    // Update interview time when dragged
+    // 拖动时更新面试时间。
     const interview = interviews.find(i => i.id === data.event.id);
     if (interview) {
       try {
@@ -82,14 +82,14 @@ export const InterviewSchedulePage: React.FC = () => {
           notes: interview.notes,
         });
       } catch (error) {
-        console.error('Failed to update interview time:', error);
+        console.error('更新面试时间失败：', error);
         alert('更新面试时间失败，请重试');
       }
     }
   }, [interviews, updateInterview]);
 
   const handleEventResize = useCallback(async (data: { event: any; start: Date | string; end: Date | string }) => {
-    // Update interview duration when resized
+    // 调整大小时更新面试时长。
     const interview = interviews.find(i => i.id === data.event.id);
     if (interview) {
       try {
@@ -105,7 +105,7 @@ export const InterviewSchedulePage: React.FC = () => {
           notes: interview.notes,
         });
       } catch (error) {
-        console.error('Failed to update interview duration:', error);
+        console.error('更新面试时长失败：', error);
         alert('更新面试时长失败，请重试');
       }
     }
@@ -121,7 +121,7 @@ export const InterviewSchedulePage: React.FC = () => {
     setSelectedInterview(null);
   }, [modalMode, selectedInterview, createInterview, updateInterview]);
 
-  // Event drop functionality removed - react-big-calendar doesn't support drag and drop in this version
+  // 当前版本的 react-big-calendar 不支持拖放事件。
 
   const handleConfirmChanges = useCallback(async () => {
     for (const [id, newTime] of pendingChanges) {

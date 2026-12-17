@@ -11,7 +11,7 @@ import type { CategoryDTO } from './api/skill';
 import { Loader2 } from 'lucide-react';
 import { ROUTE_PATTERNS, ROUTES } from './constants/routes';
 
-// Lazy load components
+// 延迟加载页面组件。
 const BatchUploadPage = lazy(() => import('./pages/BatchUploadPage'));
 const HistoryList = lazy(() => import('./pages/HistoryPage'));
 const ResumeDetailPage = lazy(() => import('./pages/ResumeDetailPage'));
@@ -36,7 +36,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const InterviewDetailPanel = lazy(() => import('./components/InterviewDetailPanel'));
 
-// Loading component
+// 页面加载状态。
 const Loading = () => (
   <div className="flex items-center justify-center min-h-[50vh]">
     <div className="w-10 h-10 border-3 border-slate-200 border-t-primary-500 rounded-full animate-spin" />

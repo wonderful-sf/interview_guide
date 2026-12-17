@@ -1,4 +1,4 @@
-// frontend/src/components/interviewschedule/ScheduleCalendar.tsx
+// 面试日历组件。
 
 import { Calendar, dayjsLocalizer, View } from 'react-big-calendar';
 import withDragAndDrop, { EventInteractionArgs } from 'react-big-calendar/lib/addons/dragAndDrop';
@@ -34,7 +34,7 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
   onEventDrop,
   onEventResize,
 }) => {
-  // Filter out invalid interviews and convert to events
+  // 过滤无效面试记录并转换为日历事件。
   const events = interviews
     .filter(interview => {
       if (!interview.interviewTime) return false;
@@ -51,16 +51,16 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
       };
     });
 
-  // Calculate min and max time range based on events
+  // 根据事件计算显示的最早和最晚时间。
   const getMinMaxTime = () => {
     const currentDay = dayjs(date).startOf('day');
     
-    // Default working hours: 08:00 - 22:00
+    // 默认工作时段：08:00 至 22:00。
     let minHour = 8;
     let maxHour = 22;
     let hasLateEvent = false;
 
-    // Check events on the CURRENT displayed date/week
+    // 检查当前显示日期或周内的事件。
     events.forEach(event => {
       const eventStart = dayjs(event.start);
       const eventEnd = dayjs(event.end);
@@ -68,13 +68,13 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
       if (eventStart.isValid() && eventEnd.isValid()) {
         const startHour = eventStart.hour();
         const endHour = eventEnd.hour();
-        // Adjust minHour for early morning interviews
+        // 根据清晨面试调整最早显示时间。
         if (startHour < minHour) {
           minHour = Math.max(0, startHour);
         }
         
-        // Adjust maxHour for late night interviews
-        // If it ends at 23:xx or later (including next day), we need the full range
+        // 根据深夜面试调整最晚显示时间。
+        // 若结束时间为 23 点后（含次日），需显示完整时间范围。
         if (endHour > maxHour || (endHour === 0 && eventEnd.isAfter(eventStart, 'day'))) {
           maxHour = 23;
           hasLateEvent = true;
@@ -84,14 +84,14 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
       }
     });
 
-    // Ensure minHour < maxHour
+    // 确保最早时间早于最晚时间。
     if (minHour >= maxHour) {
       minHour = 8;
       maxHour = 22;
     }
 
     const minTime = currentDay.hour(minHour).minute(0).second(0).toDate();
-    // If we have late events, set max to 23:59:59 to show the very end of the day
+    // 存在深夜事件时，将最晚时间设为 23:59:59。
     const maxTime = hasLateEvent 
       ? currentDay.hour(23).minute(59).second(59).toDate()
       : currentDay.hour(maxHour).minute(0).second(0).toDate();
@@ -101,7 +101,7 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
 
   const { minTime, maxTime } = getMinMaxTime();
 
-  // Final check to prevent react-big-calendar from crashing with invalid min/max
+  // 最后检查时间范围，避免 react-big-calendar 因无效边界报错。
   const isValidRange = minTime instanceof Date && !isNaN(minTime.getTime()) && 
                      maxTime instanceof Date && !isNaN(maxTime.getTime()) && 
                      minTime.getTime() < maxTime.getTime();

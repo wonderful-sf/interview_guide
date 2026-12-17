@@ -1,4 +1,4 @@
-// frontend/src/components/interviewschedule/InterviewEvent.tsx
+// 面试日历事件组件。
 
 import React from 'react';
 import { motion } from 'framer-motion';

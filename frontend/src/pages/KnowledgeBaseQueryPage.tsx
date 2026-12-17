@@ -61,7 +61,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   const [pendingAnswer, setPendingAnswer] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  // refs
+  // 引用
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const rafRef = useRef<number>();
   const abortRef = useRef<AbortController>();

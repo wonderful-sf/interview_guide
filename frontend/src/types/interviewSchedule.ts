@@ -1,4 +1,4 @@
-// frontend/src/types/interviewSchedule.ts
+// 面试日程类型定义。
 
 export type InterviewStatus = 'PENDING' | 'COMPLETED' | 'CANCELLED' | 'RESCHEDULED';
 

@@ -201,7 +201,7 @@ export default function InterviewHistoryPage({
     if (!isPolling) setLoading(true);
 
     try {
-      // Only fetch skills on first load; reuse cached ref on polling
+      // 仅在首次加载时获取面试方向，轮询时复用缓存。
       if (!skillsLoadedRef.current) {
         skillsRef.current = await skillApi.listSkills().catch(() => [] as SkillDTO[]);
         skillsLoadedRef.current = true;
@@ -226,7 +226,7 @@ export default function InterviewHistoryPage({
     }
   }, [isKnowledgeBaseView, knowledgeBaseFilterId]);
 
-  // Load text interviews from dedicated API
+  // 从专用接口加载文字面试记录。
   async function loadTextInterviews(skills: SkillDTO[]): Promise<UnifiedInterviewItem[]> {
     try {
       const sessions = await interviewApi.listSessions();
@@ -256,7 +256,7 @@ export default function InterviewHistoryPage({
     loadAll();
   }, [loadAll]);
 
-  // Polling for evaluation status
+  // 轮询评估状态。
   useEffect(() => {
     const hasEvaluating = items.some(i => isEvaluating(i));
 
@@ -318,7 +318,7 @@ export default function InterviewHistoryPage({
     }
   };
 
-  // Filter + search（知识库视图额外支持方向 / 时间范围 / 完成状态筛选，条件之间为 AND 关系）
+  // 筛选与搜索（知识库视图还支持方向、时间范围和完成状态筛选，条件之间为 AND 关系）。
   const filtered = useMemo(() => items.filter(item => {
     if (searchTerm && !item.title.toLowerCase().includes(searchTerm.toLowerCase())) return false;
     if (isKnowledgeBaseView) {
@@ -378,7 +378,7 @@ export default function InterviewHistoryPage({
 
   return (
     <motion.div className="w-full" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      {/* Header */}
+      {/* 页面标题 */}
       <div className="flex justify-between items-start mb-8 flex-wrap gap-6">
         <div>
           <motion.h1
@@ -415,7 +415,7 @@ export default function InterviewHistoryPage({
         </motion.div>
       </div>
 
-      {/* Stats */}
+      {/* 统计数据 */}
       {!loading && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <StatCard icon={Users} label="面试总数" value={stats.totalCount} color="bg-primary-500" />
@@ -512,7 +512,7 @@ export default function InterviewHistoryPage({
         </motion.div>
       )}
 
-      {/* Loading */}
+      {/* 加载状态 */}
       {loading && (
         <div className="flex items-center justify-center py-20">
           <Loader2 className="w-8 h-8 text-primary-500 animate-spin" />
@@ -539,7 +539,7 @@ export default function InterviewHistoryPage({
         </motion.div>
       )}
 
-      {/* Empty */}
+      {/* 空状态 */}
       {!loading && showOriginalEmpty && (
         <motion.div
           className="text-center py-20 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700"
@@ -554,7 +554,7 @@ export default function InterviewHistoryPage({
         </motion.div>
       )}
 
-      {/* Table */}
+      {/* 表格 */}
       {!loading && filtered.length > 0 && (
         <motion.div
           className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden"

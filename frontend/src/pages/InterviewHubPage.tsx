@@ -48,7 +48,7 @@ export default function InterviewHubPage() {
       items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       setRecentInterviews(items.slice(0, 5));
     } catch (err) {
-      console.error('Failed to load recent interviews:', err);
+      console.error('加载最近面试记录失败：', err);
     } finally {
       setLoadingRecent(false);
     }

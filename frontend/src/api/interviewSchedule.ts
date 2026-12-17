@@ -1,4 +1,4 @@
-// frontend/src/api/interviewSchedule.ts
+// 面试日程接口。
 
 import { request } from './request';
 import type {

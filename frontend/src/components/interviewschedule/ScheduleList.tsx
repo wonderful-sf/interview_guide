@@ -1,4 +1,4 @@
-// frontend/src/components/interviewschedule/ScheduleList.tsx
+// 面试日程列表。
 
 import React from 'react';
 import { motion } from 'framer-motion';

@@ -1,4 +1,4 @@
-// frontend/src/components/interviewschedule/CalendarErrorBoundary.tsx
+// 日历错误边界。
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
@@ -22,7 +22,7 @@ export class CalendarErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('Calendar Error:', error, errorInfo);
+    console.error('日历组件发生错误：', error, errorInfo);
   }
 
   public render() {

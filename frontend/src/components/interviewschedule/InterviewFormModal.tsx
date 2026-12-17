@@ -1,4 +1,4 @@
-// frontend/src/components/interviewschedule/InterviewFormModal.tsx
+// 面试日程表单弹窗。
 
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
@@ -53,7 +53,7 @@ export const InterviewFormModal: React.FC<InterviewFormModalProps> = ({
     notes: '',
   });
 
-  // Reset state when modal opens or mode changes
+  // 弹窗打开或模式切换时重置状态。
   React.useEffect(() => {
     if (isOpen) {
       setStep(mode === 'edit' ? 'form' : 'text');
@@ -92,7 +92,7 @@ export const InterviewFormModal: React.FC<InterviewFormModalProps> = ({
 
       setStep('parse-result');
     } catch (error) {
-      console.error('Parse failed:', error);
+      console.error('解析失败：', error);
       setParseResult({
         success: false,
         data: null,
@@ -117,7 +117,7 @@ export const InterviewFormModal: React.FC<InterviewFormModalProps> = ({
       await onSubmit(formData);
       onClose();
     } catch (error: any) {
-      console.error('Submit failed:', error);
+      console.error('提交失败：', error);
       setSubmitError(error.message || '保存失败，请重试');
     } finally {
       setSubmitting(false);
