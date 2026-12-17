@@ -1,4 +1,4 @@
-"""Internal self-service endpoints for the authenticated Java memory facade."""
+"""供已认证 Java 记忆门面调用的内部自助接口。"""
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -22,7 +22,7 @@ class MemoryList(BaseModel):
 @router.get("/{role}/{account_id}")
 async def get_memories(role: str, account_id: int, request: Request, limit: int = Query(default=100, ge=1, le=200)) -> MemoryList:
     if role not in {"candidate", "hr"} or account_id <= 0:
-        raise HTTPException(status_code=400, detail="Invalid memory owner")
+        raise HTTPException(status_code=400, detail="记忆归属信息无效")
     store = getattr(request.app.state, "memory_store", None)
     rows = await list_memories(store, role, account_id, limit=limit)
     return MemoryList(items=[MemoryItem(key=row.key, text=redact_value(str(row.value.get("text", "")))) for row in rows],
@@ -32,7 +32,7 @@ async def get_memories(role: str, account_id: int, request: Request, limit: int 
 @router.delete("/{role}/{account_id}/{key}", status_code=204)
 async def remove_memory(role: str, account_id: int, key: str, request: Request):
     if role not in {"candidate", "hr"} or account_id <= 0:
-        raise HTTPException(status_code=400, detail="Invalid memory owner")
+        raise HTTPException(status_code=400, detail="记忆归属信息无效")
     store = getattr(request.app.state, "memory_store", None)
     if store is not None and not await delete_memory(store, role, account_id, key):
-        raise HTTPException(status_code=404, detail="Memory not found")
+        raise HTTPException(status_code=404, detail="未找到该记忆")

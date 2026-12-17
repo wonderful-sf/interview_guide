@@ -1,5 +1,7 @@
 from asyncio import get_running_loop, sleep, to_thread, timeout
-from typing import Annotated, Literal
+import json
+import os
+from typing import Annotated, Any, Literal
 
 from fastapi import Request
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
@@ -186,6 +188,20 @@ async def chat_model(request: Request, options: TimedCall, connection: ModelConn
     return RoutedChatModel(primary, fallback, timeout_seconds=options.timeout_seconds)
 
 
+def _chat_extra_body() -> dict[str, Any] | None:
+    """从环境变量 AI_CHAT_EXTRA_BODY 读取可选 JSON 请求体扩展参数（如关闭思考模式）。"""
+    raw = os.getenv("AI_CHAT_EXTRA_BODY", "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ValueError("AI_CHAT_EXTRA_BODY 必须是合法的 JSON 对象") from error
+    if not isinstance(parsed, dict):
+        raise ValueError("AI_CHAT_EXTRA_BODY 必须是 JSON 对象")
+    return parsed
+
+
 def _chat_client(request: Request, options: TimedCall, connection: ModelConnection) -> ChatOpenAI:
     return ChatOpenAI(
         base_url=str(connection.base_url).rstrip("/"),
@@ -198,6 +214,7 @@ def _chat_client(request: Request, options: TimedCall, connection: ModelConnecti
         http_socket_options=(),
         http_client=request.app.state.sync_http,
         http_async_client=request.app.state.async_http,
+        extra_body=_chat_extra_body(),
     )
 
 

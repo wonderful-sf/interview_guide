@@ -1,4 +1,4 @@
-"""Token-bounded conversational context and opt-in per-account semantic memory."""
+"""压缩助手对话上下文，并提供可选的账号语义记忆。"""
 
 from contextlib import asynccontextmanager
 import json
@@ -26,7 +26,7 @@ _HARD_CONSTRAINTS = ("目标城市", "薪资底线", "期望薪资", "排除", "
 
 
 def count_tokens(messages: list[BaseMessage] | list[dict[str, Any]], model: str = "gpt-4o-mini") -> int:
-    del model  # cl100k is a stable compatible estimate for configured OpenAI-style providers.
+    del model  # 使用 cl100k 为兼容 OpenAI 格式的供应商估算 Token 数。
     total = 0
     for message in messages:
         if isinstance(message, BaseMessage):
@@ -43,17 +43,17 @@ def count_tokens(messages: list[BaseMessage] | list[dict[str, Any]], model: str 
     return total
 
 
-async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6000, summary: str = "",
+async def compress_history(messages: list[BaseMessage], *, token_budget: int = 32000, summary: str = "",
                           summarizer=None) -> tuple[list[BaseMessage], str]:
-    """Summarize old turns and guarantee summary plus retained messages fit the budget."""
+    """压缩旧对话，并保证摘要与保留内容不超出预算。"""
     if token_budget < 128:
-        raise ValueError("token_budget must be at least 128")
+        raise ValueError("Token 预算至少为 128")
     from app.core.guardrails import redact_value
     messages, summary = redact_value(messages), redact_value(summary)
     if count_tokens(messages) + len(_ENCODING.encode(summary)) <= token_budget:
         return messages, summary
     if summarizer is None:
-        raise ValueError("A summarizer is required when conversational history exceeds its token budget")
+        raise ValueError("对话历史超出 Token 预算时必须提供摘要器")
 
     retained_budget = int(token_budget * 0.70)
     retained = list(messages)
@@ -64,10 +64,10 @@ async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6
         retained.pop(0)
         while retained and isinstance(retained[0], AIMessage):
             retained.pop(0)
-    # Never leave a tool result without the assistant tool-call message preceding it.
+    # 避免保留缺少对应助手工具调用的工具结果。
     while retained and retained[0].type == "tool":
         retained.pop(0)
-    # A single exceptionally long latest message must also be bounded.
+    # 限制单条异常过长的最新消息。
     keep_latest_pair = (len(retained) == 2 and isinstance(retained[0], HumanMessage)
                         and isinstance(retained[1], AIMessage)
                         and count_tokens(retained) <= token_budget - 24)
@@ -81,7 +81,7 @@ async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6
 
     old = messages[:len(messages) - len(retained)]
     if retained and retained[-1].content != messages[-1].content:
-        old = messages  # Summarize the omitted prefix of an oversized latest message too.
+        old = messages  # 最新消息过长而被截断时，也将其省略部分纳入摘要。
     source = (summary + "\n" if summary else "") + "\n".join(
         f"{m.type}: {m.content}" + ("\n工具参数：" + json.dumps(m.tool_calls, ensure_ascii=False)
                                     if getattr(m, "tool_calls", None) else "") for m in old)
@@ -104,7 +104,7 @@ async def compress_history(messages: list[BaseMessage], *, token_budget: int = 6
     condensed = _ENCODING.decode(_ENCODING.encode(redact_value(condensed))[:remaining])
     updated = (condensed + ("\n" + constrained if constrained else "")).strip()
     updated = redact_value(updated)
-    # Keep the newest complete context when possible; trim further if summary metadata costs exceed estimate.
+    # 尽量保留最新完整上下文，并扣除摘要元数据的开销。
     while retained and count_tokens(retained) + len(_ENCODING.encode(updated)) > token_budget:
         retained.pop(0)
         while retained and isinstance(retained[0], AIMessage):
@@ -120,7 +120,7 @@ def memory_enabled() -> bool:
 
 @asynccontextmanager
 async def open_memory_store() -> AsyncIterator[AsyncPostgresStore | None]:
-    """Open the LangGraph-managed store tables only when memory is explicitly enabled."""
+    """仅在明确启用记忆时打开 LangGraph 管理的数据表。"""
     if not memory_enabled() or not database_configured():
         yield None
         return
@@ -135,7 +135,7 @@ async def open_memory_store() -> AsyncIterator[AsyncPostgresStore | None]:
             embeddings = OpenAIEmbeddings(base_url=str(connection.base_url).rstrip("/"), model=connection.model,
                 api_key=connection.api_key, dimensions=1024, check_embedding_ctx_length=False, max_retries=0,
                 http_client=sync_http, http_async_client=async_http, request_timeout=5)
-            # Verify Flyway provisioned LangGraph's pinned schema; never run framework DDL here.
+            # 检查 Flyway 预置的固定版本结构；此处不执行框架建表。
             async with async_connection() as connection_check:
                 store_version = await (await connection_check.execute(
                     "SELECT max(v) AS v FROM store_migrations")).fetchone()
@@ -143,20 +143,20 @@ async def open_memory_store() -> AsyncIterator[AsyncPostgresStore | None]:
                     "SELECT max(v) AS v FROM vector_migrations")).fetchone()
                 if (not store_version or store_version["v"] != 3
                         or not vector_version or vector_version["v"] != 2):
-                    raise RuntimeError("Flyway-managed semantic memory schema is not current")
+                    raise RuntimeError("语义记忆所需的数据库结构尚未升级到当前版本")
             store = await stack.enter_async_context(AsyncPostgresStore.from_conn_string(connection_info(), index={
                 "dims": 1024, "embed": embeddings, "fields": ["text"]
             }, pool_config=PoolConfig(min_size=1, max_size=3, timeout=5, kwargs={"connect_timeout": 5})))
         except Exception as error:
             await stack.aclose()
-            # Keep optional-store setup failure isolated from errors raised by the caller's lifespan.
-            logger.warning("Optional semantic memory unavailable (%s)", type(error).__name__)
+            # 将可选存储初始化失败限制在此处，不影响调用方生命周期中的异常。
+            logger.warning("可选语义记忆不可用（%s）", type(error).__name__)
         yield store
 
 
 @asynccontextmanager
 async def open_memory_cleanup_store() -> AsyncIterator[AsyncPostgresStore | None]:
-    """Without semantic indexing, open the pre-provisioned store only to erase linked records."""
+    """未启用语义索引时，仅打开预置存储并清除关联记录。"""
     if not database_configured():
         yield None
         return
@@ -168,14 +168,14 @@ async def open_memory_cleanup_store() -> AsyncIterator[AsyncPostgresStore | None
             store_version = await (await connection.execute(
                 "SELECT max(v) AS v FROM store_migrations")).fetchone()
             if not store_version or store_version["v"] != 3:
-                raise RuntimeError("Flyway-managed semantic memory schema is not current")
+                raise RuntimeError("语义记忆所需的数据库结构尚未升级到当前版本")
         yield store
 
 
 def namespace(role: str, account_id: int | str) -> tuple[str, str]:
     normalized = role.strip().lower()
     if normalized not in {"candidate", "hr"} or int(account_id) <= 0:
-        raise ValueError("Invalid memory namespace")
+        raise ValueError("记忆命名空间无效")
     return normalized, str(int(account_id))
 
 
@@ -203,7 +203,7 @@ async def recall(store: AsyncPostgresStore | None, role: str, account_id: int | 
     if not enabled or store is None or not memory_enabled():
         return []
     if not 1 <= top_k <= 20:
-        raise ValueError("top_k must be between 1 and 20")
+        raise ValueError("top_k 必须在 1 到 20 之间")
     from app.core.guardrails import redact_value
     return await store.asearch(namespace(role, account_id), query=redact_value(query), limit=top_k)
 
@@ -235,13 +235,13 @@ def memories_as_message(items) -> SystemMessage | None:
 
 def context_token_budget() -> int:
     try:
-        return max(512, min(32000, int(os.getenv("AI_ASSISTANT_CONTEXT_TOKENS", "6000"))))
+        return max(512, min(128000, int(os.getenv("AI_ASSISTANT_CONTEXT_TOKENS", "32000"))))
     except ValueError:
-        return 6000
+        return 32000
 
 
 def turn_memory_allowed(request, options) -> bool:
-    """A request can opt out without querying settings or opening any store connection."""
+    """请求可关闭记忆，此时不会查询设置或连接存储。"""
     value = getattr(getattr(options, "input", options), "memory_enabled", True)
     return (value is not False and getattr(request.state, "memory_enabled", True) is not False
             and request.headers.get("X-Assistant-Memory-Enabled", "true").lower() not in {"false", "0", "off"})
@@ -270,15 +270,15 @@ async def _summarize(request, options, source: str) -> str:
 
 
 async def compress_turns(request, options, history: list[dict], summary: str = "") -> dict:
-    """Only history exceeding the token budget invokes the fast summarizer."""
+    """仅在历史超出 Token 预算时调用快速摘要模型。"""
     from app.core.guardrails import redact_value
     messages = history_context({"history": history})
     async def summarize(source):
         try:
             return await _summarize(request, options, source)
         except Exception as error:
-            logger.warning("Optional history summarizer unavailable (%s)", type(error).__name__)
-            return ""  # compress_history still preserves explicit constraints and bounds context.
+            logger.warning("可选的历史摘要服务不可用（%s）", type(error).__name__)
+            return ""  # 压缩逻辑仍会保留明确约束并限制上下文长度。
     retained, updated = await compress_history(messages, token_budget=context_token_budget(),
         summary=summary, summarizer=summarize)
     turns, question = [], None
@@ -292,7 +292,7 @@ async def compress_turns(request, options, history: list[dict], summary: str = "
 
 
 async def bounded_model_context(request, options, messages: list[BaseMessage]) -> list[BaseMessage]:
-    """Bound tool payloads too, preserving the leading system instructions."""
+    """同时限制工具负载，并优先保留开头的系统指令。"""
     from app.core.guardrails import redact_value
     messages = redact_value(messages)
     budget = context_token_budget()
@@ -303,7 +303,7 @@ async def bounded_model_context(request, options, messages: list[BaseMessage]) -
         prefix.append(rest.pop(0))
     allowance = budget - count_tokens(prefix) - 32
     if allowance < 128:
-        # Summarize data-bearing system messages while preserving the first instruction.
+        # 摘要包含数据的系统消息，同时保留第一条指令。
         rest = prefix[1:] + rest
         prefix = prefix[:1]
         allowance = budget - count_tokens(prefix) - 32
@@ -336,7 +336,7 @@ async def bounded_model_context(request, options, messages: list[BaseMessage]) -
         try:
             return await _summarize(request, options, source)
         except Exception as error:
-            logger.warning("Optional tool summarizer unavailable (%s)", type(error).__name__)
+            logger.warning("可选的工具内容摘要服务不可用（%s）", type(error).__name__)
             return ""
     retained, summary = await compress_history(rest, token_budget=allowance, summarizer=summarize)
     return prefix + ([SystemMessage(content="前文与工具结果摘要：\n" + summary)] if summary else []) + retained
@@ -344,7 +344,7 @@ async def bounded_model_context(request, options, messages: list[BaseMessage]) -
 
 async def recalled_context(request, role: str, account: int, query: str, *, enabled: bool = True,
                           timeout_seconds: float = 2.0) -> list[dict]:
-    """Best-effort recall, with a small independent deadline and no-op before store access."""
+    """限时召回长期记忆；未开启、无存储或超时直接降级返回空列表。"""
     if not enabled or not memory_enabled() or timeout_seconds <= 0:
         return []
     store = getattr(request.app.state, "memory_store", None)
@@ -356,7 +356,7 @@ async def recalled_context(request, role: str, account: int, query: str, *, enab
             items = await recall(store, role, account, query, top_k=5)
         return redact_value([{"text": str(item.value.get("text", ""))[:1200]} for item in items])
     except Exception as error:
-        logger.warning("Optional memory recall unavailable (%s)", type(error).__name__)
+        logger.warning("可选记忆召回失败（%s）", type(error).__name__)
         return []
 
 
@@ -365,7 +365,7 @@ class MemoryFacts(BaseModel):
 
 
 def schedule_memory_write(request, options, role: str, account: int, conversation: str, *, enabled: bool = True):
-    """Register a bounded best-effort task in the application's shutdown-managed set."""
+    """注册有界的后台异步写入任务，由应用关闭时统一清理。"""
     if not enabled or not memory_enabled():
         return None
     store = getattr(request.app.state, "memory_store", None)
@@ -388,7 +388,7 @@ def schedule_memory_write(request, options, role: str, account: int, conversatio
             async with timeout(12):
                 await extract_and_store(store, role, account, clean, extract)
         except Exception as error:
-            logger.warning("Optional memory write unavailable (%s)", type(error).__name__)
+            logger.warning("可选记忆写入失败（%s）", type(error).__name__)
     task = create_task(write(), name="assistant-memory-write")
     tasks.add(task)
     task.add_done_callback(tasks.discard)

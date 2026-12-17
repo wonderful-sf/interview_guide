@@ -47,6 +47,15 @@ class GuardrailTests(unittest.TestCase):
 
 
 class MemoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_context_token_budget_defaults_to_32000_when_unset(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(32000, memory.context_token_budget())
+
+    async def test_context_token_budget_clamps_and_falls_back(self):
+        for value, expected in (("256", 512), ("200000", 128000), ("invalid", 32000)):
+            with self.subTest(value=value), patch.dict(os.environ, {"AI_ASSISTANT_CONTEXT_TOKENS": value}):
+                self.assertEqual(expected, memory.context_token_budget())
+
     async def test_disabled_lifecycle_never_queries_database_or_provider(self):
         with patch.object(memory, "memory_enabled", return_value=False), \
              patch.object(memory, "database_configured", side_effect=AssertionError("DB config")), \
@@ -308,6 +317,24 @@ class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
                 seen.append(chunk)
         self.assertEqual(["first"], seen)
         fallback.astream.assert_not_called()
+
+    async def test_chat_client_applies_optional_extra_body_from_env(self):
+        from app.core import model_client
+        connection = ModelConnection(baseUrl="https://dashscope.aliyuncs.com/compatible-mode/v1",
+                                     model="deepseek-v4.1-flash-1017", apiKey="sk-test", temperature=0.2)
+        with httpx.Client() as sync_http:
+            async with httpx.AsyncClient() as async_http:
+                request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(
+                    sync_http=sync_http, async_http=async_http)))
+                with patch.dict(os.environ, {"AI_CHAT_EXTRA_BODY": '{"enable_thinking":false}'}, clear=False):
+                    client = model_client._chat_client(request, TimedCall(timeoutMs=1000), connection)
+                    self.assertEqual({"enable_thinking": False}, client.extra_body)
+                with patch.dict(os.environ, {}, clear=True):
+                    client = model_client._chat_client(request, TimedCall(timeoutMs=1000), connection)
+                    self.assertIsNone(client.extra_body)
+                with patch.dict(os.environ, {"AI_CHAT_EXTRA_BODY": "not-json"}, clear=False):
+                    with self.assertRaises(ValueError):
+                        model_client._chat_client(request, TimedCall(timeoutMs=1000), connection)
 
 
 if __name__ == "__main__":
