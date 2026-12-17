@@ -21,7 +21,7 @@ from app.modules.assistants.candidate.state import CandidateRunContext
 from app.modules.assistants.candidate import tools as candidate_tools
 from app.modules.assistants import router as assistant_router
 from app.main import app
-from app.modules.assistants.candidate import nodes
+from app.modules.assistants.candidate import nodes, streaming, results as candidate_results
 from app.modules.assistants.candidate.tools import TOOLS
 from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.schemas import (
@@ -160,10 +160,10 @@ class CandidateAgentTests(unittest.TestCase):
     def test_force_answer_threshold_is_exactly_fifteen_seconds(self):
         context = CandidateRunContext(request=None, options=TimedCall(timeoutMs=60000),
                                       java_client=None, deadline_at=100.0)
-        with patch.object(nodes, "monotonic", return_value=84.999):
-            self.assertFalse(nodes._near_deadline(context))
-        with patch.object(nodes, "monotonic", return_value=85.0):
-            self.assertTrue(nodes._near_deadline(context))
+        with patch.object(streaming, "monotonic", return_value=84.999):
+            self.assertFalse(streaming._near_deadline(context))
+        with patch.object(streaming, "monotonic", return_value=85.0):
+            self.assertTrue(streaming._near_deadline(context))
 
     def test_force_answer_threshold_blocks_tool_calls_even_with_old_answer(self):
         state = {
@@ -754,7 +754,7 @@ class CandidateAgentTests(unittest.TestCase):
         context = CandidateRunContext(request, TimedCall(timeoutMs=2500), self.java, monotonic() + 2.0)
 
         async def run():
-            return await nodes._stream_model(
+            return await streaming._stream_model(
                 self.model, [AIMessage(content="x")], lambda _event: None, context, bind_tools=True,
             )
 
@@ -778,7 +778,7 @@ class CandidateCitationCaptureTests(unittest.TestCase):
             for index, result in enumerate(results)
         ]
         runtime = SimpleNamespace(context=SimpleNamespace(deadline_at=monotonic() + 120))
-        update = nodes.capture_tool_results_node({
+        update = candidate_results.capture_tool_results_node({
             "turn_messages": [assistant, *tool_messages],
             "kb_sources": kb_sources or [],
             "tool_observations": [],

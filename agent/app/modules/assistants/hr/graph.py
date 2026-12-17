@@ -2,16 +2,16 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from app.modules.assistants.hr import nodes
+from app.modules.assistants.hr import conversation_flow, nodes, search_flow
 from app.modules.assistants.hr.state import HrAgentState, HrRunContext
 from app.modules.assistants.schemas import HrIntent
 
 TERMINALS = {
     "CLARIFY": nodes.clarify_node,
     HrIntent.GENERAL_CHAT.value: nodes.general_chat_node,
-    "candidate_match": nodes.candidate_match_node,
-    "create_conversation": nodes.create_conversation_node,
-    "cancel": nodes.cancel_node,
+    "candidate_match": search_flow.candidate_match_node,
+    "create_conversation": conversation_flow.create_conversation_node,
+    "cancel": conversation_flow.cancel_node,
     "force_answer": nodes.force_answer_node,
 }
 
@@ -20,7 +20,7 @@ def next_node(state: HrAgentState) -> str:
     if state.get("force_answer"):
         return "force_answer"
     # 命中推荐序号时指代已经明确，不再追问。
-    if state["intent"] == HrIntent.START_CONVERSATION.value and nodes.ordinal_index(state["question"]) is not None:
+    if state["intent"] == HrIntent.START_CONVERSATION.value and conversation_flow.ordinal_index(state["question"]) is not None:
         return state["intent"]
     return "CLARIFY" if state["need_clarification"] else state["intent"]
 
@@ -28,7 +28,7 @@ def next_node(state: HrAgentState) -> str:
 def after_search(state: HrAgentState) -> str:
     if state.get("force_answer"):
         return "force_answer"
-    filters = sum(bool(state["slots"].get(key)) for key in nodes.CANDIDATE_FILTERS)
+    filters = sum(bool(state["slots"].get(key)) for key in search_flow.CANDIDATE_FILTERS)
     return "relax_search" if not state["found_candidates"] and filters > 1 else "candidate_match"
 
 
@@ -49,10 +49,10 @@ def build_hr_graph(checkpointer: BaseCheckpointSaver) -> CompiledStateGraph:
     for node_name, handler in TERMINALS.items():
         graph.add_node(node_name, handler)
         graph.add_edge(node_name, "save_turn")
-    graph.add_node("CANDIDATE_SEARCH", nodes.candidate_search_node)
-    graph.add_node("relax_search", nodes.relax_search_node)
-    graph.add_node("START_CONVERSATION", nodes.prepare_conversation_node)
-    graph.add_node("confirm_conversation", nodes.confirm_conversation_node)
+    graph.add_node("CANDIDATE_SEARCH", search_flow.candidate_search_node)
+    graph.add_node("relax_search", search_flow.relax_search_node)
+    graph.add_node("START_CONVERSATION", conversation_flow.prepare_conversation_node)
+    graph.add_node("confirm_conversation", conversation_flow.confirm_conversation_node)
     graph.add_conditional_edges("intent_router", next_node,
                                 ["CLARIFY", "GENERAL_CHAT", "CANDIDATE_SEARCH", "START_CONVERSATION", "force_answer"])
     graph.add_conditional_edges("CANDIDATE_SEARCH", after_search, ["relax_search", "candidate_match", "force_answer"])

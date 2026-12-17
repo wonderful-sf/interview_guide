@@ -3,7 +3,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 
-from app.modules.assistants.candidate import nodes
+from app.modules.assistants.candidate import interview_flow, nodes, results
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
 from app.modules.assistants.candidate.tools import TOOLS, handle_tool_error
 
@@ -13,11 +13,11 @@ def build_candidate_graph(checkpointer: BaseCheckpointSaver) -> CompiledStateGra
     graph.add_node("load_profile", nodes.load_profile_node)
     graph.add_node("agent_node", nodes.agent_node)
     graph.add_node("tool_node", ToolNode(TOOLS, messages_key="turn_messages", handle_tool_errors=handle_tool_error))
-    graph.add_node("capture_tool_results", nodes.capture_tool_results_node)
+    graph.add_node("capture_tool_results", results.capture_tool_results_node)
     graph.add_node("force_answer_node", nodes.force_answer_node)
-    graph.add_node("confirm_interview", nodes.confirm_interview_node)
-    graph.add_node("create_interview", nodes.create_interview_node)
-    graph.add_node("cancel", nodes.cancel_node)
+    graph.add_node("confirm_interview", interview_flow.confirm_interview_node)
+    graph.add_node("create_interview", interview_flow.create_interview_node)
+    graph.add_node("cancel", interview_flow.cancel_node)
     graph.add_node("finalize", nodes.finalize_node)
 
     graph.add_edge(START, "load_profile")

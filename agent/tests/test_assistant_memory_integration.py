@@ -16,6 +16,7 @@ from app.core import generation
 from app.core.model_client import TimedCall
 from app.main import app
 from app.modules.assistants import memory, router
+from app.modules.assistants.memory import context as memory_context, store as memory_store
 from app.modules.assistants.candidate import nodes as candidate_nodes
 from app.modules.assistants.hr import nodes as hr_nodes
 
@@ -105,7 +106,7 @@ class AssistantMemoryIntegrationTests(unittest.TestCase):
         self.store.aput.assert_not_awaited()
 
     def test_both_roles_recall_own_namespace_inject_and_schedule_redacted_fast_write(self):
-        with patch.object(memory, "memory_enabled", return_value=True):
+        with patch.object(memory_store, "memory_enabled", return_value=True):
             for role in ("candidate", "hr"):
                 self.stream(role)
                 self.assertIn("事务隔离是薄弱点", str(self.model.inputs))
@@ -122,7 +123,7 @@ class AssistantMemoryIntegrationTests(unittest.TestCase):
         self.assertEqual(3, self.tiers.count("fast"))  # HR routing and two extractors.
 
     def test_per_message_opt_out_clears_recalled_context_and_never_touches_store(self):
-        with patch.object(memory, "memory_enabled", return_value=True):
+        with patch.object(memory_store, "memory_enabled", return_value=True):
             self.stream(headers={"X-Assistant-Memory-Enabled": "false"})
         self.store.asearch.assert_not_awaited()
         self.store.aput.assert_not_awaited()
@@ -135,7 +136,7 @@ class AssistantMemoryIntegrationTests(unittest.TestCase):
         async def run():
             return await memory.recalled_context(request, "candidate", 1, "q",
                                                  enabled=True, timeout_seconds=0)
-        with patch.object(memory, "memory_enabled", return_value=True):
+        with patch.object(memory_store, "memory_enabled", return_value=True):
             self.assertEqual([], asyncio.run(run()))
         request.app.state.memory_store.asearch.assert_not_called()
 
@@ -191,9 +192,9 @@ class MemoryFailureAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         def trace(*args): yield {}
         with patch.object(router, "monotonic", side_effect=[100.6, 100.7]), \
              patch.object(router, "assistant_trace", trace), \
-             patch.object(memory, "recalled_context", new=AsyncMock(return_value=[])) as recall, \
-             patch.object(memory, "compress_turns", new=AsyncMock(return_value={"history": [], "conversation_summary": ""})) as compress, \
-             patch.object(memory, "schedule_memory_write"):
+             patch.object(router.memory, "recalled_context", new=AsyncMock(return_value=[])) as recall, \
+             patch.object(router.memory, "compress_turns", new=AsyncMock(return_value={"history": [], "conversation_summary": ""})) as compress, \
+             patch.object(router.memory, "schedule_memory_write"):
             frames = [item async for item in router.assistant_events(request, options, turn, router.CANDIDATE, 101.0)]
         self.assertTrue(frames)
         self.assertAlmostEqual(0.4, recall.await_args.kwargs["timeout_seconds"])
@@ -211,14 +212,14 @@ class MemoryFailureAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, *_args): return False
             async def execute(self, sql):
                 return Mock(fetchone=AsyncMock(return_value={"v": 3 if "store_migrations" in sql else 2}))
-        with patch.object(memory, "memory_enabled", return_value=True), \
-             patch.object(memory, "database_configured", return_value=True), \
+        with patch.object(memory_store, "memory_enabled", return_value=True), \
+             patch.object(memory_store, "database_configured", return_value=True), \
              patch("app.modules.providers.repository.default_embedding", return_value=Mock()), \
-             patch.object(memory.httpx, "Client", return_value=sync), \
-             patch.object(memory.httpx, "AsyncClient", return_value=async_client), \
-             patch.object(memory, "OpenAIEmbeddings") as embeddings, \
-             patch.object(memory, "async_connection", side_effect=lambda: _memory_connection(CheckConnection())), \
-             patch.object(memory.AsyncPostgresStore, "from_conn_string", return_value=store) as factory:
+             patch.object(memory_store.httpx, "Client", return_value=sync), \
+             patch.object(memory_store.httpx, "AsyncClient", return_value=async_client), \
+             patch.object(memory_store, "OpenAIEmbeddings") as embeddings, \
+             patch.object(memory_store, "async_connection", side_effect=lambda: _memory_connection(CheckConnection())), \
+             patch.object(memory_store.AsyncPostgresStore, "from_conn_string", return_value=store) as factory:
             with self.assertRaisesRegex(RuntimeError, "consumer"):
                 async with memory.open_memory_store() as opened:
                     self.assertIs(opened, store)
@@ -237,9 +238,9 @@ class MemoryFailureAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         store = Mock(asearch=AsyncMock(side_effect=RuntimeError("PII13812345678 key-secret")),
                      aput=AsyncMock(side_effect=RuntimeError("key-secret")))
         request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(memory_store=store, memory_tasks=set())))
-        with patch.object(memory, "memory_enabled", return_value=True), \
+        with patch.object(memory_store, "memory_enabled", return_value=True), \
              patch.object(generation, "structured_result", new=AsyncMock(return_value=memory.MemoryFacts(facts=["事实"]))), \
-             self.assertLogs(memory.logger, level="WARNING") as logs:
+             self.assertLogs(memory_store.logger, level="WARNING") as logs:
             self.assertEqual([], await memory.recalled_context(request, "candidate", 17, "query"))
             task = memory.schedule_memory_write(request, TimedCall(timeoutMs=1000), "candidate", 17, "事实")
             await task
@@ -253,7 +254,7 @@ class MemoryFailureAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     AIMessage(content="", tool_calls=[{"name": "tool", "args": {"q": "电话13812345678"}, "id": "c"}]),
                     ToolMessage(content="工具结果 " * 2000, tool_call_id="c"), HumanMessage(content="继续")]
         with patch.dict("os.environ", {"AI_ASSISTANT_CONTEXT_TOKENS": "512"}), \
-             patch.object(memory, "_summarize", new=AsyncMock(return_value="工具事实摘要")) as summarize:
+             patch.object(memory_context, "_summarize", new=AsyncMock(return_value="工具事实摘要")) as summarize:
             bounded = await memory.bounded_model_context(None, TimedCall(timeoutMs=1000), messages)
         self.assertLessEqual(memory.count_tokens(bounded), 512)
         self.assertEqual(messages[0].content, bounded[0].content)
@@ -267,13 +268,13 @@ class MemoryFailureAndLifecycleTests(unittest.IsolatedAsyncioTestCase):
         sync.__exit__ = Mock(return_value=False)
         async_client.__aenter__ = AsyncMock(return_value=async_client)
         async_client.__aexit__ = AsyncMock(return_value=False)
-        with patch.object(memory, "memory_enabled", return_value=True), \
-             patch.object(memory, "database_configured", return_value=True), \
+        with patch.object(memory_store, "memory_enabled", return_value=True), \
+             patch.object(memory_store, "database_configured", return_value=True), \
              patch("app.modules.providers.repository.default_embedding", return_value=Mock()), \
-             patch.object(memory.httpx, "Client", return_value=sync), \
-             patch.object(memory.httpx, "AsyncClient", return_value=async_client), \
-             patch.object(memory, "OpenAIEmbeddings", side_effect=RuntimeError("initialization")), \
-             self.assertLogs(memory.logger, level="WARNING"):
+             patch.object(memory_store.httpx, "Client", return_value=sync), \
+             patch.object(memory_store.httpx, "AsyncClient", return_value=async_client), \
+             patch.object(memory_store, "OpenAIEmbeddings", side_effect=RuntimeError("initialization")), \
+             self.assertLogs(memory_store.logger, level="WARNING"):
             async with memory.open_memory_store() as opened:
                 self.assertIsNone(opened)
                 sync.__exit__.assert_called_once()

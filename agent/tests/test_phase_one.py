@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.core.model_client import ModelConnection
 from app.main import app
-from app.modules.providers import repository
+from app.modules.providers import repository, chat_repository
 from app.modules.providers.schemas import ProviderCreate
 
 FIXTURE = Path(__file__).resolve().parents[2] / "contracts/ai/examples/resume-analysis-response.json"

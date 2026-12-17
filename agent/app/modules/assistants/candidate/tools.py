@@ -228,7 +228,7 @@ async def search_knowledge_base(
                     timeoutMs=remaining_options(runtime.context).timeout_ms),
         history=runtime.state.get("history", [])[-10:],
     )
-    from app.modules.assistants.candidate.nodes import knowledge_source
+    from app.modules.assistants.candidate.results import knowledge_source
 
     existing_ids = [source["chunkId"] for source in runtime.state.get("kb_sources", []) if source.get("chunkId")]
     source_ids = list(dict.fromkeys(existing_ids))

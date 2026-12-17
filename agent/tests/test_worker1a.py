@@ -12,6 +12,7 @@ from app.core import database, generation, tracing
 from app.core.model_client import TimedCall
 from app import main
 from app.modules.providers import repository
+from app.modules.providers import store as provider_store
 
 
 class Score(BaseModel):
@@ -220,24 +221,24 @@ class MainLifespanTests(unittest.IsolatedAsyncioTestCase):
 
 class ProviderCacheTests(unittest.TestCase):
     def setUp(self):
-        repository._invalidate_cache()
+        provider_store._invalidate_cache()
 
     def tearDown(self):
-        repository._invalidate_cache()
+        provider_store._invalidate_cache()
 
     def test_short_ttl_caches_then_expires(self):
         load = MagicMock(side_effect=["first", "second"])
-        with patch.object(repository, "monotonic", side_effect=[0, 0, 0, 3, 3]):
-            self.assertEqual(repository._cached("x", load), "first")
-            self.assertEqual(repository._cached("x", load), "first")
-            self.assertEqual(repository._cached("x", load), "second")
+        with patch.object(provider_store, "monotonic", side_effect=[0, 0, 0, 3, 3]):
+            self.assertEqual(provider_store._cached("x", load), "first")
+            self.assertEqual(provider_store._cached("x", load), "first")
+            self.assertEqual(provider_store._cached("x", load), "second")
         self.assertEqual(load.call_count, 2)
 
     def test_settings_write_invalidates_cached_provider_values(self):
-        repository._cached("write-test", lambda: "stale")
+        provider_store._cached("write-test", lambda: "stale")
         fake_connection = MagicMock()
         fake_connection.__enter__.return_value = fake_connection
-        with patch.object(repository, "connect", return_value=fake_connection):
-            with repository.settings(write=True):
+        with patch.object(provider_store, "connect", return_value=fake_connection):
+            with provider_store.settings(write=True):
                 pass
-        self.assertNotIn("write-test", repository._cache)
+        self.assertNotIn("write-test", provider_store._cache)

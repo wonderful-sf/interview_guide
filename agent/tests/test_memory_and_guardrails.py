@@ -14,7 +14,9 @@ from app.core.guardrails import filter_entity_ids, redact_pii, redact_value, val
 from app.modules.providers.schemas import RoutingSettings
 from app.core.model_client import EmbeddingConnection, ModelConnection, RoutedChatModel, TimedCall
 from app.modules.assistants import memory
+from app.modules.assistants.memory import context as memory_context, store as memory_store
 from app.modules.providers import repository
+from app.modules.providers import chat_repository, store as provider_store
 
 
 @asynccontextmanager
@@ -57,24 +59,24 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(expected, memory.context_token_budget())
 
     async def test_disabled_lifecycle_never_queries_database_or_provider(self):
-        with patch.object(memory, "memory_enabled", return_value=False), \
-             patch.object(memory, "database_configured", side_effect=AssertionError("DB config")), \
+        with patch.object(memory_store, "memory_enabled", return_value=False), \
+             patch.object(memory_store, "database_configured", side_effect=AssertionError("DB config")), \
              patch.object(repository, "default_embedding", side_effect=AssertionError("provider query")):
             async with memory.open_memory_store() as store:
                 self.assertIsNone(store)
 
     async def test_configured_fast_and_fallback_and_default_roles(self):
-        self.addCleanup(repository._invalidate_cache)
-        repository._invalidate_cache()
-        with patch.object(repository, "enabled", return_value=True), \
-             patch.object(repository, "_database_ready", return_value=True), \
-             patch.object(repository, "routing_settings", return_value=RoutingSettings(
+        self.addCleanup(provider_store._invalidate_cache)
+        provider_store._invalidate_cache()
+        with patch.object(provider_store, "enabled", return_value=True), \
+             patch.object(chat_repository, "_database_ready", return_value=True), \
+             patch.object(chat_repository, "routing_settings", return_value=RoutingSettings(
                  fastChatProviderId="fast", fallbackChatProviderId="backup")), \
-             patch.object(repository, "selected_chat", side_effect=lambda key: key), \
-             patch.object(repository, "default_chat", return_value="strong"):
-            self.assertEqual("fast", repository.routed_chat("fast"))
-            self.assertEqual("strong", repository.routed_chat("strong"))
-            self.assertEqual("backup", repository.fallback_chat())
+             patch.object(chat_repository, "selected_chat", side_effect=lambda key: key), \
+             patch.object(chat_repository, "default_chat", return_value="strong"):
+            self.assertEqual("fast", chat_repository.routed_chat("fast"))
+            self.assertEqual("strong", chat_repository.routed_chat("strong"))
+            self.assertEqual("backup", chat_repository.fallback_chat())
 
     async def test_namespace_is_role_and_account_scoped(self):
         self.assertEqual(("candidate", "42"), memory.namespace("CANDIDATE", 42))
@@ -111,7 +113,7 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
         retained, summary = await memory.compress_history(messages, token_budget=300, summarizer=summarizer)
         summarizer.assert_awaited_once()
         self.assertIn("薪资底线", summary)
-        self.assertLessEqual(memory.count_tokens(retained) + len(memory._ENCODING.encode(summary)), 300)
+        self.assertLessEqual(memory.count_tokens(retained) + len(memory_context._ENCODING.encode(summary)), 300)
 
     async def test_over_budget_without_summarizer_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -147,13 +149,13 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
         store = Mock()
         store.__aenter__ = AsyncMock(return_value=store)
         store.__aexit__ = AsyncMock(return_value=False)
-        with patch.object(memory, "memory_enabled", return_value=True), \
-             patch.object(memory, "database_configured", return_value=True), \
+        with patch.object(memory_store, "memory_enabled", return_value=True), \
+             patch.object(memory_store, "database_configured", return_value=True), \
              patch.object(repository, "default_embedding", return_value=Mock(
                  base_url="https://example.invalid/v1", model="test", api_key="secret")), \
-             patch.object(memory, "async_connection", side_effect=lambda: _connection_scope(CheckConnection())) as db_connect, \
-             patch.object(memory.AsyncPostgresStore, "from_conn_string") as factory, \
-             patch.object(memory.AsyncPostgresStore, "setup", new=AsyncMock(side_effect=AssertionError("DDL"))):
+             patch.object(memory_store, "async_connection", side_effect=lambda: _connection_scope(CheckConnection())) as db_connect, \
+             patch.object(memory_store.AsyncPostgresStore, "from_conn_string") as factory, \
+             patch.object(memory_store.AsyncPostgresStore, "setup", new=AsyncMock(side_effect=AssertionError("DDL"))):
             class CheckConnection:
                 async def __aenter__(self): return self
                 async def __aexit__(self, *_args): return False
@@ -164,16 +166,16 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
                 async with memory.open_memory_store() as opened:
                     self.assertIs(opened, store)
                     raise RuntimeError("consumer failure")
-            memory.AsyncPostgresStore.setup.assert_not_awaited()
+            memory_store.AsyncPostgresStore.setup.assert_not_awaited()
             store.__aexit__.assert_awaited_once()
 
     async def test_provider_routing_is_noop_without_database_pool(self):
-        with patch.object(repository, "enabled", return_value=True), \
+        with patch.object(provider_store, "enabled", return_value=True), \
              patch("app.core.database._sync_pool", None):
-            self.assertIsNone(repository.fallback_chat())
-            self.assertIsNone(repository.routing_settings().fastChatProviderId)
-            with patch.object(repository, "default_chat", return_value="default"):
-                self.assertEqual("default", repository.routed_chat("fast"))
+            self.assertIsNone(chat_repository.fallback_chat())
+            self.assertIsNone(chat_repository.routing_settings().fastChatProviderId)
+            with patch.object(chat_repository, "default_chat", return_value="default"):
+                self.assertEqual("default", chat_repository.routed_chat("fast"))
 
 
 class _DeterministicEmbeddings(Embeddings):
@@ -195,13 +197,13 @@ class PostgresStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
         account = int(uuid.uuid4().hex[:12], 16)
         ns = ("candidate", str(account))
         keys = []
-        with patch.object(memory, "memory_enabled", return_value=True), \
-             patch.object(memory, "database_configured", return_value=True), \
-             patch.object(memory, "connection_info", return_value=dsn), \
+        with patch.object(memory_store, "memory_enabled", return_value=True), \
+             patch.object(memory_store, "database_configured", return_value=True), \
+             patch.object(memory_store, "connection_info", return_value=dsn), \
              patch.object(repository, "default_embedding", return_value=Mock(
                  base_url="https://example.invalid/v1", model="mock-1024", api_key="mock-only")), \
-             patch.object(memory, "OpenAIEmbeddings", return_value=_DeterministicEmbeddings()), \
-             patch.object(memory.AsyncPostgresStore, "setup", new=AsyncMock(side_effect=AssertionError("runtime DDL"))):
+             patch.object(memory_store, "OpenAIEmbeddings", return_value=_DeterministicEmbeddings()), \
+             patch.object(memory_store.AsyncPostgresStore, "setup", new=AsyncMock(side_effect=AssertionError("runtime DDL"))):
             async with memory.open_memory_store() as store:
                 self.assertIsNotNone(store, "Must open the existing Flyway V34 schema")
                 try:
@@ -221,7 +223,7 @@ class PostgresStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     for key in keys:
                         await store.adelete(ns, key)
-            memory.AsyncPostgresStore.setup.assert_not_awaited()
+            memory_store.AsyncPostgresStore.setup.assert_not_awaited()
 
 
 

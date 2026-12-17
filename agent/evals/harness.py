@@ -20,7 +20,7 @@ from app.modules.assistants.candidate import nodes
 from app.modules.assistants.candidate.state import CandidateRunContext
 from app.modules.knowledgebase import rag_graph, vectors
 from app.modules.knowledgebase.vector_schemas import VectorChunks
-from app.modules.providers import repository
+from app.modules.providers import chat_repository, repository, store
 from app.modules.providers.schemas import RoutingSettings
 from evals.dataset import Scenario
 from evals.fixtures import Corpus, FixtureJavaClient, toy_embedding
@@ -177,15 +177,21 @@ class EvaluationHarness:
             return AuditModel(raw, request.logs, connection.model)
 
         stack.enter_context(patch.object(repository, "enabled", return_value=True))
-        stack.enter_context(patch.object(repository, "_database_ready", return_value=True))
+        stack.enter_context(patch.object(chat_repository, "enabled", return_value=True))
+        stack.enter_context(patch.object(chat_repository, "_database_ready", return_value=True))
         fast_id = ("eval-fast" if self.routing == "tiered" and (self.mode == "mock" or (self.live and self.live.fast))
                    else None)
         stack.enter_context(patch.object(repository, "routing_settings", return_value=RoutingSettings(
             fastChatProviderId=fast_id)))
-        stack.enter_context(patch.object(repository, "_cached", side_effect=lambda _key, loader: loader()))
+        stack.enter_context(patch.object(chat_repository, "routing_settings", return_value=RoutingSettings(
+            fastChatProviderId=fast_id)))
+        stack.enter_context(patch.object(chat_repository, "_cached", side_effect=lambda _key, loader: loader()))
         stack.enter_context(patch.object(repository, "selected_chat", return_value=fast))
         stack.enter_context(patch.object(repository, "default_chat", return_value=strong))
         stack.enter_context(patch.object(repository, "fallback_chat", return_value=None))
+        stack.enter_context(patch.object(chat_repository, "selected_chat", return_value=fast))
+        stack.enter_context(patch.object(chat_repository, "default_chat", return_value=strong))
+        stack.enter_context(patch.object(chat_repository, "fallback_chat", return_value=None))
         stack.enter_context(patch.object(model_client, "_chat_client", new=client))
         stack.enter_context(patch.object(nodes, "chat_model", new=model_client.chat_model))
         stack.enter_context(patch.object(generation, "chat_model", new=model_client.chat_model))

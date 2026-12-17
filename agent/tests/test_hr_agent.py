@@ -13,7 +13,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.core import generation
 from app.main import app
-from app.modules.assistants.hr import nodes
+from app.modules.assistants.hr import conversation_flow, flow_support, nodes, search_flow
 from app.modules.assistants.java_client import JavaAssistantClient
 from app.modules.assistants.schemas import (
     CandidateMatch, CandidateMatches, CandidateSummary, GreetingDraft, HrContext, HrConversationRequest,
@@ -39,10 +39,10 @@ class LocalModel(RunnableLambda):
 
     def route_answer(self, messages):
         system = messages[0].content
-        if system.startswith(nodes.MATCH_SYSTEM):
+        if system.startswith(search_flow.MATCH_SYSTEM):
             self.match_inputs.append(messages)
             return AIMessage(content=json.dumps({"recommendations": self.matches}))
-        if system.startswith(nodes.GREETING_SYSTEM):
+        if system.startswith(conversation_flow.GREETING_SYSTEM):
             self.greeting_inputs.append(messages)
             return AIMessage(content=json.dumps({"greeting": self.greeting}))
         self.route_inputs.append(messages)
@@ -69,6 +69,7 @@ class HrGraphTests(unittest.TestCase):
 
         self.enterContext(patch.object(generation, "chat_model", model_for_request))
         self.enterContext(patch.object(nodes, "chat_model", model_for_request))
+        self.enterContext(patch.object(flow_support, "chat_model", model_for_request))
         self.enterContext(patch.object(app.state, "checkpoint_saver_override", self.saver, create=True))
         self.client = self.enterContext(TestClient(app))
         self.enterContext(patch.object(app.state, "java_assistant_client", self.java))
@@ -96,9 +97,9 @@ class HrGraphTests(unittest.TestCase):
     def test_force_answer_threshold_is_fifteen_seconds(self):
         context = HrRunContext(request=None, options=TimedCall(timeoutMs=60000),
                                java_client=None, deadline_at=100.0)
-        with patch.object(nodes, "monotonic", return_value=84.999):
+        with patch.object(flow_support, "monotonic", return_value=84.999):
             self.assertFalse(nodes.near_deadline(context))
-        with patch.object(nodes, "monotonic", return_value=85.0):
+        with patch.object(flow_support, "monotonic", return_value=85.0):
             self.assertTrue(nodes.near_deadline(context))
 
     def test_streams_general_chat_with_published_jobs_and_checkpoints_turn(self):
@@ -449,10 +450,10 @@ class HrGraphTests(unittest.TestCase):
 
     def test_hr_job_and_candidate_ordinals_do_not_cross_match(self):
         # HR 侧只解析候选人序号，「第2个岗位」「第一个方向」都不能命中。
-        self.assertIsNone(nodes.ordinal_index("帮我用第2个岗位联系候选人101"))
-        self.assertIsNone(nodes.ordinal_index("第一个方向想练 Spring"))
-        self.assertEqual(nodes.ordinal_index("联系第2个候选人"), 2)
-        self.assertEqual(nodes.ordinal_index("第一个"), 1)
+        self.assertIsNone(conversation_flow.ordinal_index("帮我用第2个岗位联系候选人101"))
+        self.assertIsNone(conversation_flow.ordinal_index("第一个方向想练 Spring"))
+        self.assertEqual(conversation_flow.ordinal_index("联系第2个候选人"), 2)
+        self.assertEqual(conversation_flow.ordinal_index("第一个"), 1)
 
     def test_job_ordinal_does_not_override_model_candidate_id(self):
         self.java.get_hr_context.return_value = HrContext(published_jobs=[self.job(9), self.job(21, "Go 后端")])
