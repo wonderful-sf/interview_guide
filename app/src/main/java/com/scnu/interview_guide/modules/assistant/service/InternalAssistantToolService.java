@@ -140,13 +140,13 @@ public class InternalAssistantToolService {
         if (!suggestions.isArray()) return List.of();
         List<String> summaries = new ArrayList<>();
         for (JsonNode suggestion : suggestions) {
-            if (suggestion.isTextual()) {
-                summaries.add(suggestion.asText());
+            if (suggestion.isString()) {
+                summaries.add(suggestion.asString());
             } else if (suggestion.isObject()) {
-                String priority = clean(suggestion.path("priority").asText(null), 20);
-                String category = clean(suggestion.path("category").asText(null), 40);
-                String issue = clean(suggestion.path("issue").asText(null), 80);
-                String recommendation = clean(suggestion.path("recommendation").asText(null), 100);
+                String priority = clean(suggestion.path("priority").asString(null), 20);
+                String category = clean(suggestion.path("category").asString(null), 40);
+                String issue = clean(suggestion.path("issue").asString(null), 80);
+                String recommendation = clean(suggestion.path("recommendation").asString(null), 100);
                 StringBuilder summary = new StringBuilder();
                 if (priority != null) summary.append('[').append(priority).append(']');
                 if (category != null) summary.append('[').append(category).append(']');

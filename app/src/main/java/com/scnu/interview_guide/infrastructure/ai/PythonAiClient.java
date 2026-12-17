@@ -17,7 +17,6 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.JsonNode;
 
@@ -354,7 +353,7 @@ public class PythonAiClient {
                 default -> null;
             };
             if (error == null) return new BusinessException(ErrorCode.PROVIDER_CONFIG_READ_FAILED);
-            String message = detail.path("message").asText();
+            String message = detail.path("message").asString();
             if (message.isBlank() || message.length() > 160) return new BusinessException(error);
             return new BusinessException(error, message);
         } catch (RuntimeException error) {

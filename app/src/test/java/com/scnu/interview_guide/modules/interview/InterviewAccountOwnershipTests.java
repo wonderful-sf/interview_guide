@@ -1,7 +1,7 @@
 package com.scnu.interview_guide.modules.interview;
 
 import com.scnu.interview_guide.common.exception.BusinessException;
-import com.scnu.interview_guide.common.exception.ErrorCode;
+
 import com.scnu.interview_guide.modules.interview.dto.CreateInterviewRequest;
 import com.scnu.interview_guide.modules.interview.dto.InterviewQuestionDTO;
 import com.scnu.interview_guide.modules.interview.entity.InterviewSessionEntity;

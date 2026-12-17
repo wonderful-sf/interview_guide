@@ -2,7 +2,6 @@ package com.scnu.interview_guide.modules.interview.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.common.exception.*;
 import com.scnu.interview_guide.infrastructure.redis.InterviewSessionCache;
