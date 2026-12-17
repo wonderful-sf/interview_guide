@@ -105,7 +105,7 @@ async def _stream_model(
         if accumulated is None:
             raise HTTPException(status_code=502, detail="模型未返回有效回复")
         parsed = message_chunk_to_message(accumulated) if isinstance(accumulated, AIMessageChunk) else accumulated
-        # Preserve and redact malformed call details for the bounded repair decision.
+        # 保留并脱敏格式错误的调用详情，用于有限修复判断。
         parsed = redact_value(parsed)
         return parsed, "".join(answer_parts), answer_parts
 
@@ -118,7 +118,7 @@ async def _stream_model(
                 f"上次工具调用格式无效（工具：{names[:240]}）。请严格使用合法 JSON 重新发起工具调用，"
                 "所有键名和字符串值都必须使用双引号；也可以直接用中文回答。"
             ))
-            # Never include the malformed AI message: compatible APIs require matching ToolMessages.
+            # 不携带格式错误的 AI 消息；兼容接口要求工具调用与 ToolMessage 匹配。
             message, answer, answer_parts = await consume([*messages, repair])
         if not message.tool_calls and not answer.strip():
             raise HTTPException(status_code=502, detail="模型未返回有效回复")
@@ -136,7 +136,7 @@ async def _stream_model(
 
 
 def guarded_answer(text: str, state: dict) -> str:
-    """Only trusted tool results may introduce entity IDs and knowledge citations."""
+    """实体 ID 和知识引用只能来自可信工具结果。"""
     job_ids = {item.get("id") for field in ("found_jobs", "last_recommended_jobs", "published_jobs")
                for item in state.get(field, [])} - {None}
     job_ids.update(state.get("viewed_job_ids", []))
@@ -234,8 +234,7 @@ def capture_tool_results_node(
     def next_source_ref() -> int | None:
         return next((index for index in range(1, 13) if index not in used_refs), None)
 
-    # Existing refs are authoritative. Reserve them first so a newly returned
-    # chunk cannot take a number that belongs to a source from an earlier step.
+    # 已有引用编号优先保留，避免新片段占用先前来源的编号。
     pending_existing = []
     for source in state.get("kb_sources", []):
         chunk_id = str(source.get("chunkId") or "")

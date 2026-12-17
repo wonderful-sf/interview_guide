@@ -13,7 +13,7 @@ class ResumeAnalysisRequest(TimedCall):
     @classmethod
     def validate_resume_text(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("Resume text is required")
+            raise ValueError("简历文本不能为空")
         return value
 
 

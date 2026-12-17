@@ -245,7 +245,7 @@ async def _rerank(request: Request, query: str, chunks: VectorChunks, top_k: int
             if type(index) is int and 0 <= index < len(chunks.chunks) and math.isfinite(score):
                 ranked[index] = max(ranked.get(index, -math.inf), score)
         if len(ranked) < min(top_k, len(chunks.chunks)):
-            raise ValueError("Invalid rerank result count")
+            raise ValueError("精排结果数量无效")
         ordered = sorted(ranked, key=lambda index: (-ranked[index], index))[:top_k]
         return VectorChunks(chunks=[chunks.chunks[index].model_copy(update={"score": ranked[index]})
                                     for index in ordered])
@@ -253,7 +253,7 @@ async def _rerank(request: Request, query: str, chunks: VectorChunks, top_k: int
         # 供应商异常可能包含请求头/响应正文，不记录异常文本与 traceback。
         response = getattr(error, "response", None)
         status = getattr(response, "status_code", None)
-        log.warning("Knowledge rerank failed; using RRF results (type=%s, status=%s)",
+        log.warning("知识库精排失败，改用 RRF 结果（type=%s, status=%s）",
                     type(error).__name__, status if isinstance(status, int) else "unknown")
         return VectorChunks(chunks=chunks.chunks[:top_k])
 
@@ -265,10 +265,10 @@ async def write_batch(request: Request, options: VectorBatch) -> StoredChunks:
             await to_thread(_write_batch, options, embeddings)
             return StoredChunks(chunkCount=len(options.chunks))
     except (TimeoutError, APITimeoutError) as error:
-        log.exception("Knowledge vector operation failed")
+        log.exception("知识库向量操作失败")
         raise HTTPException(status_code=504, detail="向量化超时") from error
     except (OpenAIError, psycopg.Error) as error:
-        log.exception("Knowledge vector operation failed")
+        log.exception("知识库向量操作失败")
         raise HTTPException(status_code=502, detail="向量化或存储失败") from error
 
 
@@ -284,8 +284,8 @@ async def search(request: Request, options: VectorQuery) -> VectorChunks:
                 return VectorChunks(chunks=hits.chunks[:options.topK])
             return await _rerank(request, options.query, hits, options.topK, remaining)
     except (TimeoutError, APITimeoutError) as error:
-        log.exception("Knowledge vector operation failed")
+        log.exception("知识库向量操作失败")
         raise HTTPException(status_code=504, detail="向量检索超时") from error
     except (OpenAIError, psycopg.Error) as error:
-        log.exception("Knowledge vector operation failed")
+        log.exception("知识库向量操作失败")
         raise HTTPException(status_code=502, detail="向量检索失败") from error

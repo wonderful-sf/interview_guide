@@ -1,7 +1,7 @@
-"""Deterministic prompt-driven model double and auditable live model wrapper.
+"""确定性的提示词驱动模型替身，以及可审计的真实模型包装器。
 
-Neither class imports golden cases or their expectations. The double interprets
-questions and tool observations. It cannot answer a fact missing from its input.
+两个类都不会读取金丝雀用例或其预期。模型替身只根据问题和工具观测作答，
+无法回答输入中缺失的事实。
 """
 import json
 import re

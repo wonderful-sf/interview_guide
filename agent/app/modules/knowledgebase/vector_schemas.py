@@ -22,7 +22,7 @@ class SplitRequest(BaseModel):
     @model_validator(mode="after")
     def validate_overlap(self) -> "SplitRequest":
         if self.chunkOverlap >= self.chunkSize:
-            raise ValueError("chunkOverlap must be smaller than chunkSize")
+            raise ValueError("chunkOverlap 必须小于 chunkSize")
         return self
 
 

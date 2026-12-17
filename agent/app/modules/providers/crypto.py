@@ -32,11 +32,11 @@ def _master_key(create: bool) -> bytes:
                     file.write(os.urandom(32))
         key = path.read_bytes()
         if len(key) != 32:
-            raise EncryptionError("Invalid model encryption key size")
+            raise EncryptionError("模型加密密钥长度无效")
         return key
     except OSError as error:
-        log.exception("Model credential operation failed")
-        raise EncryptionError("Unable to read model encryption key") from error
+        log.exception("模型凭据处理失败")
+        raise EncryptionError("无法读取模型加密密钥") from error
 
 
 def encrypt(value: str, *, create_key: bool) -> tuple[str, str]:
@@ -51,5 +51,5 @@ def decrypt(nonce: str, ciphertext: str) -> str:
             base64.b64decode(nonce, validate=True), base64.b64decode(ciphertext, validate=True), None
         ).decode("utf-8")
     except (InvalidTag, ValueError) as error:
-        log.exception("Model credential operation failed")
-        raise EncryptionError("Unable to decrypt model key") from error
+        log.exception("模型凭据处理失败")
+        raise EncryptionError("无法解密模型密钥") from error

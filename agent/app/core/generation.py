@@ -35,34 +35,34 @@ async def generation_timeout(options: TimedCall):
         async with timeout(options.timeout_seconds):
             yield
     except (TimeoutError, APITimeoutError) as error:
-        log.exception("Model generation timed out")
+        log.exception("模型生成超时")
         raise HTTPException(status_code=504, detail="模型调用超时") from error
     except OutputParserException as error:
-        log.exception("Model returned invalid structured output")
+        log.exception("模型返回的结构化结果无效")
         raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from error
     except ValidationError as error:
-        log.exception("Model returned invalid structured output")
-        parser_error = OutputParserException("Model returned invalid structured output")
+        log.exception("模型返回的结构化结果无效")
+        parser_error = OutputParserException("模型返回的结构化结果无效")
         parser_error.__cause__ = error
         raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from parser_error
     except ValueError as error:
-        log.exception("Model returned an invalid result")
+        log.exception("模型返回的结果无效")
         raise HTTPException(status_code=502, detail="模型返回的结构化结果无效") from error
     except httpx.TimeoutException as error:
-        log.exception("Model HTTP request timed out")
+        log.exception("模型 HTTP 请求超时")
         raise HTTPException(status_code=504, detail="模型调用超时") from error
     except httpx.HTTPError as error:
-        log.exception("Model HTTP request failed")
+        log.exception("模型 HTTP 请求失败")
         raise HTTPException(status_code=502, detail="模型调用失败") from error
     except OpenAIError as error:
-        log.exception("Model generation failed")
+        log.exception("模型生成失败")
         raise HTTPException(status_code=502, detail="模型调用失败") from error
 
 
 async def model_for_tier(request: Request, options: TimedCall, tier: Literal["fast", "strong"] = "strong"):
-    """Resolve a tier while retaining support for legacy injected two-argument factories."""
+    """解析模型档位，并兼容旧版双参数工厂。"""
     if tier not in {"fast", "strong"}:
-        raise ValueError("Unknown model tier")
+        raise ValueError("模型档位无效")
     parameters = signature(chat_model).parameters
     if tier == "fast" and ("tier" in parameters or any(
             item.kind == Parameter.VAR_KEYWORD for item in parameters.values())):
@@ -159,10 +159,10 @@ async def _correct_once(
         corrected = await runnable.ainvoke(correction_messages)
         return _parse_structured_result(corrected, parser, response_model)
     except ValidationError as error:
-        raise OutputParserException("Model returned invalid structured output after correction") from error
+        raise OutputParserException("修正后模型返回的结构化结果仍无效") from error
     except OutputParserException as error:
         raise OutputParserException(
-            "Model returned invalid structured output after correction",
+            "修正后模型返回的结构化结果仍无效",
             llm_output=error.llm_output,
             observation=error.observation or str(error),
         ) from error
@@ -186,12 +186,12 @@ def _parse_structured_result(result, parser: PydanticOutputParser, response_mode
         raw = result["raw"]
         parsing_error = result["parsing_error"]
         try:
-            # The native parser can reject otherwise usable JSON, such as a fenced response.
+            # 原生解析器可能拒绝可用的 JSON，例如带代码围栏的响应。
             return parser.invoke(raw)
         except (OutputParserException, ValidationError) as error:
             raw_content = getattr(raw, "content", raw)
             parser_error = OutputParserException(
-                "Model returned invalid structured output",
+                "模型返回的结构化结果无效",
                 llm_output=raw_content if isinstance(raw_content, str) else str(raw_content),
                 observation=str(parsing_error or error),
             )

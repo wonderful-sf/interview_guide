@@ -63,7 +63,7 @@ def _lock(session_id):
 
 @asynccontextmanager
 async def _session_lock(session_id):
-    """Serialize mutations for one interview within this worker."""
+    """在当前工作进程内串行处理同一场面试的修改。"""
     async with _lock(session_id):
         yield
 
@@ -129,7 +129,7 @@ def _remember_report(request, session_id, account_id, report):
                             await store.aput(owner, key, {"text": f"模拟面试暴露的薄弱考点：{text}。复习建议：{advice}",
                                                          "source": "adaptive_interview", "session_id": session_id})
         except Exception as error:
-            log.warning("Optional interview memory write unavailable (%s)", type(error).__name__)
+            log.warning("可选面试记忆写入失败（%s）", type(error).__name__)
     task = asyncio.create_task(write(), name=f"interview-memory-write-{session_id}")
     tasks.add(task)
     task.add_done_callback(tasks.discard)
@@ -202,7 +202,7 @@ async def _run(request, payload, creating=False):
         yield _event("error", {"message": error.detail if isinstance(error.detail, str) else "动态面试处理失败",
                                "status": error.status_code})
     except Exception:
-        log.exception("Adaptive interview stream failed")
+        log.exception("自适应面试流式请求失败")
         yield _event("error", {"message": "动态面试处理失败，请重试原回答"})
 
 

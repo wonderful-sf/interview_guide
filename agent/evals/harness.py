@@ -1,4 +1,4 @@
-"""Run the real production graph, ToolNode, CRAG graph, and guardrails."""
+"""运行生产图、ToolNode、CRAG 图和安全校验。"""
 import json
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -123,8 +123,7 @@ class EvaluationHarness:
             patch.object(rag_graph, "structured_result", new=self.grade_documents),
         ]
     async def rewrite(self, scenario, request):
-        # Share the actual rewrite node, including fast routing and fallback,
-        # so the retrieval ablation does not also change the rewrite model.
+        # 复用实际改写节点及其快速路由和回退逻辑，避免检索消融同时改变改写模型。
         options = rag_graph.VectorQuery(query=scenario.question, kbIds=[7],
                                         topK=6, minScore=0.0, timeoutMs=30_000)
         context = rag_graph.CragContext(request, options, monotonic() + 30)

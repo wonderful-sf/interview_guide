@@ -42,7 +42,7 @@ class DatabasePoolTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(conn, "async-connection")
             sync.close.assert_called_once()
             async_pool.close.assert_awaited_once()
-        with self.assertRaisesRegex(RuntimeError, "not open"):
+        with self.assertRaisesRegex(RuntimeError, "同步连接池尚未打开"):
             with database.connect():
                 pass
 

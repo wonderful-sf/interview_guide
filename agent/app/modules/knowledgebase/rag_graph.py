@@ -75,7 +75,7 @@ async def _query_text(context: CragContext, system: str, payload: dict, fallback
     except (HTTPException, ProviderFailure) as error:
         if not _recoverable(error):
             raise
-        log.warning("CRAG query rewrite unavailable; preserving the prior query")
+        log.warning("CRAG 查询改写不可用，保留原查询")
         return fallback
 
 
@@ -113,7 +113,7 @@ async def grade_documents(state: CragState, runtime: Runtime[CragContext]) -> di
     except (HTTPException, ProviderFailure) as error:
         if not _recoverable(error):
             raise
-        log.warning("CRAG document grading unavailable; returning no verified sources")
+        log.warning("CRAG 文档审查不可用，不返回未经核验的来源")
         return {"verified_sources": [], "status": "grading_unavailable"}
     # 白名单匹配，不信任模型生成的未知 ID；重复或互相矛盾的判定按不通过处理。
     accepted = {grade.id for grade in result.grades if grade.relevant}

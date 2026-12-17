@@ -1,4 +1,4 @@
-"""PII redaction and small output validation helpers shared by assistant nodes."""
+"""助手节点共用的 PII 脱敏与输出校验工具。"""
 
 import re
 from dataclasses import dataclass

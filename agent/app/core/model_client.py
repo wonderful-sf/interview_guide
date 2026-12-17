@@ -30,7 +30,7 @@ def strip_text(value: object) -> object:
 
 def endpoint_root(value: AnyHttpUrl) -> AnyHttpUrl:
     if any(getattr(value, part) is not None for part in ("username", "password", "query", "fragment")):
-        raise ValueError("Model base URL must contain only the endpoint root")
+        raise ValueError("模型基础 URL 只能包含接口根地址")
     return value
 
 
@@ -67,7 +67,7 @@ class TimedCall(BaseModel):
 
 
 class RoutedChatModel(Runnable):
-    """Preserve LangChain bindings and retry only before any output, within one budget."""
+    """保留 LangChain 绑定，仅在尚无输出且未超出总预算时重试。"""
 
     def __init__(self, primary, fallback=None, *, timeout_seconds=120, transforms=()):
         self.primary, self.fallback = primary, fallback
@@ -77,7 +77,7 @@ class RoutedChatModel(Runnable):
         return getattr(self.primary, name)
 
     def _bind(self, name, *args, **kwargs):
-        # Bind eagerly so callers can catch unsupported structured-output capabilities.
+        # 提前绑定，便于调用方捕获不支持结构化输出的情况。
         primary = getattr(self._model(self.primary), name)(*args, **kwargs)
         fallback = getattr(self._model(self.fallback), name)(*args, **kwargs) if self.fallback is not None else None
         return RoutedChatModel(primary, fallback, timeout_seconds=self.timeout_seconds)

@@ -1,1 +1,1 @@
-"""Isolated evaluations; mock scores describe framework contracts, not model quality."""
+"""隔离评测；模拟评分用于核对框架契约，不代表模型质量。"""

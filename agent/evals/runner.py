@@ -21,9 +21,9 @@ from evals.metrics import score, summarize, tool_counts
 
 @contextmanager
 def offline():
-    """A failed dependency must not silently reach a real endpoint in mock."""
+    """模拟评测依赖失败时不得静默访问真实服务。"""
     def reject(*args, **kwargs):
-        raise RuntimeError("Network access is forbidden in mock evaluations")
+        raise RuntimeError("模拟评测禁止访问网络")
     with patch.object(socket.socket, "connect", reject), patch.object(socket.socket, "connect_ex", reject):
         yield
 
@@ -118,7 +118,7 @@ async def _run(mode="mock", limit=None, config=None):
             harness.real_embeddings = await harness.embedding_for_texts(request, TimedCall(timeoutMs=90_000),
                 [chunk.text for chunk in harness.corpus.chunks])
             if len(harness.real_embeddings) != len(harness.corpus.chunks) or any(len(vector) != 1024 for vector in harness.real_embeddings):
-                raise ValueError("live Embedding必须返回每片段1024维向量")
+                raise ValueError("live Embedding 必须为每个片段返回 1024 维向量")
         finally:
             await request.app.state.async_http.aclose()
             request.app.state.sync_http.close()
@@ -214,7 +214,7 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, default=ROOT)
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit <= 0:
-        parser.error("--limit must be positive")
+        parser.error("--limit 必须为正数")
     try:
         config = live_config() if args.mode == "live" else None
     except ValueError as error:

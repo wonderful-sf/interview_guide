@@ -69,7 +69,7 @@ class DatasetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.json"
             path.write_text(json.dumps(payload), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Duplicate"):
+            with self.assertRaisesRegex(ValueError, "金丝雀用例 ID 重复"):
                 load_cases(path)
         with self.assertRaises(ValueError):
             select_cases(load_cases(), 0)
@@ -92,7 +92,7 @@ class DatasetTests(unittest.TestCase):
 
     def test_mock_network_is_rejected(self):
         with socket.socket() as connection, offline():
-            with self.assertRaisesRegex(RuntimeError, "Network access"):
+            with self.assertRaisesRegex(RuntimeError, "模拟评测禁止访问网络"):
                 connection.connect(("127.0.0.1", 1))
 
     def test_live_missing_or_partial_config_is_clear_and_redacts_values(self):

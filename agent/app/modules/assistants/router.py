@@ -59,7 +59,7 @@ def edited_draft(role: Role, turn: CandidateResumeInput | HrResumeInput,
     merged = dict(draft)
     for request_field, draft_key in fields:
         if request_field in turn.model_fields_set:
-            # Java 客户端会把未修改的可选字段显式序列化为 null（仍进入 model_fields_set），
+            # Java 客户端会将未修改的可选字段显式序列化为 null（仍计入 model_fields_set），
             # 只有非 None 才视为用户修改，避免用 None 覆写已保存草稿（与首轮 exclude_none 一致）。
             value = getattr(turn, request_field)
             if value is not None:
@@ -133,7 +133,7 @@ async def stream_assistant_turn(
                 async for event in events:
                     yield event
     except Exception as error:
-        log.exception("Assistant stream failed: requestId=%s role=%s", request.state.request_id, role.name)
+        log.exception("助手流式请求失败：requestId=%s role=%s", request.state.request_id, role.name)
         status = 504 if isinstance(error, TimeoutError) else error.status_code if isinstance(error, HTTPException) else (
             error.response.status_code if isinstance(error, httpx.HTTPStatusError) else 500
         )

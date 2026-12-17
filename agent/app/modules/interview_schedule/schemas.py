@@ -29,8 +29,8 @@ class ParsedInvite(BaseModel):
     @classmethod
     def validate_local_time_format(cls, value: object) -> str:
         if not isinstance(value, str):
-            raise ValueError("Expected a local ISO 8601 date and time")
+            raise ValueError("时间必须是本地 ISO 8601 日期时间")
         normalized = value.strip()
         if not LOCAL_TIME_PATTERN.fullmatch(normalized):
-            raise ValueError("Expected a local ISO 8601 date and time")
+            raise ValueError("时间必须是本地 ISO 8601 日期时间")
         return normalized.replace(" ", "T", 1)

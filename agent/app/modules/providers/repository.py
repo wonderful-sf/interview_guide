@@ -65,12 +65,12 @@ def settings(write: bool = False):
                 connection.execute("SELECT id FROM llm_global_settings WHERE id = 1 FOR UPDATE")
             yield connection
     except (EncryptionError, ValidationError) as error:
-        log.exception("Model configuration operation failed (write=%s)", write)
+        log.exception("模型配置操作失败（write=%s）", write)
         if write:
             raise ProviderFailure(11005, "模型密钥加密失败，请检查加密主密钥", 500) from error
         raise ProviderFailure(11004, "模型密钥解密失败，请检查加密主密钥", 500) from error
     except psycopg.Error as error:
-        log.exception("Model configuration database operation failed (write=%s)", write)
+        log.exception("模型配置数据库操作失败（write=%s）", write)
         if error.sqlstate == "HU001":
             raise ProviderFailure(400, "请等待现有向量化和出题任务完成后再更换向量模型") from error
         if write:
@@ -145,7 +145,7 @@ def _environment_chat() -> ModelConnection | None:
             baseUrl=environ.get("AI_BASE_URL") or DEFAULT_CHAT_URL, model=model, apiKey=key, temperature=0.2,
         )
     except ValidationError as error:
-        log.exception("Chat model environment configuration is invalid")
+        log.exception("文字模型环境配置无效")
         raise ProviderFailure(11004, "文字模型环境配置无效", 500) from error
 
 
@@ -158,7 +158,7 @@ def _environment_embedding() -> EmbeddingConnection | None:
             apiKey=environ.get("EMBEDDING_API_KEY", ""), dimensions=int(environ.get("EMBEDDING_DIMENSIONS", "1024")),
         )
     except ValueError as error:
-        log.exception("Embedding model environment configuration is invalid")
+        log.exception("向量模型环境配置无效")
         raise ProviderFailure(11004, "向量模型环境配置无效", 500) from error
 
 
@@ -287,7 +287,7 @@ def save_routing_settings(request: RoutingSettings) -> None:
 
 def routed_chat(tier: str = "strong") -> ModelConnection:
     if tier not in {"fast", "strong"}:
-        raise ValueError("Unknown model tier")
+        raise ValueError("模型档位无效")
     if tier == "fast" and enabled() and _database_ready():
         provider_id = _cached("routing", routing_settings).fastChatProviderId
         if provider_id:

@@ -42,7 +42,7 @@ async def open_pools() -> AsyncIterator[None]:
         yield
         return
     if _sync_pool is not None or _async_pool is not None:
-        raise RuntimeError("PostgreSQL pools are already open")
+        raise RuntimeError("PostgreSQL 连接池已打开")
 
     sync_pool = ConnectionPool(
         connection_info(), kwargs={"row_factory": dict_row},
@@ -73,7 +73,7 @@ async def open_pools() -> AsyncIterator[None]:
 def connect() -> Iterator[psycopg.Connection]:
     """从生命周期级同步连接池借出连接，兼容现有仓储调用。"""
     if _sync_pool is None:
-        raise RuntimeError("PostgreSQL sync pool is not open")
+        raise RuntimeError("PostgreSQL 同步连接池尚未打开")
     with _sync_pool.connection() as connection:
         yield connection
 
@@ -82,7 +82,7 @@ def connect() -> Iterator[psycopg.Connection]:
 async def async_connection() -> AsyncIterator[psycopg.AsyncConnection]:
     """从生命周期级异步连接池借出连接，供异步读写逐步迁移。"""
     if _async_pool is None:
-        raise RuntimeError("PostgreSQL async pool is not open")
+        raise RuntimeError("PostgreSQL 异步连接池尚未打开")
     async with _async_pool.connection() as connection:
         yield connection
 

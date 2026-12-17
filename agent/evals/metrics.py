@@ -1,4 +1,4 @@
-"""Transparent denominators; absent observations are null, never a fabricated zero."""
+"""明确统计分母；缺失观测记为 null，不伪造为零。"""
 import re
 from collections import Counter
 from statistics import mean

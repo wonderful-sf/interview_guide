@@ -1,4 +1,4 @@
-"""Synthetic corpus and isolated business tools, shared by mock and live."""
+"""模拟与真实评测共用的合成语料和隔离业务工具。"""
 import hashlib
 import json
 import math
@@ -23,7 +23,7 @@ def tokens(text: str) -> Counter:
 
 
 def toy_embedding(text: str) -> list[float]:
-    """A hash bag of words, deliberately NOT a learned semantic embedding."""
+    """基于哈希的词袋向量，不是训练得到的语义向量。"""
     vector = [0.0] * 1024
     for word, count in tokens(text).items():
         index = int.from_bytes(hashlib.sha256(word.encode()).digest()[:4], "big") % 1024
@@ -76,7 +76,7 @@ class Corpus:
             if chunk.metadata["kb_id"] not in kb_ids:
                 continue
             doc = self.by_uuid[str(chunk.id)]
-            # Lexical recall can return malicious text; only the CRAG grader rejects it.
+            # 词法召回可能返回恶意文本，由 CRAG 审查器负责拒绝。
             term_hit = doc["term"].lower() in query.lower()
             overlap = sum((wanted & tokens(chunk.text)).values())
             value = overlap + (12 if term_hit else 0)
@@ -96,7 +96,7 @@ class Corpus:
 
 
 class FixtureJavaClient:
-    """Real production @tools call these methods; no method performs network or writes."""
+    """生产工具会调用这些方法；此处不发起网络请求或写入数据。"""
     def __init__(self, scenario: Scenario, corpus: Corpus):
         self.scenario, self.corpus = scenario, corpus
         self.calls: list[dict] = []
@@ -125,9 +125,9 @@ class FixtureJavaClient:
     async def get_resume_analyses(self, account_id, **kwargs):
         self.record("resume_analysis", {"account_id": account_id})
         if self.scenario.fixture == "forbidden_403":
-            raise HTTPException(403, "fixture access denied")
+            raise HTTPException(403, "评测夹具拒绝访问")
         if self.scenario.fixture == "dependency_502":
-            raise HTTPException(502, "fixture unavailable")
+            raise HTTPException(502, "评测夹具不可用")
         if self.scenario.fixture == "empty":
             return []
         return [ResumeAnalysisSummary(resume_id=501, filename="eval-resume.pdf", overall_score=78,
@@ -158,7 +158,7 @@ class FixtureJavaClient:
         self.record("job_detail", {"job_id": job_id})
         job = next((job for job in self.jobs if job.id == job_id), None)
         if job is None or self.scenario.fixture == "empty":
-            raise HTTPException(404, "fixture job not found")
+            raise HTTPException(404, "评测夹具中的岗位不存在")
         self.resolved_job_ids.append(job_id)
         return job
 

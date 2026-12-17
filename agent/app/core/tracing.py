@@ -25,7 +25,7 @@ class _SafeCallbackHandler(CallbackHandler):
         return super().on_retriever_error(RuntimeError(_sanitize(str(error))), **kwargs)
 
     def on_chain_error(self, error: BaseException, **kwargs):
-        # interrupt 等控制流继续保留非错误语义，同时不把中断载荷交给 SDK。
+        # interrupt 等控制流保留原有语义，不将中断载荷交给 SDK。
         safe = GraphBubbleUp() if isinstance(error, GraphBubbleUp) else RuntimeError(_sanitize(str(error)))
         return super().on_chain_error(safe, **kwargs)
 
@@ -46,7 +46,7 @@ def initialize_tracing() -> None:
         _initialized = True
         _client_used = True
     except Exception as error:
-        log.warning("Optional Langfuse initialization unavailable (%s)", type(error).__name__)
+        log.warning("可选 Langfuse 初始化不可用（%s）", type(error).__name__)
 
 
 def _runnable_config(thread_id: str | None, role: str | None) -> RunnableConfig:
@@ -106,7 +106,7 @@ def assistant_trace(
         try:
             stack.close()
         except Exception:
-            log.exception("Langfuse context cleanup failed")
+            log.exception("Langfuse 上下文清理失败")
         yield config
         return
 
@@ -119,14 +119,14 @@ def assistant_trace(
         try:
             observation.update(level="ERROR", status_message=_sanitize(str(error)))
         except Exception:
-            log.exception("Langfuse error observation update failed")
+            log.exception("Langfuse 错误观测更新失败")
         raise
     finally:
         # close() 不把业务异常传给 SDK 自动记录，且清理失败不能改变业务结果。
         try:
             stack.close()
         except Exception:
-            log.exception("Langfuse context cleanup failed")
+            log.exception("Langfuse 上下文清理失败")
 
 
 def shutdown_tracing() -> None:
@@ -139,4 +139,4 @@ def shutdown_tracing() -> None:
     try:
         get_client().shutdown()
     except Exception:
-        log.exception("Langfuse client shutdown failed")
+        log.exception("Langfuse 客户端关闭失败")

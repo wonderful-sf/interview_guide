@@ -20,14 +20,14 @@ async def trace_request(request: Request, call_next):
     try:
         response = await call_next(request)
     except Exception:
-        log.exception("AI request failed: requestId=%s", request_id)
+        log.exception("AI 请求失败：requestId=%s", request_id)
         response = JSONResponse(status_code=500, content={"detail": "AI 服务执行失败"})
     finally:
         request_state.reset(context)
     response.headers["X-Request-Id"] = request_id
     if request.url.path.startswith("/internal/"):
         log.info(
-            "AI request: requestId=%s status=%s elapsedMs=%s",
+            "AI 请求完成：requestId=%s status=%s elapsedMs=%s",
             request_id, response.status_code, round((perf_counter() - started) * 1000),
         )
     return response
