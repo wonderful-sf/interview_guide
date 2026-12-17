@@ -72,7 +72,7 @@ class KnowledgeBaseInterviewIntegrationTests {
         add(kb,"Redis","初级","junior",5,QuestionStatus.ACTIVE);add(other,"Redis","别库","mid",5,QuestionStatus.ACTIVE);
         var result=api("GET","/api/knowledgebase/"+kb+"/interview-capacity?category=Redis&difficulty=mid&mainQuestionCount=2",null).path("data");
         assertThat(result.path("categories").size()).isEqualTo(2);
-        assertThat(result.path("categories").get(0).path("category").asText()).isEqualTo("Redis");
+        assertThat(result.path("categories").get(0).path("category").asString()).isEqualTo("Redis");
         assertThat(result.path("categories").get(0).path("availableQuestionCount").asInt()).isEqualTo(3);
         var options=result.path("followUpOptions");assertThat(options.size()).isEqualTo(6);
         assertThat(options.get(0).path("availableQuestionCount").asInt()).isEqualTo(3);
@@ -88,15 +88,15 @@ class KnowledgeBaseInterviewIntegrationTests {
         add(kb,"JVM","不能抽到","mid",5,QuestionStatus.ACTIVE);
         var created=create(kb,"Redis",2,2);var questions=created.path("questions");
         assertThat(created.path("totalQuestions").asInt()).isEqualTo(6);
-        assertThat(created.path("knowledgeBaseId").asLong()).isEqualTo(kb);assertThat(created.path("interviewCategory").asText()).isEqualTo("Redis");
+        assertThat(created.path("knowledgeBaseId").asLong()).isEqualTo(kb);assertThat(created.path("interviewCategory").asString()).isEqualTo("Redis");
         Set<String> mains=new HashSet<>();
         for(int i=0;i<6;i++) {
             var q=questions.get(i);assertThat(q.path("questionIndex").asInt()).isEqualTo(i);
-            assertThat(q.path("category").asText()).isEqualTo("Redis");
-            if(i%3==0){assertThat(q.path("isFollowUp").asBoolean()).isFalse();mains.add(q.path("question").asText());}
+            assertThat(q.path("category").asString()).isEqualTo("Redis");
+            if(i%3==0){assertThat(q.path("isFollowUp").asBoolean()).isFalse();mains.add(q.path("question").asString());}
             else {assertThat(q.path("isFollowUp").asBoolean()).isTrue();assertThat(q.path("parentQuestionIndex").asInt()).isEqualTo(i/3*3);
-                assertThat(q.path("question").asText()).startsWith(questions.get(i/3*3).path("question").asText()+"追问");}
-            assertThat(q.path("referenceAnswer").asText()).contains("题库参考答案");
+                assertThat(q.path("question").asString()).startsWith(questions.get(i/3*3).path("question").asString()+"追问");}
+            assertThat(q.path("referenceAnswer").asString()).contains("题库参考答案");
         }
         assertThat(mains).containsExactlyInAnyOrder("A","B");assertThat(ai.questionCalls).hasValue(0);
     }
@@ -124,44 +124,44 @@ class KnowledgeBaseInterviewIntegrationTests {
         var legacy = api("POST", "/api/knowledgebase-interviews/sessions",
                 Map.of("knowledgeBaseId", kb, "mainQuestionCount", 1, "followUpCount", 0, "llmProvider", "not-configured"));
         assertThat(legacy.path("code").asInt()).isEqualTo(200);
-        sessionIds.add(legacy.path("data").path("sessionId").asText());
+        sessionIds.add(legacy.path("data").path("sessionId").asString());
     }
 
     @Test void questionSnapshotAndSourceSurviveQuestionChangesKnowledgeBaseDeletionAndCacheLoss() throws Exception {
         long kb=document();var original=add(kb,"Redis","原题","mid",1,QuestionStatus.ACTIVE);
-        var created=create(kb,"Redis",1,1);String id=created.path("sessionId").asText();
+        var created=create(kb,"Redis",1,1);String id=created.path("sessionId").asString();
         bank.deleteQuestion(original.id());documents.deleteRecord(kb);redis.delete("interview:questions:"+id);
         var restored=api("GET",path(id,""),null).path("data");
-        assertThat(restored.path("knowledgeBaseId").asLong()).isEqualTo(kb);assertThat(restored.path("interviewCategory").asText()).isEqualTo("Redis");
-        assertThat(restored.path("questions").get(0).path("question").asText()).isEqualTo("原题");
-        var detail=api("GET",path(id,"/details"),null).path("data");assertThat(detail.path("sourceType").asText()).isEqualTo("KNOWLEDGE_BASE");
+        assertThat(restored.path("knowledgeBaseId").asLong()).isEqualTo(kb);assertThat(restored.path("interviewCategory").asString()).isEqualTo("Redis");
+        assertThat(restored.path("questions").get(0).path("question").asString()).isEqualTo("原题");
+        var detail=api("GET",path(id,"/details"),null).path("data");assertThat(detail.path("sourceType").asString()).isEqualTo("KNOWLEDGE_BASE");
         assertThat(detail.path("knowledgeBaseId").asLong()).isEqualTo(kb);
         var list=api("GET","/api/interview/sessions",null).path("data");
         boolean found=false;
-        for(var item:list) if(id.equals(item.path("sessionId").asText())) {
-            found=true;assertThat(item.path("sourceType").asText()).isEqualTo("KNOWLEDGE_BASE");
-            assertThat(item.path("knowledgeBaseId").asLong()).isEqualTo(kb);assertThat(item.path("interviewCategory").asText()).isEqualTo("Redis");
+        for(var item:list) if(id.equals(item.path("sessionId").asString())) {
+            found=true;assertThat(item.path("sourceType").asString()).isEqualTo("KNOWLEDGE_BASE");
+            assertThat(item.path("knowledgeBaseId").asLong()).isEqualTo(kb);assertThat(item.path("interviewCategory").asString()).isEqualTo("Redis");
         }
         assertThat(found).isTrue();
-        assertThat(api("GET",path(id,"/question"),null).path("data").path("question").path("question").asText()).isEqualTo("原题");
+        assertThat(api("GET",path(id,"/question"),null).path("data").path("question").path("question").asString()).isEqualTo("原题");
     }
 
     @Test void draftSubmitAsyncEvaluationHistoryAndPdfUseQuestionBankReferences() throws Exception {
         long kb=document();add(kb,"Redis","A","mid",1,QuestionStatus.ACTIVE);var session=create(kb,"Redis",1,1);
-        String id=session.path("sessionId").asText();evaluationProperties.setEnabled(true);consumer.start();
+        String id=session.path("sessionId").asString();evaluationProperties.setEnabled(true);consumer.start();
         assertThat(api("PUT",path(id,"/answers"),Map.of("questionIndex",0,"answer","我的草稿")).path("code").asInt()).isEqualTo(200);
         redis.delete("interview:questions:"+id);
-        assertThat(api("GET",path(id,""),null).path("data").path("questions").get(0).path("userAnswer").asText()).isEqualTo("我的草稿");
+        assertThat(api("GET",path(id,""),null).path("data").path("questions").get(0).path("userAnswer").asString()).isEqualTo("我的草稿");
         ai.started=new CountDownLatch(1);ai.release=new CountDownLatch(1);
         for(int i=0;i<2;i++) assertThat(api("POST",path(id,"/answers"),Map.of("questionIndex",i,"answer","用户答案")).path("code").asInt()).isEqualTo(200);
         assertThat(ai.started.await(5,TimeUnit.SECONDS)).isTrue();
-        assertThat(api("GET",path(id,"/details"),null).path("data").path("evaluateStatus").asText()).isEqualTo("PROCESSING");
+        assertThat(api("GET",path(id,"/details"),null).path("data").path("evaluateStatus").asString()).isEqualTo("PROCESSING");
         assertThat(ai.evaluationPrompt.get()).contains("题库参考答案A","题库评分规则A","题库要点A");
         ai.release.countDown();awaitReport(id);
         var report=api("GET",path(id,"/report"),null).path("data");
-        assertThat(report.path("referenceAnswers").get(0).path("referenceAnswer").asText()).isEqualTo("题库参考答案A");
-        assertThat(report.path("referenceAnswers").get(1).path("referenceAnswer").asText()).isEqualTo("题库参考答案A追问0");
-        assertThat(api("GET",path(id,"/details"),null).path("data").path("sourceType").asText()).isEqualTo("KNOWLEDGE_BASE");
+        assertThat(report.path("referenceAnswers").get(0).path("referenceAnswer").asString()).isEqualTo("题库参考答案A");
+        assertThat(report.path("referenceAnswers").get(1).path("referenceAnswer").asString()).isEqualTo("题库参考答案A追问0");
+        assertThat(api("GET",path(id,"/details"),null).path("data").path("sourceType").asString()).isEqualTo("KNOWLEDGE_BASE");
         var pdf=http.send(HttpRequest.newBuilder(URI.create(url(path(id,"/export")))).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
         assertThat(new String(pdf.body(),0,5,java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
         assertThat(ai.questionCalls).hasValue(0);assertThat(ai.evaluationCalls).hasValue(1);
@@ -184,12 +184,12 @@ class KnowledgeBaseInterviewIntegrationTests {
     private JsonNode create(long kb,String category,int main,int follow) throws Exception {
         var response=api("POST","/api/knowledgebase-interviews/sessions",request(kb,category,main,follow));
         assertThat(response.path("code").asInt()).as(response.toString()).isEqualTo(200);
-        var data=response.path("data");sessionIds.add(data.path("sessionId").asText());return data;
+        var data=response.path("data");sessionIds.add(data.path("sessionId").asString());return data;
     }
     private void awaitReport(String id) throws Exception {
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(12);
         while(System.nanoTime()<deadline) {
-            if("COMPLETED".equals(api("GET",path(id,"/details"),null).path("data").path("evaluateStatus").asText())) return;
+            if("COMPLETED".equals(api("GET",path(id,"/details"),null).path("data").path("evaluateStatus").asString())) return;
             Thread.sleep(50);
         }
         throw new AssertionError("等待题库面试评估超时");

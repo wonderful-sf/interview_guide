@@ -57,7 +57,7 @@ class KnowledgeBaseCragBridgeTests {
             assertThat(client.searchKnowledgeVectors("事务", SCOPE, 6, .28)).isEmpty();
             assertThat(captured.get().path("history").size()).isZero();
             assertThat(client.searchKnowledgeVectors("它呢", SCOPE, 6, .28, HISTORY)).isEmpty();
-            assertThat(captured.get().path("history").get(0).path("content").asText()).isEqualTo("什么是事务传播？");
+            assertThat(captured.get().path("history").get(0).path("content").asString()).isEqualTo("什么是事务传播？");
             assertThat(captured.get().path("kbIds").get(0).asLong()).isEqualTo(7L);
             assertThat(captured.get().path("minScore").asDouble()).isEqualTo(.28);
         } finally {

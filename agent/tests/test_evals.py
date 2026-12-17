@@ -1,5 +1,4 @@
 """Offline Eval contracts, deliberately including mutation/negative controls."""
-import asyncio
 import inspect
 import json
 from pathlib import Path
@@ -15,7 +14,7 @@ from evals.fixtures import Corpus
 from evals.harness import EvaluationHarness
 from evals.metrics import _matches_answer_term, f1, score, summarize, tool_counts
 from evals.models import DeterministicModel
-from evals.runner import evaluated, live_config, offline, run, structured_probe, write_reports
+from evals.runner import live_config, offline, run, structured_probe, write_reports
 
 
 class DatasetTests(unittest.TestCase):
@@ -153,7 +152,6 @@ class EvaluationExecutionTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_corpus_fact_changes_answer_and_fails_expected(self):
         case = next(case for case in load_cases() if case.category == "exact_cross_document")
         harness = EvaluationHarness("mock")
-        from app.modules.knowledgebase import vectors
         from app.modules.knowledgebase.vector_schemas import VectorChunks
         with offline(), patch.object(harness, "ranked_hits", return_value=VectorChunks(chunks=[])):
             observation = await harness.run_rag(case.input)

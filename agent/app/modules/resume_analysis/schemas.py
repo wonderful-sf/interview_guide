@@ -1,5 +1,3 @@
-from typing import Annotated
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.model_client import NonBlank, TimedCall

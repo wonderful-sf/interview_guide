@@ -153,7 +153,7 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
              patch.object(memory_store, "database_configured", return_value=True), \
              patch.object(repository, "default_embedding", return_value=Mock(
                  base_url="https://example.invalid/v1", model="test", api_key="secret")), \
-             patch.object(memory_store, "async_connection", side_effect=lambda: _connection_scope(CheckConnection())) as db_connect, \
+             patch.object(memory_store, "async_connection", side_effect=lambda: _connection_scope(CheckConnection())), \
              patch.object(memory_store.AsyncPostgresStore, "from_conn_string") as factory, \
              patch.object(memory_store.AsyncPostgresStore, "setup", new=AsyncMock(side_effect=AssertionError("DDL"))):
             class CheckConnection:

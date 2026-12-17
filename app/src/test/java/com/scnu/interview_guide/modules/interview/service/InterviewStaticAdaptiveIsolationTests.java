@@ -13,6 +13,7 @@ import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -37,9 +38,9 @@ class InterviewStaticAdaptiveIsolationTests {
     @Test void unfinishedQueryExcludesAdaptiveAndDeletingRows() {
         var staticSession = new InterviewSessionEntity();
         staticSession.setSessionId("static-session"); staticSession.setMode("STATIC");
-        when(sessions.selectOne(any(LambdaQueryWrapper.class))).thenReturn(staticSession);
-        when(sessions.selectOne(any(LambdaQueryWrapper.class))).thenAnswer(call -> {
-            var wrapper = (LambdaQueryWrapper<InterviewSessionEntity>) call.getArgument(0);
+        when(sessions.selectOne(ArgumentMatchers.<LambdaQueryWrapper<InterviewSessionEntity>>any()))
+                .thenAnswer(call -> {
+            LambdaQueryWrapper<InterviewSessionEntity> wrapper = call.getArgument(0);
             assertThat(wrapper.getSqlSegment()).contains("mode", "adaptive_turn_status");
             assertThat(wrapper.getParamNameValuePairs().values()).contains("ADAPTIVE", "DELETING");
             return staticSession;
@@ -53,7 +54,8 @@ class InterviewStaticAdaptiveIsolationTests {
     @Test void requestIdReplayCannotReturnAdaptiveSession() {
         var adaptive = new InterviewSessionEntity(); adaptive.setSessionId("dynamic-session");
         adaptive.setRequestId("same-request-0001"); adaptive.setAccountId(5L); adaptive.setMode("ADAPTIVE");
-        when(sessions.selectOne(any(LambdaQueryWrapper.class))).thenReturn(adaptive);
+        when(sessions.selectOne(ArgumentMatchers.<LambdaQueryWrapper<InterviewSessionEntity>>any()))
+                .thenReturn(adaptive);
         var service = new InterviewSessionService(null, persistence, null, cache, null);
         when(cache.withCreationLock(anyString(), any())).thenAnswer(call -> ((Supplier<?>) call.getArgument(1)).get());
 
@@ -62,8 +64,9 @@ class InterviewStaticAdaptiveIsolationTests {
     }
 
     @Test void unfinishedEndpointCannotReturnOnlyAdaptiveSession() {
-        when(sessions.selectOne(any(LambdaQueryWrapper.class))).thenAnswer(call -> {
-            var wrapper = (LambdaQueryWrapper<InterviewSessionEntity>) call.getArgument(0);
+        when(sessions.selectOne(ArgumentMatchers.<LambdaQueryWrapper<InterviewSessionEntity>>any()))
+                .thenAnswer(call -> {
+            LambdaQueryWrapper<InterviewSessionEntity> wrapper = call.getArgument(0);
             assertThat(wrapper.getSqlSegment()).contains("mode", "adaptive_turn_status");
             return null;
         });

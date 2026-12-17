@@ -83,7 +83,7 @@ class KnowledgeBaseUploadServiceTests {
 
     @Test void concurrentUniqueConflictReturnsWinnerAndCleansLosingObject() {
         var winner = existing();
-        when(persistence.findByHash(anyString())).thenReturn(Optional.empty(), Optional.of(winner));
+        when(persistence.findByHash(anyString())).thenReturn(Optional.empty()).thenReturn(Optional.of(winner));
         when(persistence.save(any())).thenThrow(new DuplicateKeyException("unique hash"));
         when(persistence.handleDuplicate(1L)).thenReturn(winner);
         assertThat(service.uploadKnowledgeBase(file, null, null)).containsEntry("duplicate", true);

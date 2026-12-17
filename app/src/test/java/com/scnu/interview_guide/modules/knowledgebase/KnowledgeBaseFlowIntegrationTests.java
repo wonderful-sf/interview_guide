@@ -70,8 +70,8 @@ class KnowledgeBaseFlowIntegrationTests {
         var data = result.path("data");
         long id = data.path("knowledgeBase").path("id").asLong();
         assertThat(data.path("enqueueAccepted").asBoolean()).isFalse();
-        assertThat(data.path("knowledgeBase").path("vectorStatus").asText()).isEqualTo("NOT_INDEXED");
-        assertThat(data.path("storage").path("fileKey").asText()).startsWith("knowledgebase/");
+        assertThat(data.path("knowledgeBase").path("vectorStatus").asString()).isEqualTo("NOT_INDEXED");
+        assertThat(data.path("storage").path("fileKey").asString()).startsWith("knowledgebase/");
         assertThat(jdbc.queryForObject("SELECT document_text FROM knowledge_bases WHERE id=?", String.class, id))
                 .contains("原子性、一致性、隔离性、持久性");
         assertThat(jdbc.queryForObject("SELECT text_length=length(document_text) FROM knowledge_bases WHERE id=?", Boolean.class, id)).isTrue();
@@ -79,15 +79,15 @@ class KnowledgeBaseFlowIntegrationTests {
         assertThat(duplicate.path("duplicate").asBoolean()).isTrue();
         assertThat(duplicate.path("knowledgeBase").path("id").asLong()).isEqualTo(id);
         var detail = request("GET", "/" + id, null).path("data");
-        assertThat(detail.path("name").asText()).isEqualTo("自定义笔记");
-        assertThat(detail.path("category").asText()).isEqualTo("Java");
+        assertThat(detail.path("name").asString()).isEqualTo("自定义笔记");
+        assertThat(detail.path("category").asString()).isEqualTo("Java");
         assertThat(detail.path("accessCount").asInt()).isEqualTo(2);
         assertThat(detail.has("documentText")).isFalse();
         assertThat(detail.path("chunkCount").asInt()).isZero();
         var download = http.send(HttpRequest.newBuilder(uri("/" + id + "/download")).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         assertThat(download.body()).isEqualTo(bytes);
         assertThat(download.headers().firstValue("content-disposition").orElse("")).contains("filename*=UTF-8''Java");
-        String key = data.path("storage").path("fileKey").asText();
+        String key = data.path("storage").path("fileKey").asString();
         assertThat(request("DELETE", "/" + id, null).path("code").asInt()).isEqualTo(200);
         assertThat(request("GET", "/" + id, null).path("code").asInt()).isEqualTo(6001);
         assertThatThrownBy(() -> s3.headObject(HeadObjectRequest.builder().bucket("kb-stage-tests").key(key).build()))
@@ -116,7 +116,7 @@ class KnowledgeBaseFlowIntegrationTests {
         assertThat(request("POST", "/" + first + "/revectorize", "{}").path("code").asInt()).isEqualTo(400);
         assertThat(request("POST", "/query", "{}").path("code").asInt()).isEqualTo(400);
         assertThat(request("POST", "/query", "{\"knowledgeBaseIds\":[" + first + "],\"question\":\"事务\"}")
-                .path("message").asText()).contains("Embedding");
+                .path("message").asString()).contains("Embedding");
     }
 
     @Test void rejectsUnsupportedBlankScannedAndMissingDocuments() throws Exception {

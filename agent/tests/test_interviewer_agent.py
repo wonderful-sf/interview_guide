@@ -125,7 +125,6 @@ class InterviewerGraphTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.modules.interview.interviewer_router.chat_model", new=AsyncMock(return_value=object())):
             events = [event async for event in _run(request, payload, creating=True)]
 
-        joined = "".join(events)
         emitted_text = "".join(
             json.loads(line[6:])["text"]
             for event in events if event.startswith("event: chunk\n")

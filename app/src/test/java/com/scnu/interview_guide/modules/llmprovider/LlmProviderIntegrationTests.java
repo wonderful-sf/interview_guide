@@ -60,7 +60,7 @@ class LlmProviderIntegrationTests {
             try {
                 var body=JSON.readTree(exchange.getRequestBody().readAllBytes());requests.add(body);
                 authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
-                String model=body.path("model").asText();byte[] response;
+                String model=body.path("model").asString();byte[] response;
                 if(exchange.getRequestURI().getPath().endsWith("embeddings")) {
                     embeddingStarted.countDown();if(!embeddingRelease.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("test timeout");
                     var data=new ArrayList<Map<String,Object>>();
@@ -80,13 +80,13 @@ class LlmProviderIntegrationTests {
                     if (properties.has("grades")) {
                         var grades = new ArrayList<Map<String, Object>>();
                         for (var document : userPayload(body).path("documents")) {
-                            String id = document.path("id").asText();
+                            String id = document.path("id").asString();
                             UUID.fromString(id);
                             grades.add(Map.of("id", id, "relevant", true, "reason", "测试事务资料支持问题"));
                         }
                         content = JSON.writeValueAsString(Map.of("grades", grades));
                     } else if (system.contains("你是知识库检索查询改写器") || system.contains("你是知识库检索修正器")) {
-                        content = userPayload(body).path("question").asText();
+                        content = userPayload(body).path("question").asString();
                     } else if (properties.has("questionEvaluations")) {
                         content = JSON.writeValueAsString(Map.of("overallFeedback", "本地评估", "strengths", List.of("清楚"),
                                 "improvements", List.of("补充边界"), "questionEvaluations", List.of(Map.of("questionIndex", 0,
@@ -171,7 +171,7 @@ class LlmProviderIntegrationTests {
         var body = Map.of("id", "test-crud", "baseUrl", base, "apiKey", "test-provider-key", "model", "model-A");
         assertCode(api("POST", "", body), 200);
         assertCode(api("POST", "", body), 11002);
-        assertThat(api("GET", "/default-provider", null).path("data").path("defaultProvider").asText()).isEqualTo("test-crud");
+        assertThat(api("GET", "/default-provider", null).path("data").path("defaultProvider").asString()).isEqualTo("test-crud");
         String cipher = jdbc.queryForObject("SELECT api_key_ciphertext FROM llm_providers WHERE id='test-crud'", String.class);
         String result = api("GET", "/test-crud", null).toString();
         assertThat(cipher).doesNotContain("test-provider-key");
@@ -191,8 +191,8 @@ class LlmProviderIntegrationTests {
         var input = Map.of("context", "合成资料", "question", "hello", "history", List.of());
         assertThat(pythonAi.generate("knowledge-answer", input, TextResult.class).text()).isEqualTo("model-A");
         var jd = pythonAi.generate("interview-jd", Map.of("jobDescription", "合成职位", "references", ""), JsonNode.class);
-        assertThat(jd.path("categories").get(0).path("label").asText()).isEqualTo("model-A");
-        assertThat(requests.getLast().path("response_format").path("type").asText()).isEqualTo("json_schema");
+        assertThat(jd.path("categories").get(0).path("label").asString()).isEqualTo("model-A");
+        assertThat(requests.getLast().path("response_format").path("type").asString()).isEqualTo("json_schema");
         assertThat(outputProperties(requests.getLast()).has("categories")).isTrue();
         assertCode(api("PUT", "/default-provider", Map.of("defaultProvider", "test-B")), 200);
         assertThat(pythonAi.streamKnowledgeAnswer(input).collectList().block(Duration.ofSeconds(10))).containsExactly("model-B");
@@ -232,7 +232,7 @@ class LlmProviderIntegrationTests {
         var grading = resume.analyzeResume("合成简历正文", "synthetic-attempt");
         assertThat(grading.overallScore()).isEqualTo(72);
         assertThat(grading.originalText()).isEqualTo("合成简历正文");
-        assertThat(requests).hasSize(3).allSatisfy(body -> assertThat(body.path("model").asText()).isEqualTo("business-model"));
+        assertThat(requests).hasSize(3).allSatisfy(body -> assertThat(body.path("model").asString()).isEqualTo("business-model"));
         assertThat(authorizations).containsOnly("Bearer test-provider-key");
     }
 
@@ -250,7 +250,7 @@ class LlmProviderIntegrationTests {
         assertThat(api("POST", "/embedding/config/test", null).path("data").path("success").asBoolean()).isTrue();
         assertThat(api("GET", "/embedding/config", null).toString()).contains("********", "1024").doesNotContain("vector-secret");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM llm_embedding_settings", Integer.class)).isEqualTo(1);
-        assertThat(api("GET", "/default-provider", null).path("data").path("defaultProvider").asText()).isEqualTo("test-bad");
+        assertThat(api("GET", "/default-provider", null).path("data").path("defaultProvider").asString()).isEqualTo("test-bad");
     }
 
     @Test void existingInterviewUsesCurrentPlatformDefaultForEvaluation() {
@@ -260,7 +260,7 @@ class LlmProviderIntegrationTests {
         var session = interviews.createFromQuestions(List.of(question), "knowledge-base", "mid", 9999L, "MySQL", null);
         try {
             var report = evaluation.evaluateInterview(session.getSessionId(), "", List.of(question), "knowledge-base");
-            assertThat(requests.getLast().path("model").asText()).isEqualTo("evaluation-model");
+            assertThat(requests.getLast().path("model").asString()).isEqualTo("evaluation-model");
             assertThat(report.referenceAnswers().getFirst().referenceAnswer()).isEqualTo("题库标准答案");
         } finally { interviews.delete(session.getSessionId()); }
     }
@@ -277,9 +277,9 @@ class LlmProviderIntegrationTests {
         while (!generationSubmission.getStatus(id).questionGenStatus().equals("COMPLETED") && System.nanoTime() < until) Thread.sleep(50);
         assertThat(generationSubmission.getStatus(id).questionGenStatus()).isEqualTo("COMPLETED");
         assertThat(requests.stream().filter(body -> outputProperties(body).has("questions"))
-                .map(body -> body.path("model").asText()).toList()).containsExactly("generation-model");
+                .map(body -> body.path("model").asString()).toList()).containsExactly("generation-model");
         assertThat(requests.stream().filter(body -> body.path("messages").isArray())
-                .map(body -> body.path("model").asText()).toList()).isNotEmpty().containsOnly("generation-model");
+                .map(body -> body.path("model").asString()).toList()).isNotEmpty().containsOnly("generation-model");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM knowledge_base_questions WHERE knowledge_base_id=?", Integer.class, id))
                 .isEqualTo(1);
     }
@@ -302,7 +302,7 @@ class LlmProviderIntegrationTests {
         while (!"COMPLETED".equals(vectorStatus(id)) && System.nanoTime() < until) Thread.sleep(50);
         assertThat(vectorStatus(id)).isEqualTo("COMPLETED");
         assertThat(search.similaritySearch("事务", List.of(id), 3, 0.2)).hasSize(1);
-        assertThat(requests.stream().filter(body -> body.has("input")).toList().getLast().path("model").asText()).isEqualTo("vector-B");
+        assertThat(requests.stream().filter(body -> body.has("input")).toList().getLast().path("model").asString()).isEqualTo("vector-B");
         assertThat(requests.stream().filter(body -> outputProperties(body).has("grades")).toList()).hasSize(2);
         assertThat(config.testEmbedding().success()).isTrue();
     }
@@ -353,7 +353,7 @@ class LlmProviderIntegrationTests {
             assertThat(listed.path("data").isArray()).as(listed.toString()).isTrue();
             assertThat(listed.path("data").size()).as(listed.toString()).isEqualTo(1);
             assertThat(listed.path("data").get(0).path("id").asLong()).isEqualTo(id);
-            assertThat(call(user, "GET", document + "/text", null).path("data").asText()).isEqualTo(DOCUMENT_TEXT);
+            assertThat(call(user, "GET", document + "/text", null).path("data").asString()).isEqualTo(DOCUMENT_TEXT);
         }
 
         long adminSession = call(admin, "POST", sessions, Map.of("knowledgeBaseIds", List.of(id))).path("data").path("id").asLong();
@@ -380,7 +380,7 @@ class LlmProviderIntegrationTests {
 
     private static String systemMessage(JsonNode request) {
         for (var message : request.path("messages")) {
-            if ("system".equals(message.path("role").asText())) return message.path("content").asText();
+            if ("system".equals(message.path("role").asString())) return message.path("content").asString();
         }
         return "";
     }
@@ -391,7 +391,7 @@ class LlmProviderIntegrationTests {
         if (schema.isObject()) return schema.path("properties");
         String fence = Character.toString(96).repeat(3);
         for (var message : request.path("messages")) {
-            String content = message.path("content").asText();
+            String content = message.path("content").asString();
             int end = content.lastIndexOf(fence);
             int start = end < 0 ? -1 : content.lastIndexOf(fence, end - 1);
             if (start < 0) continue;
@@ -407,8 +407,8 @@ class LlmProviderIntegrationTests {
 
     private static JsonNode userPayload(JsonNode request) {
         for (var message : request.path("messages")) {
-            String content = message.path("content").asText().stripLeading();
-            if ("user".equals(message.path("role").asText()) && content.startsWith("{")) {
+            String content = message.path("content").asString().stripLeading();
+            if ("user".equals(message.path("role").asString()) && content.startsWith("{")) {
                 int instructions = content.indexOf("\n\n");
                 return JSON.readTree(instructions < 0 ? content : content.substring(0, instructions));
             }

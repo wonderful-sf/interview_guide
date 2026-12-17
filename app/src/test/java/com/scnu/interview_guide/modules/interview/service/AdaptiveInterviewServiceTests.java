@@ -3,6 +3,7 @@ package com.scnu.interview_guide.modules.interview.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scnu.interview_guide.common.exception.BusinessException;
@@ -15,6 +16,7 @@ import com.scnu.interview_guide.modules.resume.service.ResumePersistenceService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.Flux;
@@ -58,7 +60,7 @@ class AdaptiveInterviewServiceTests {
         row.setAdaptiveTurn(0); row.setAdaptiveTurnStatus("IDLE"); row.setStatus("IN_PROGRESS");
         row.setResumeText("合成简历"); row.setSkillId("Java"); row.setAdaptiveStateJson("{}");
         when(sessions.selectOne(any())).thenReturn(row);
-        when(sessions.update(isNull(), any(LambdaUpdateWrapper.class))).thenAnswer(call -> {
+        when(sessions.update(isNull(), ArgumentMatchers.<Wrapper<InterviewSessionEntity>>any())).thenAnswer(call -> {
             updates.add(capture(call.getArgument(1)));
             return 1;
         });
@@ -112,10 +114,10 @@ class AdaptiveInterviewServiceTests {
         var stream = service.create(7L, new AdaptiveInterviewRequest(
                 "Java", "mid", null, "合成简历", "后端", "create-replay-test-0001"));
         row.setAdaptiveTurnStatus("DELETING");
-        when(sessions.update(isNull(), any(LambdaUpdateWrapper.class))).thenAnswer(call -> {
+        doAnswer(call -> {
             updates.add(capture(call.getArgument(1)));
             return "DELETING".equals(row.getAdaptiveTurnStatus()) ? 0 : 1;
-        });
+        }).when(sessions).update(isNull(), ArgumentMatchers.<Wrapper<InterviewSessionEntity>>any());
 
         assertThatThrownBy(() -> stream.collectList().block(TIMEOUT))
                 .isInstanceOf(com.scnu.interview_guide.common.exception.BusinessException.class);
@@ -142,12 +144,12 @@ class AdaptiveInterviewServiceTests {
         var subscribed = new CountDownLatch(1);
         var relayed = new CountDownLatch(2);
         var claims = new AtomicInteger();
-        when(sessions.update(isNull(), any(LambdaUpdateWrapper.class))).thenAnswer(call -> {
+        doAnswer(call -> {
             Update update = capture(call.getArgument(1)); updates.add(update);
             if ("PROCESSING".equals(update.fields().get("adaptive_turn_status")))
                 return claims.incrementAndGet() == 1 ? 1 : 0;
             return 1;
-        });
+        }).when(sessions).update(isNull(), ArgumentMatchers.<Wrapper<InterviewSessionEntity>>any());
         when(ai.internalStream(eq(BASE + "/turn"), any())).thenReturn(
                 upstream.asFlux().doOnRequest(ignored -> subscribed.countDown()));
         var stream = service.submit(7L, SESSION, turn(0, TURN));
@@ -194,7 +196,7 @@ class AdaptiveInterviewServiceTests {
         var result = service.detail(7L, SESSION);
 
         assertThat(result.get("turn")).isEqualTo(0);
-        verify(sessions, never()).update(isNull(), any(LambdaUpdateWrapper.class));
+        verify(sessions, never()).update(isNull(), ArgumentMatchers.<Wrapper<InterviewSessionEntity>>any());
     }
 
     @Test void syncedEvaluatedDetailDoesNotWriteOrReplaceCompletionTime() throws Exception {
@@ -210,7 +212,7 @@ class AdaptiveInterviewServiceTests {
 
         service.detail(7L, SESSION);
 
-        verify(sessions, never()).update(isNull(), any(LambdaUpdateWrapper.class));
+        verify(sessions, never()).update(isNull(), ArgumentMatchers.<Wrapper<InterviewSessionEntity>>any());
         assertThat(row.getCompletedAt()).isEqualTo(completedAt);
     }
 
@@ -309,7 +311,7 @@ class AdaptiveInterviewServiceTests {
         assertThat(update.params().values()).contains(7L, "ADAPTIVE", "PROCESSING", claim, 0);
     }
     private void awaitRelease() {
-        verify(sessions, timeout(5000).atLeast(2)).update(isNull(), any(LambdaUpdateWrapper.class));
+        verify(sessions, timeout(5000).atLeast(2)).update(isNull(), ArgumentMatchers.<Wrapper<InterviewSessionEntity>>any());
         long deadline = System.nanoTime() + TIMEOUT.toNanos();
         while (updates.size() < 2 && System.nanoTime() < deadline) Thread.onSpinWait();
         assertThat(updates).hasSize(2);

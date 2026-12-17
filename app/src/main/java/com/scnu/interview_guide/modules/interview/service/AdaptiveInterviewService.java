@@ -1,5 +1,6 @@
 package com.scnu.interview_guide.modules.interview.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -105,7 +106,7 @@ public class AdaptiveInterviewService {
             applySnapshot(update, row, state); sessions.update(null, update);
             active = false;
         }
-        Map<String,Object> result = json.convertValue(state, Map.class);
+        Map<String, Object> result = json.convertValue(state, new TypeReference<>() {});
         result.put("processing", active); return result;
     }
 

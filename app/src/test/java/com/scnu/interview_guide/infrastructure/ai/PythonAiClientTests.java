@@ -60,8 +60,8 @@ class PythonAiClientTests {
 
         assertThat(recordedAuthorization.get()).isNull();
         assertThat(recordedRequestId.get()).isNotBlank();
-        assertThat(recordedBody.get().path("resumeText").asText()).isEqualTo("合成正文");
-        assertThat(recordedBody.get().path("attemptId").asText()).isEqualTo("test-attempt");
+        assertThat(recordedBody.get().path("resumeText").asString()).isEqualTo("合成正文");
+        assertThat(recordedBody.get().path("attemptId").asString()).isEqualTo("test-attempt");
         assertThat(recordedBody.get().path("timeoutMs").asLong()).isEqualTo(180_000);
         assertThat(recordedBody.get().has("modelConfig")).isFalse();
         assertThat(result.overallScore()).isEqualTo(72);
@@ -87,8 +87,8 @@ class PythonAiClientTests {
         JsonNode response = client.internalRequest(org.springframework.http.HttpMethod.POST,
                 "/internal/v1/ai/interviewer/sessions", Map.of("mode", "ADAPTIVE"), JsonNode.class);
 
-        assertThat(response.path("sessionId").asText()).isEqualTo("adaptive-1");
-        assertThat(recordedBody.get().path("mode").asText()).isEqualTo("ADAPTIVE");
+        assertThat(response.path("sessionId").asString()).isEqualTo("adaptive-1");
+        assertThat(recordedBody.get().path("mode").asString()).isEqualTo("ADAPTIVE");
         assertThat(recordedInternalToken.get()).isEqualTo("local-test-token");
         assertThat(recordedRequestId.get()).isNotBlank();
         assertThatThrownBy(() -> client.internalRequest(org.springframework.http.HttpMethod.GET,
@@ -110,8 +110,8 @@ class PythonAiClientTests {
                 .collectList().block(Duration.ofSeconds(5));
 
         assertThat(frames).extracting(frame -> frame.event()).containsExactly("stage", "chunk", "done");
-        assertThat(frames.get(1).data().path("text").asText()).isEqualTo("追问");
-        assertThat(recordedBody.get().path("answer").asText()).isEqualTo("合成回答");
+        assertThat(frames.get(1).data().path("text").asString()).isEqualTo("追问");
+        assertThat(recordedBody.get().path("answer").asString()).isEqualTo("合成回答");
         assertThat(recordedInternalToken.get()).isEqualTo("local-test-token");
         assertThat(recordedRequestId.get()).isNotBlank();
     }
@@ -148,15 +148,15 @@ class PythonAiClientTests {
         var frames = client.streamCandidateAssistant("assistant-session-7", 10L, "模拟面试", List.of())
                 .collectList().block(Duration.ofSeconds(5));
         assertThat(frames).extracting(frame -> frame.event()).containsExactly("stage", "chunk", "interrupt");
-        assertThat(frames.get(1).data().path("text").asText()).isEqualTo("回答");
-        assertThat(recordedBody.get().path("input").path("threadId").asText()).isEqualTo("assistant-session-7");
+        assertThat(frames.get(1).data().path("text").asString()).isEqualTo("回答");
+        assertThat(recordedBody.get().path("input").path("threadId").asString()).isEqualTo("assistant-session-7");
         assertThat(recordedBody.get().path("timeoutMs").asInt()).isPositive();
 
         var done = client.resumeCandidateAssistant("assistant-session-7", 10L, "confirm", "senior", 8)
                 .blockLast(Duration.ofSeconds(5));
         assertThat(done.event()).isEqualTo("done");
         assertThat(recordedBody.get().has("input")).isFalse();
-        assertThat(recordedBody.get().path("decision").asText()).isEqualTo("confirm");
+        assertThat(recordedBody.get().path("decision").asString()).isEqualTo("confirm");
         assertThat(recordedBody.get().path("questionCount").asInt()).isEqualTo(8);
     }
 
@@ -181,7 +181,7 @@ class PythonAiClientTests {
                 .blockLast(Duration.ofSeconds(5));
         assertThat(done.event()).isEqualTo("done");
         assertThat(recordedBody.get().path("jobId").asLong()).isEqualTo(21L);
-        assertThat(recordedBody.get().path("greeting").asText()).isEqualTo("改过的招呼语");
+        assertThat(recordedBody.get().path("greeting").asString()).isEqualTo("改过的招呼语");
         // Python 的 HrResumeInput 禁止额外字段，不能带上求职助手专用参数。
         assertThat(recordedBody.get().has("difficulty")).isFalse();
         assertThat(recordedBody.get().has("questionCount")).isFalse();

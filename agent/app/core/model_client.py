@@ -6,7 +6,6 @@ from typing import Annotated, Any, Literal
 from fastapi import Request
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_core.runnables import Runnable
-from langchain_core.messages import BaseMessage
 import httpx
 from openai import APIConnectionError, APITimeoutError
 from pydantic import (

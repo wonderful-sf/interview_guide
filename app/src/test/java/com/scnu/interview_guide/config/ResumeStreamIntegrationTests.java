@@ -143,6 +143,7 @@ class ResumeStreamIntegrationTests {
     }
 
     @Test
+    @SuppressWarnings("unchecked") // Spring Data Redis 的 read 使用泛型可变参数，类型由 StringRedisTemplate 固定。
     void claimsAbandonedPendingMessageAfterConsumerRestart() throws Exception {
         prepareResume();
         when(persistence.claimAnalysis(eq(7L), anyString())).thenReturn(true);

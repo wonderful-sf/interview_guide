@@ -44,6 +44,7 @@ public class RedisService {
     }
 
     /** 优先认领失联消费者的消息，没有可认领消息时阻塞读取新消息。 */
+    @SuppressWarnings("unchecked") // Spring Data Redis 的 read 使用泛型可变参数，类型由 StringRedisTemplate 固定。
     public void streamConsumeMessages(String streamKey, String groupName, String consumerName,
                                       Duration pendingTimeout,
                                       java.util.function.Consumer<MapRecord<String, String, String>> processor) {

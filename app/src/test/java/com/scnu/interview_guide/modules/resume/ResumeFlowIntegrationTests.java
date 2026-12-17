@@ -88,7 +88,7 @@ class ResumeFlowIntegrationTests {
         assertThat(detail.path("analyses").get(0).path("overallScore").asInt()).isEqualTo(60);
         JsonNode duplicate = upload(content).path("data");
         assertThat(duplicate.path("duplicate").asBoolean()).isTrue();
-        assertThat(duplicate.path("resume").path("analyzeStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(duplicate.path("resume").path("analyzeStatus").asString()).isEqualTo("COMPLETED");
         verify(storage, times(1)).uploadFile(any(), eq("resumes"), anyString());
         verify(grading, times(1)).analyzeResume(anyString(), anyString());
         var exported = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
@@ -112,7 +112,7 @@ class ResumeFlowIntegrationTests {
         createdIds.add(id);
         JsonNode failed = awaitStatus(id, "FAILED");
         assertThat(failed.path("analyses").size()).isZero();
-        assertThat(failed.path("analyzeError").asText()).doesNotContain("synthetic failure");
+        assertThat(failed.path("analyzeError").asString()).doesNotContain("synthetic failure");
         verify(grading, times(4)).analyzeResume(anyString(), anyString());
         doReturn(analysis()).when(grading).analyzeResume(anyString(), anyString());
         assertThat(request("POST", "/api/resumes/" + id + "/reanalyze").path("code").asInt()).isEqualTo(200);
@@ -166,10 +166,10 @@ class ResumeFlowIntegrationTests {
         JsonNode detail;
         do {
             detail = request("GET", "/api/resumes/" + id + "/detail").path("data");
-            if (status.equals(detail.path("analyzeStatus").asText())) return detail;
+            if (status.equals(detail.path("analyzeStatus").asString())) return detail;
             Thread.sleep(50);
         } while (System.nanoTime() < deadline);
-        assertThat(detail.path("analyzeStatus").asText()).isEqualTo(status);
+        assertThat(detail.path("analyzeStatus").asString()).isEqualTo(status);
         return detail;
     }
 

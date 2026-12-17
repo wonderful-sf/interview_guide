@@ -79,7 +79,7 @@ public class KnowledgeBaseBrowserTestServer {
                 String content=request.path("messages").toString().contains("你是知识库检索查询改写助手")
                         ? "事务" : json.writeValueAsString(Map.of("questions",items));
                 byte[] body=json.writeValueAsBytes(Map.of("id","browser-questions","object","chat.completion","created",1,
-                        "model",request.path("model").asText(),"choices",List.of(Map.of("index",0,"message",Map.of("role","assistant","content",content),"finish_reason","stop"))));
+                        "model",request.path("model").asString(),"choices",List.of(Map.of("index",0,"message",Map.of("role","assistant","content",content),"finish_reason","stop"))));
                 exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(200,body.length);
                 try(var output=exchange.getResponseBody()){ output.write(body); }finally{exchange.close();}
                 return;
@@ -90,7 +90,7 @@ public class KnowledgeBaseBrowserTestServer {
             try (var output = exchange.getResponseBody()) {
                 for (String part : List.of(answer.substring(0,160), answer.substring(160))) {
                     output.write(("data: " + json.writeValueAsString(Map.of("id", "browser-stream", "object", "chat.completion.chunk",
-                            "created", 1, "model", request.path("model").asText(), "choices", List.of(Map.of("index", 0,
+                            "created", 1, "model", request.path("model").asString(), "choices", List.of(Map.of("index", 0,
                             "delta", Map.of("role", "assistant", "content", part))))) + "\n\n").getBytes(StandardCharsets.UTF_8));
                     output.flush();
                     Thread.sleep(1000);

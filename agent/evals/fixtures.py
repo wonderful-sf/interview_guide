@@ -12,7 +12,7 @@ from app.modules.assistants.schemas import (
     InterviewReview, JobDetail, JobSummary, MockInterviewResult, ProfileContext,
     ResumeAnalysisSummary,
 )
-from app.modules.knowledgebase.vector_schemas import VectorChunk, VectorChunks
+from app.modules.knowledgebase.vector_schemas import VectorChunk
 from evals.dataset import ROOT, Scenario
 
 

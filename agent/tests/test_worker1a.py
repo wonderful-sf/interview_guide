@@ -11,7 +11,6 @@ from pydantic import BaseModel, Field, ValidationError
 from app.core import database, generation, tracing
 from app.core.model_client import TimedCall
 from app import main
-from app.modules.providers import repository
 from app.modules.providers import store as provider_store
 
 
@@ -26,7 +25,6 @@ class DatabasePoolTests(unittest.IsolatedAsyncioTestCase):
         async_pool = MagicMock()
         async_pool.open = AsyncMock()
         async_pool.close = AsyncMock()
-        async_connection = AsyncMock()
         async_pool.connection.return_value.__aenter__.return_value = "async-connection"
         with (
             patch.object(database, "database_configured", return_value=True),

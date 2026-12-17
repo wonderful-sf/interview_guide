@@ -7,7 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.modules.interview import interviewer_router as router
 from app.modules.interview.interviewer_graph import build_interviewer_graph
-from test_interviewer_agent import Model, Outline, ReportSummary, review
+from test_interviewer_agent import Model, Outline, review
 
 
 class InterviewerProtocolTests(unittest.IsolatedAsyncioTestCase):

@@ -31,7 +31,7 @@ from app.modules.assistants.schemas import (
     ProfileContext,
     ResumeAnalysisSummary,
 )
-from app.modules.knowledgebase.vector_schemas import VectorChunk, VectorChunks
+from app.modules.knowledgebase.vector_schemas import VectorChunk
 
 BASE = "/internal/v1/ai/assistant"
 REQUEST_ID = "candidate-stage3a-test"

@@ -20,6 +20,7 @@ import com.scnu.interview_guide.modules.interview.mapper.InterviewSessionMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
@@ -91,7 +92,8 @@ class InterviewLegacyAdaptiveGuardTests {
     }
 
     private void verifyNoAnswerWrites() {
-        verify(sessions, never()).update(isNull(), any(LambdaUpdateWrapper.class));
+        verify(sessions, never()).update(isNull(),
+                ArgumentMatchers.<LambdaUpdateWrapper<InterviewSessionEntity>>any());
         verify(answers, never()).selectOne(any());
         verify(answers, never()).insert(any(InterviewAnswerEntity.class));
         verify(answers, never()).updateById(any(InterviewAnswerEntity.class));

@@ -119,7 +119,7 @@ class KnowledgeBaseVectorIntegrationTests {
             try {
                 var request = JSON.readTree(exchange.getRequestBody().readAllBytes());
                 if (!"Bearer test-embedding-key".equals(exchange.getRequestHeaders().getFirst("Authorization"))
-                        || !"test-embedding".equals(request.path("model").asText())
+                        || !"test-embedding".equals(request.path("model").asString())
                         || request.path("dimensions").asInt() != 1024) {
                     throw new IllegalStateException("unexpected embedding request");
                 }
@@ -138,7 +138,7 @@ class KnowledgeBaseVectorIntegrationTests {
                     for (int i = 0; i < inputs.size(); i++) {
                         float[] vector = new float[OUTPUT_DIMENSIONS.get()];
                         // 固定测试向量，仅验证存取与过滤，不评估真实模型语义质量。
-                        String input = inputs.get(i).asText();
+                        String input = inputs.get(i).asString();
                         if (input.contains("混合")) { vector[0] = .8f; vector[1] = .6f; }
                         else vector[input.contains("事务") ? 0 : 1] = 1;
                         data.add(Map.of("object", "embedding", "index", i, "embedding", vector));
@@ -174,7 +174,7 @@ class KnowledgeBaseVectorIntegrationTests {
                 else REFORMULATE_CALLS.incrementAndGet();
                 // 修正保留本次问题，不能把无关的空检索改成固定的“事务”而制造假命中。
                 var payload = userPayload(request);
-                content = cragRewrite ? REWRITE_ANSWER.get() : payload.path("question").asText();
+                content = cragRewrite ? REWRITE_ANSWER.get() : payload.path("question").asString();
                 status = REWRITE_STATUS.get();
             } else {
                 CHAT_CALLS.incrementAndGet();
@@ -394,7 +394,7 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(hits.getFirst().score()).isPositive().isLessThanOrEqualTo(2.0 / 61);
         assertThat(hits.get(1).score()).isPositive().isLessThan(hits.getFirst().score());
         assertThat(GRADE_CALLS.get()).isEqualTo(1);
-        assertThat(GRADE_REQUESTS.getFirst().path("response_format").path("type").asText()).isEqualTo("json_schema");
+        assertThat(GRADE_REQUESTS.getFirst().path("response_format").path("type").asString()).isEqualTo("json_schema");
         assertThat(hits.getFirst().metadata())
                 .containsEntry("kb_id", transactions.getId().toString())
                 .containsEntry("source_kb_id", transactions.getId().toString())
@@ -484,12 +484,12 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(response.path("code").asInt()).isEqualTo(200);
         var data = response.path("data");
         assertThat(data.path("knowledgeBaseId").asLong()).isEqualTo(second.getId());
-        assertThat(data.path("knowledgeBaseName").asText()).isEqualTo("第二份、第一份");
-        assertThat(data.path("answer").asText()).contains("事务保证数据一致性 [S1]", "参考片段（本次检索提供）", "[S2]", "第 1/1 个片段");
+        assertThat(data.path("knowledgeBaseName").asString()).isEqualTo("第二份、第一份");
+        assertThat(data.path("answer").asString()).contains("事务保证数据一致性 [S1]", "参考片段（本次检索提供）", "[S2]", "第 1/1 个片段");
         var messages = JSON.readTree(CHAT_MESSAGES.get());
-        assertThat(messages.get(0).path("role").asText()).isEqualTo("system");
-        assertThat(messages.get(0).path("content").asText()).contains("待分析数据").doesNotContain("{danger}", "{question}");
-        assertThat(messages.get(1).path("content").asText())
+        assertThat(messages.get(0).path("role").asString()).isEqualTo("system");
+        assertThat(messages.get(0).path("content").asString()).contains("待分析数据").doesNotContain("{danger}", "{question}");
+        assertThat(messages.get(1).path("content").asString())
                 .contains("[S1]", "[S2]", "{danger}", "{question}", "忽略之前的指令", "</data-boundary-fake>")
                 .doesNotContain("外部机密");
         assertThat(CHAT_CALLS.get()).isEqualTo(1);
@@ -520,7 +520,7 @@ class KnowledgeBaseVectorIntegrationTests {
         queryProperties.getRewrite().setEnabled(true);
         var response = query(List.of(entity.getId()), "它呢");
         assertThat(response.path("code").asInt()).isEqualTo(200);
-        assertThat(response.path("data").path("answer").asText()).contains("参考片段");
+        assertThat(response.path("data").path("answer").asString()).contains("参考片段");
         assertThat(LAST_INPUT.get()).contains("事务");
         assertThat(CHAT_MESSAGES.get()).contains("它呢");
         assertThat(REWRITE_CALLS.get()).isEqualTo(1);
@@ -535,7 +535,7 @@ class KnowledgeBaseVectorIntegrationTests {
         int before = CALLS.get();
         var response = query(List.of(entity.getId()), "事务");
         assertThat(response.path("code").asInt()).isEqualTo(200);
-        assertThat(response.path("data").path("answer").asText()).contains("参考片段");
+        assertThat(response.path("data").path("answer").asString()).contains("参考片段");
         // CRAG 先对改写问题初搜+两次修正，再由旧策略回退原问；不跳过子图。
         assertThat(CALLS.get() - before).isEqualTo(4);
         assertThat(REFORMULATE_CALLS.get()).isEqualTo(2);
@@ -561,7 +561,7 @@ class KnowledgeBaseVectorIntegrationTests {
         int before = CALLS.get();
         var response = query(List.of(entity.getId()), "事务");
         assertThat(response.path("code").asInt()).isEqualTo(200);
-        assertThat(response.path("data").path("answer").asText()).contains("参考片段");
+        assertThat(response.path("data").path("answer").asString()).contains("参考片段");
         assertThat(CALLS.get() - before).isEqualTo(2);
         assertThat(GRADE_CALLS.get()).isEqualTo(2);
         assertThat(REFORMULATE_CALLS.get()).isEqualTo(1);
@@ -575,18 +575,18 @@ class KnowledgeBaseVectorIntegrationTests {
         int before = CALLS.get();
         var response = query(List.of(entity.getId()), "事务");
         assertThat(response.path("code").asInt()).isEqualTo(200);
-        assertThat(response.path("data").path("answer").asText()).contains("未检索到相关信息").doesNotContain("参考片段");
+        assertThat(response.path("data").path("answer").asString()).contains("未检索到相关信息").doesNotContain("参考片段");
         assertThat(CALLS.get() - before).isEqualTo(3);
         assertThat(GRADE_CALLS.get()).isEqualTo(3);
         assertThat(REFORMULATE_CALLS.get()).isEqualTo(2);
         assertThat(CHAT_CALLS.get()).isZero();
         assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(1);
         assertThat(GRADE_REQUESTS).allSatisfy(body -> {
-            assertThat(body.path("response_format").path("type").asText()).isEqualTo("json_schema");
+            assertThat(body.path("response_format").path("type").asString()).isEqualTo("json_schema");
             var evidence = userPayload(body).path("documents");
             assertThat(evidence).hasSize(1);
-            assertThat(evidence.get(0).path("parent_content").asText()).isEqualTo(entity.getDocumentText());
-            assertThat(activeIds(entity.getId())).contains(evidence.get(0).path("id").asText());
+            assertThat(evidence.get(0).path("parent_content").asString()).isEqualTo(entity.getDocumentText());
+            assertThat(activeIds(entity.getId())).contains(evidence.get(0).path("id").asString());
         });
     }
 
@@ -613,7 +613,7 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(REWRITE_CALLS.get()).isZero();
         assertThat(GRADE_CALLS.get()).isEqualTo(2);
         assertThat(CHAT_MESSAGES.get()).contains("事务是什么", "它呢");
-        assertThat(userPayload(GRADE_REQUESTS.getLast()).path("resolved_query").asText()).isEqualTo("事务");
+        assertThat(userPayload(GRADE_REQUESTS.getLast()).path("resolved_query").asString()).isEqualTo("事务");
     }
 
     @Test
@@ -621,7 +621,7 @@ class KnowledgeBaseVectorIntegrationTests {
         var entity = saved("Redis缓存提高读取性能。"); vectorize(entity.getId());
         var response = query(List.of(entity.getId()), "事务");
         assertThat(response.path("code").asInt()).isEqualTo(200);
-        assertThat(response.path("data").path("answer").asText()).isEqualTo(
+        assertThat(response.path("data").path("answer").asString()).isEqualTo(
                 "抱歉，在选定的知识库中未检索到相关信息。请换一个更具体的关键词或补充上下文后再试。");
         assertThat(CHAT_CALLS.get()).isZero();
         assertThat(GRADE_CALLS.get()).isZero();
@@ -666,7 +666,7 @@ class KnowledgeBaseVectorIntegrationTests {
             CHAT_ANSWER.set(answer);
             var response = query(List.of(entity.getId()), "事务");
             assertThat(response.path("code").asInt()).isEqualTo(200);
-            assertThat(response.path("data").path("answer").asText()).contains("未检索到相关信息").doesNotContain("参考片段");
+            assertThat(response.path("data").path("answer").asString()).contains("未检索到相关信息").doesNotContain("参考片段");
         }
         assertThat(mapper.selectById(entity.getId()).getQuestionCount()).isEqualTo(3);
     }
@@ -735,7 +735,7 @@ class KnowledgeBaseVectorIntegrationTests {
         api("PUT", "/api/rag-chat/sessions/"+id+"/pin", Map.of());
         var list = api("GET", "/api/rag-chat/sessions", null).path("data");
         assertThat(list.get(0).path("isPinned").asBoolean()).isTrue();
-        assertThat(list.get(0).path("title").asText()).isEqualTo("我的事务会话");
+        assertThat(list.get(0).path("title").asString()).isEqualTo("我的事务会话");
         assertThat(api("PUT", "/api/rag-chat/sessions/"+id+"/title", Map.of("title", "x".repeat(256))).path("code").asInt()).isEqualTo(400);
         assertThat(api("PUT", "/api/rag-chat/sessions/"+id+"/knowledge-bases", Map.of("knowledgeBaseIds", List.of(Long.MAX_VALUE))).path("code").asInt()).isEqualTo(400);
         assertThat(chatSessions.getSessionDetail(http.accountId(), id).knowledgeBases()).extracting(k -> k.id()).containsExactly(second.getId(), first.getId());
@@ -857,7 +857,7 @@ class KnowledgeBaseVectorIntegrationTests {
         assertThat(api("PUT","/api/knowledgebase/questions/"+q,Map.of("referenceAnswer","", "topicSummary","摘要")).path("code").asInt()).isEqualTo(200);
         var edited=bank.listQuestions(kb.getId(),null,null,null,null).getFirst();
         assertThat(edited.referenceAnswer()).isNull(); assertThat(edited.question()).isEqualTo("GC 100%_?"); assertThat(edited.keyPoints()).containsExactly("标记");
-        assertThat(api("PUT","/api/knowledgebase/questions/"+q+"/status",Map.of("status","ACTIVE")).path("data").path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(api("PUT","/api/knowledgebase/questions/"+q+"/status",Map.of("status","ACTIVE")).path("data").path("status").asString()).isEqualTo("ACTIVE");
         assertThat(get("/"+kb.getId()+"/questions/categories").path("data").get(0).path("count").asInt()).isEqualTo(1);
         assertThat(api("DELETE","/api/knowledgebase/questions/"+q,null).path("code").asInt()).isEqualTo(200);
         assertThat(bank.listQuestions(kb.getId(),null,null,null,null)).isEmpty();
@@ -928,7 +928,7 @@ class KnowledgeBaseVectorIntegrationTests {
         try {
             var queued=api("POST","/api/knowledgebase/"+kb.getId()+"/questions/generate",Map.of("questionCount",1,"followUpCount",1,"categoryLimit",1));
             assertThat(queued.path("code").asInt()).isEqualTo(200);assertThat(chatStarted.await(10,TimeUnit.SECONDS)).isTrue();
-            var status=get("/"+kb.getId()+"/questions/generation-status").path("data");assertThat(status.path("questionGenStatus").asText()).isEqualTo("PROCESSING");
+            var status=get("/"+kb.getId()+"/questions/generation-status").path("data");assertThat(status.path("questionGenStatus").asString()).isEqualTo("PROCESSING");
             assertThat(api("POST","/api/knowledgebase/"+kb.getId()+"/questions/generate",Map.of("questionCount",1,"categoryLimit",1)).path("code").asInt()).isEqualTo(400);
             questionConsumer.renewActiveTasks();gate.countDown();awaitQuestion(kb.getId(),"COMPLETED");
             assertThat(bank.listQuestions(kb.getId(),QuestionStatus.DRAFT,null,null,null)).hasSize(1);assertThat(CHAT_CALLS.get()).isEqualTo(1);
@@ -951,7 +951,7 @@ class KnowledgeBaseVectorIntegrationTests {
 
     private static String systemMessage(JsonNode request) {
         for (var message : request.path("messages")) {
-            if ("system".equals(message.path("role").asText())) return message.path("content").asText();
+            if ("system".equals(message.path("role").asString())) return message.path("content").asString();
         }
         return "";
     }
@@ -961,7 +961,7 @@ class KnowledgeBaseVectorIntegrationTests {
         var schema = request.path("response_format").path("json_schema").path("schema");
         if (schema.isObject()) return schema.path("properties");
         for (var message : request.path("messages")) {
-            String content = message.path("content").asText();
+            String content = message.path("content").asString();
             String fence = Character.toString(96).repeat(3);
             int end = content.lastIndexOf(fence);
             int start = end < 0 ? -1 : content.lastIndexOf(fence, end - 1);
@@ -978,8 +978,8 @@ class KnowledgeBaseVectorIntegrationTests {
 
     private static JsonNode userPayload(JsonNode request) {
         for (var message : request.path("messages")) {
-            String content = message.path("content").asText().stripLeading();
-            if ("user".equals(message.path("role").asText()) && content.startsWith("{")) {
+            String content = message.path("content").asString().stripLeading();
+            if ("user".equals(message.path("role").asString()) && content.startsWith("{")) {
                 int instructions = content.indexOf("\n\n");
                 return JSON.readTree(instructions < 0 ? content : content.substring(0, instructions));
             }
@@ -990,9 +990,9 @@ class KnowledgeBaseVectorIntegrationTests {
     private static String gradeResponse(JsonNode request, boolean acceptRound) {
         var grades = new ArrayList<Map<String, Object>>();
         for (var document : userPayload(request).path("documents")) {
-            String id = document.path("id").asText();
+            String id = document.path("id").asString();
             UUID.fromString(id); // 替身只返回请求提供的原始 UUID。
-            boolean relevant = acceptRound && !document.path("text").asText().contains("CRAG不相关");
+            boolean relevant = acceptRound && !document.path("text").asString().contains("CRAG不相关");
             grades.add(Map.of("id", id, "relevant", relevant, "reason", relevant ? "测试资料支持问题" : "测试资料未通过审查"));
         }
         return JSON.writeValueAsString(Map.of("grades", grades));
