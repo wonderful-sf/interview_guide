@@ -20,7 +20,7 @@ from app.modules.assistants.candidate import nodes
 from app.modules.assistants.candidate.state import CandidateRunContext
 from app.modules.knowledgebase import rag_graph, vectors
 from app.modules.knowledgebase.vector_schemas import VectorChunks
-from app.modules.providers import chat_repository, repository, store
+from app.modules.providers import chat_repository, repository
 from app.modules.providers.schemas import RoutingSettings
 from evals.dataset import Scenario
 from evals.fixtures import Corpus, FixtureJavaClient, toy_embedding

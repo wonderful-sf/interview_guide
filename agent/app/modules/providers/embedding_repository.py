@@ -71,6 +71,3 @@ def save_embedding(request: EmbeddingUpdate) -> list[RebuildTask]:
             "SELECT kb_id, attempt_id FROM public.hireu_reset_vector_space(%s) WHERE attempt_id IS NOT NULL",
             (request.rebuild,),
         )]
-
-
-\n

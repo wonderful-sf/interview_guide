@@ -2,9 +2,10 @@
 from __future__ import annotations
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
-from app.core.model_client import chat_model
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext, remaining_seconds
 from app.modules.assistants.schemas import MockInterviewRequest
+
+
 def confirm_interview_node(state: CandidateAgentState) -> CandidateAgentState:
     draft = state["interview_draft"]
     choice = interrupt({

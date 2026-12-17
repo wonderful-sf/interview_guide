@@ -1,29 +1,15 @@
 """处理岗位搜索和候选人匹配。"""
 
 import json
-import re
-from collections.abc import AsyncIterator
 from pathlib import Path
-from time import monotonic
 
-from fastapi import HTTPException
-from langchain_core.exceptions import OutputParserException
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
-from langgraph.types import StreamWriter, interrupt
 
-from app.core.generation import stream_text, structured_result
-from app.core.model_client import chat_model
-from app.modules.assistants.candidate.streaming import _stream_model, guarded_answer
-from app.core.guardrails import redact_value
-from app.modules.assistants.memory import compress_turns, history_context
+from app.core.generation import structured_result
+from app.modules.assistants.candidate.streaming import guarded_answer
+from app.modules.assistants.hr.flow_support import force_answer_node, near_deadline
 from app.modules.assistants.hr.state import HrAgentState, HrRunContext, remaining_options, remaining_seconds
-from app.modules.assistants.schemas import (
-    AssistantCard, CandidateMatches, CandidateSummary, GreetingDraft, HrConversationRequest, HrIntent,
-    HrRouteDecision,
-)
-
-from app.modules.assistants.hr.flow_support import near_deadline, force_answer_node
+from app.modules.assistants.schemas import AssistantCard, CandidateMatches, CandidateSummary, HrIntent
 
 PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 MATCH_SYSTEM = (PROMPTS / "hr-candidate-match-system.st").read_text(encoding="utf-8")

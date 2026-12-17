@@ -14,6 +14,15 @@ from app.modules.providers.embedding_repository import (
     default_embedding, embedding_available, embedding_space, get_embedding, save_embedding, selected_embedding,
 )
 
+__all__ = [
+    "ProviderFailure", "_invalidate_cache", "enabled", "settings",
+    "create_provider", "default_chat", "delete_provider", "fallback_chat", "get_default_id", "get_provider",
+    "list_providers", "routed_chat", "routing_settings", "save_routing_settings", "selected_chat",
+    "set_default_provider", "update_provider",
+    "default_embedding", "embedding_available", "embedding_space", "get_embedding", "save_embedding",
+    "selected_embedding", "seed_environment",
+]
+
 
 def seed_environment() -> None:
     if not enabled():

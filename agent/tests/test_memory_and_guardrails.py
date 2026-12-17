@@ -68,7 +68,7 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
     async def test_configured_fast_and_fallback_and_default_roles(self):
         self.addCleanup(provider_store._invalidate_cache)
         provider_store._invalidate_cache()
-        with patch.object(provider_store, "enabled", return_value=True), \
+        with patch.object(chat_repository, "enabled", return_value=True), \
              patch.object(chat_repository, "_database_ready", return_value=True), \
              patch.object(chat_repository, "routing_settings", return_value=RoutingSettings(
                  fastChatProviderId="fast", fallbackChatProviderId="backup")), \

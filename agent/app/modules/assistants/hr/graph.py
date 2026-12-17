@@ -2,7 +2,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from app.modules.assistants.hr import conversation_flow, nodes, search_flow
+from app.modules.assistants.hr import conversation_flow, flow_support, nodes, search_flow
 from app.modules.assistants.hr.state import HrAgentState, HrRunContext
 from app.modules.assistants.schemas import HrIntent
 
@@ -12,7 +12,7 @@ TERMINALS = {
     "candidate_match": search_flow.candidate_match_node,
     "create_conversation": conversation_flow.create_conversation_node,
     "cancel": conversation_flow.cancel_node,
-    "force_answer": nodes.force_answer_node,
+    "force_answer": flow_support.force_answer_node,
 }
 
 

@@ -13,7 +13,7 @@ from app.common.error_logging import log
 from app.core.database import connect
 from app.core.model_client import EmbeddingConnection, ModelConnection
 from app.modules.providers.crypto import EncryptionError, decrypt, encrypt
-from app.modules.providers.schemas import ProviderConfig, ProviderCreate, RoutingSettings
+from app.modules.providers.schemas import ProviderConfig
 
 DEFAULT_CHAT_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 _CACHE_TTL_SECONDS = 2.0
@@ -144,5 +144,3 @@ def _environment_embedding() -> EmbeddingConnection | None:
     except ValueError as error:
         log.exception("向量模型环境配置无效")
         raise ProviderFailure(11004, "向量模型环境配置无效", 500) from error
-
-\n

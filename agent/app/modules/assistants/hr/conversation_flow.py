@@ -2,31 +2,17 @@
 
 import json
 import re
-from collections.abc import AsyncIterator
 from pathlib import Path
-from time import monotonic
 
 from fastapi import HTTPException
-from langchain_core.exceptions import OutputParserException
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
-from langgraph.types import StreamWriter, interrupt
+from langgraph.types import interrupt
 
-from app.core.generation import stream_text, structured_result
-from app.core.model_client import chat_model
-from app.modules.assistants.candidate.streaming import _stream_model, guarded_answer
-from app.core.guardrails import redact_value
-from app.modules.assistants.memory import compress_turns, history_context
+from app.core.generation import structured_result
+from app.modules.assistants.hr.flow_support import emit_answer, force_answer_node, near_deadline
 from app.modules.assistants.hr.search_flow import active_job
 from app.modules.assistants.hr.state import HrAgentState, HrRunContext, remaining_options, remaining_seconds
-from app.modules.assistants.schemas import (
-    AssistantCard, CandidateMatches, CandidateSummary, GreetingDraft, HrConversationRequest, HrIntent,
-    HrRouteDecision,
-)
-
-from app.modules.assistants.hr.flow_support import (
-    near_deadline, force_answer_node, emit_answer, emit_chunks,
-)
+from app.modules.assistants.schemas import AssistantCard, GreetingDraft, HrConversationRequest
 
 PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 GREETING_SYSTEM = (PROMPTS / "hr-greeting-system.st").read_text(encoding="utf-8")

@@ -9,15 +9,15 @@ from app.core.model_client import chat_model
 from app.core.guardrails import redact_value
 from app.modules.assistants.memory import compress_turns, history_context
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext, remaining_options, remaining_seconds
-from app.modules.assistants.candidate.tools import TOOLS
 from app.modules.assistants.schemas import AssistantCard, Intent, KnowledgeSource
 from app.modules.assistants.candidate.streaming import _near_deadline, _stream_model, guarded_answer
-from app.modules.assistants.candidate.results import _tool_signature, capture_tool_results_node, _job_card
-from app.modules.assistants.candidate.interview_flow import confirm_interview_node, create_interview_node, cancel_node
+from app.modules.assistants.candidate.results import _tool_signature, _job_card
 
 PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 AGENT_SYSTEM = (PROMPTS / "candidate-agent-system.st").read_text(encoding="utf-8")
 MAX_TOOL_STEPS = 5
+
+
 async def load_profile_node(
     state: CandidateAgentState, runtime: Runtime[CandidateRunContext],
 ) -> CandidateAgentState:

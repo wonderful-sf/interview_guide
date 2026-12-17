@@ -9,6 +9,8 @@ from langgraph.types import Overwrite
 from app.modules.assistants.candidate.state import CandidateAgentState, CandidateRunContext
 from app.modules.assistants.candidate.streaming import _message_text, _near_deadline
 from app.modules.assistants.schemas import AssistantCard, JobSummary, KnowledgeSource
+
+
 def _tool_signature(call: dict) -> str:
     return call["name"] + ":" + json.dumps(call.get("args", {}), sort_keys=True, ensure_ascii=False,
                                              separators=(",", ":"), default=str)

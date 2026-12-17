@@ -15,6 +15,8 @@ from app.modules.assistants.candidate.tools import TOOLS
 
 FORCE_ANSWER_THRESHOLD_SECONDS = 15.0
 AnyMessageLike = AIMessage | AIMessageChunk
+
+
 def _near_deadline(context: CandidateRunContext) -> bool:
     return context.deadline_at - monotonic() <= FORCE_ANSWER_THRESHOLD_SECONDS
 

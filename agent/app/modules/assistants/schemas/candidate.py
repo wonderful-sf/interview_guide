@@ -2,13 +2,14 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator
-from pydantic.alias_generators import to_camel
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.model_client import NonBlank, TimedCall
-from .common import (AccountId, AssistantCard, HistoryTurn, JobSummary, KnowledgeSource, OptionalText, ThreadId, WireModel)
+from .common import AccountId, AssistantCard, HistoryTurn, JobSummary, OptionalText, ThreadId, WireModel
+
+
 class CandidateInput(WireModel):
     thread_id: ThreadId
     account_id: AccountId

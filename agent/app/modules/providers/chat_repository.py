@@ -123,5 +123,3 @@ def _load_default_chat() -> ModelConnection:
     if model:
         return model
     raise ProviderFailure(11001, "请由管理员配置平台默认文字模型", 404)
-
-\n
