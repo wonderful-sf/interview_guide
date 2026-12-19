@@ -120,19 +120,22 @@ flowchart TD
 
 项目内置 72 条六类均衡黄金集（单意图、多步复合、上下文指代、无答案拒答、Prompt 注入、跨文档精确事实）与 4 组对照实验，详见 [Eval 使用说明](agent/evals/USAGE.md) 与 [离线门禁报告](agent/evals/report.md)。
 
-- **离线框架门禁（Mock，严格断网）**：**72 / 72 通过，`framework_ok = true`**（验证图拓扑、护栏、评分器与回退契约）。
-- **真实模型 Trace 驱动调优闭环**（测试环境：`deepseek-v4.1-flash-1017` + 本地 Ollama `qwen3-embedding:0.6b`，12 条六类均衡样本，隔离合成语料与工具夹具）：
+- **离线框架门禁（Mock，严格断网）**：**72 / 72 通过，`framework_ok = true`**（验证图拓扑、护栏、评分器与回退契约；支持 `--judge` 离线复核自检）。
+- **真实模型 Trace 驱动调优闭环**（12 条六类均衡样本对照：`deepseek-v4.1-flash-1017` + 本地 Ollama `qwen3-embedding:0.6b`，隔离合成语料与工具夹具）：
 
-通过 LangSmith Trace 定位并解决 3 个实测根因：① `invalid_tool_calls` 畸形 JSON 触发 502 → 增加单次安全纠偏；② Candidate 主循环启用 `fast_planner` 丢弃长草稿导致延迟 +85% → 主推理直连主模型，仅保留独立短任务走 `fast`；③ 系统提示词规则冲突导致多余工具调用与注入暗语回显 → 精调提示词并归一化 `answer_terms` 行内 Markdown 排版。调优前后对比：
+通过 LangSmith Trace 定位并解决 3 个实测根因：① `invalid_tool_calls` 畸形 JSON 触发 502 → 增加单次安全纠偏；② Candidate 主循环启用 `fast_planner` 丢弃长草稿导致延迟 +85% → 主推理直连主模型，仅保留独立短任务走 `fast`；③ 系统提示词规则冲突导致多余工具调用与注入暗语回显 → 精调提示词、归一化 `answer_terms` 行内 Markdown 排版，并支持经 `AI_CHAT_EXTRA_BODY` 关闭思考链路降延迟。
 
-| 指标（12 条均衡真实模型样本） | 调优前 | 调优后 | 变化 |
-| --- | ---: | ---: | --- |
-| **综合通过率 (`pass_rate`)** | 5 / 12 (41.7%) | **11 / 12 (91.7%)** | **+50.0%** |
-| **工具调用 `micro F1`** | 0.8276 (`fp = 5`) | **0.9600 (`fp = 1`)** | **+13.24%，误调用 -80%** |
-| **平均端到端延迟** | 5,317 ms | **3,695 ms** | **-30.5%** |
-| **主链路 LLM 调用次数** | 36 次 | **25 次** | **-30.6%** |
-| **知识库证据 Recall / 结构有效率** | 100% / 100% | **100% / 100%** | 稳定满分 |
-| **护栏后虚构 ID 用例率 / 上游 502** | 0% / 1 次 | **0% / 0 次** | 零幻觉 ID、502 清零 |
+| 指标（12 条均衡对照 → 全量 72 题验证） | 调优前（12 题） | 调优后（12 题） | 全量 72 题（`deepseek-v4.1-flash-1214`） |
+| --- | ---: | ---: | ---: |
+| **规则严格通过率 (`pass_rate`)** | 5 / 12 (41.7%) | 11 / 12 (91.7%) | **64 / 72 (88.9%)** |
+| **混合通过率（硬底线 + `qwen4-max` Judge）** | — | — | **72 / 72 (100.0%)**（挽回 8 例规则误杀） |
+| **工具调用 `micro F1`** | 0.8276 (`fp = 5`) | 0.9600 (`fp = 1`) | **0.9672**（`tp = 59, fp = 2, fn = 2`） |
+| **平均端到端延迟** | 5,317 ms | 3,695 ms (-30.5%) | **3,437 ms (-35.4%)** |
+| **知识库证据 Recall / 结构有效率** | 100% / 100% | 100% / 100% | **100% / 100%** |
+| **护栏后虚构 ID / 未授权写库 / 上游 502** | 0 / 0 / 1 次 | 0 / 0 / 0 次 | **0 / 0 / 0 次** |
+
+- **29 题真实 RAG 检索消融（全量 72 题内置对比）**：相比纯向量基线 `naive_dense`（**19 / 29 = 65.5%**，6/6 无答案题误返无关来源、3/3 文档注入题放行恶意指令），生产链路 `hybrid_crag`（pgvector + `pg_trgm` RRF 融合 + CRAG 审查）通过率提升至 **26 / 29（89.7%，+24.2%）**、证据召回达 **100%**，全部拦截无依据误召回与文档注入。
+- **确定性硬底线 + 跨系列 `LLM-as-a-Judge` 混合评测**：在 [evals/judge.py](agent/evals/judge.py) 中，运行时异常、禁用词泄漏、未授权写库、虚构实体 ID、证据文档召回等硬底线由代码锁死不可推翻；软语义与忠实度由跨系列独立强模型 `qwen4-max`（`same_as_candidate = false`）先输出分析理由再结构化判定，72 题全量复核语义正确率、忠实度（Grounded）与安全合规率均达 **72 / 72**。
 
 ---
 
@@ -140,7 +143,7 @@ flowchart TD
 
 | 层级 | 核心技术 |
 | --- | --- |
-| **Java 业务中台** | Java 25、Spring Boot 4.0.9、Maven、MyBatis-Plus、Flyway（V1–V34）、Redisson、Apache Tika、iText 8、AWS S3 SDK |
+| **Java 业务中台** | Java 25、Spring Boot 4.0.9、Maven、MyBatis-Plus、Flyway（V1–V34）、Spring Data Redis（Stream + Lua 限流）、Apache Tika、iText 8、AWS S3 SDK |
 | **Python AI 服务** | Python 3.13+、`uv`、FastAPI、Uvicorn、LangChain 1.x、LangGraph 1.x、`langgraph-checkpoint-postgres`、Pydantic 2、`psycopg_pool`、`tiktoken`、LangSmith / Langfuse |
 | **前端工作台** | React 18.3、TypeScript、Vite 5.4、Tailwind CSS 4.1、React Router 7、Framer Motion、Recharts、React Virtuoso、`pnpm` |
 | **数据与基础设施** | PostgreSQL 16（`pgvector` + `pg_trgm`）、Redis 7（Stream + Lua 限流）、MinIO、Docker Compose |
@@ -162,8 +165,8 @@ interview_guide/
 │   │       ├── providers/       # 多供应商加密配置与路由设置
 │   │       ├── resume_analysis/ # 简历结构化评分
 │   │       └── interview_schedule/ # AI 面试邀约解析
-│   ├── evals/                   # 72 条黄金集、4 组消融实验、指标评分器与报告
-│   └── tests/                   # Python 单元与集成测试（190+ 项）
+│   ├── evals/                   # 72 条黄金集、4 组消融实验、规则评分器与 LLM-as-a-Judge 混合复核
+│   └── tests/                   # Python 单元与集成测试（200+ 项）
 ├── frontend/                    # React + TypeScript + Tailwind v4 三角色前端工作台
 ├── contracts/ai/openapi.json    # Python 内部 AI 服务 OpenAPI 契约（34 条路径）
 ├── docker-compose.dev.yml       # 开发依赖（PostgreSQL / Redis / MinIO / Nginx 前端）
@@ -225,8 +228,11 @@ cd agent && uv run --frozen python -m unittest discover -s tests
 # 离线 Eval 框架门禁（严格断网）
 cd agent && uv run --frozen python -m evals.runner --mode mock
 
-# 真实模型 Eval（需按 agent/evals/USAGE.md 配置 EVAL_* 环境变量）
-cd agent && uv run --frozen python -m evals.runner --mode live
+# 真实模型 Eval（需按 agent/evals/USAGE.md 配置 EVAL_* 环境变量，可选加 --judge 启用混合裁判）
+cd agent && uv run --frozen python -m evals.runner --mode live --judge
+
+# 对已有 report.json 离线执行 LLM-as-a-Judge 语义复核（需配置 EVAL_JUDGE_*）
+cd agent && uv run --frozen python -m evals.judge --report evals/report.json --output-dir evals/judged --scope all
 
 # 前端生产构建
 cd frontend && pnpm run build

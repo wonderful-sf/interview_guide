@@ -102,12 +102,12 @@ async def structured_probe(harness, scenario, *, repair):
             "exercise": "malformed_first_response_contract" if harness.mode == "mock" else "natural_structured_generation"}
 
 
-async def run(mode="mock", limit=None, config=None):
+async def run(mode="mock", limit=None, config=None, *, judge=False, judge_scope="all", judge_cfg=None):
     with patch.dict(os.environ, {"LANGSMITH_TRACING": "false", "LANGCHAIN_TRACING_V2": "false", "LANGFUSE_ENABLED": "false"}):
-        return await _run(mode, limit, config)
+        return await _run(mode, limit, config, judge=judge, judge_scope=judge_scope, judge_cfg=judge_cfg)
 
 
-async def _run(mode="mock", limit=None, config=None):
+async def _run(mode="mock", limit=None, config=None, *, judge=False, judge_scope="all", judge_cfg=None):
     from evals.harness import EvaluationHarness
     from app.core.model_client import TimedCall
     harness = EvaluationHarness(mode, config)
@@ -148,7 +148,7 @@ async def _run(mode="mock", limit=None, config=None):
             observation = await structured_probe(harness, case.input, repair=arm == "with_repair")
             groups["structured"][arm].append({"case_id": case.id, **observation})
     summaries = {name: {arm: summarize(rows) for arm, rows in arms.items()} for name, arms in groups.items()}
-    return {"schema_version": 1, "mode": mode,
+    report = {"schema_version": 1, "mode": mode,
         "measurement_kind": "framework_self_check_not_model_quality" if mode == "mock" else "live_model_on_isolated_synthetic_fixtures",
         "live_status": "未运行，待实测" if mode == "mock" else "本次已实际运行；见逐用例结果",
         "generated_at": None if mode == "mock" else datetime.now(timezone.utc).isoformat(),
@@ -175,6 +175,12 @@ async def _run(mode="mock", limit=None, config=None):
             all(row.get("checks", {}).get("no_runtime_error", True) and
                 row.get("checks", {}).get("expected_error_status", True)
                 for rows in (*groups["retrieval"].values(), *groups["routing"].values()) for row in rows)}
+    if judge:
+        from evals.judge import evaluate_report
+        report["judge"] = await evaluate_report(
+            report, mode=mode, config=judge_cfg, scope=judge_scope, cases=selected,
+        )
+    return report
 
 
 def write_reports(report, output_dir):
@@ -204,6 +210,9 @@ def write_reports(report, output_dir):
     lines += ["", "失败记录（若有）：", ""] + [f"- {row['case_id']}: {row.get('checks', row.get('error_type'))}" for row in failures]
     if not failures:
         lines += ["- 本次主链路和自修复门禁无失败。"]
+    if report.get("judge"):
+        from evals.judge import render_judge_markdown
+        lines += render_judge_markdown(report["judge"])
     (output_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -212,11 +221,17 @@ def main(argv=None):
     parser.add_argument("--mode", choices=("mock", "live"), required=True)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--output-dir", type=Path, default=ROOT)
+    parser.add_argument("--judge", action="store_true", help="启用 LLM-as-a-Judge 混合语义复核")
+    parser.add_argument("--judge-scope", choices=("all", "failed"), default="all", help="裁判范围：all 或仅 failed")
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit <= 0:
         parser.error("--limit 必须为正数")
     try:
         config = live_config() if args.mode == "live" else None
+        judge_cfg = None
+        if args.judge and args.mode == "live":
+            from evals.judge import judge_config
+            judge_cfg = judge_config(fallback_chat=config.chat, candidate_model=config.chat_name)
     except ValueError as error:
         parser.error(str(error))
     logging.getLogger("uvicorn.error.hireu").setLevel(logging.CRITICAL)
@@ -224,17 +239,21 @@ def main(argv=None):
         if args.mode == "mock":
             async def offline_run():
                 with offline():
-                    return await run(args.mode, args.limit)
+                    return await run(args.mode, args.limit, judge=args.judge, judge_scope=args.judge_scope)
             report = asyncio.run(offline_run())
         else:
-            report = asyncio.run(run(args.mode, args.limit, config))
+            report = asyncio.run(run(args.mode, args.limit, config,
+                                     judge=args.judge, judge_scope=args.judge_scope, judge_cfg=judge_cfg))
     except Exception as error:
         print(f"Eval未完成：{type(error).__name__}。未生成成功指标；请检查配置或依赖。", file=sys.stderr)
         return 2
     write_reports(report, args.output_dir)
-    print(json.dumps({"mode": args.mode, "framework_ok": report["framework_ok"],
-                      "pass_rate": report["canonical_summary"]["pass_rate"],
-                      "report": str(args.output_dir / "report.md")}, ensure_ascii=False))
+    payload = {"mode": args.mode, "framework_ok": report["framework_ok"],
+               "pass_rate": report["canonical_summary"]["pass_rate"],
+               "report": str(args.output_dir / "report.md")}
+    if report.get("judge"):
+        payload["hybrid_pass_rate"] = report["judge"]["summary"]["hybrid_pass_rate"]
+    print(json.dumps(payload, ensure_ascii=False))
     return 0 if report["framework_ok"] else 1
 
 

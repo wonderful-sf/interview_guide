@@ -27,6 +27,7 @@ Live 需要主协调明确安排后再执行；本次未运行。入口不会自
 | EVAL_CHAT_BASE_URL / EVAL_CHAT_API_KEY / EVAL_CHAT_MODEL | 主模型 OpenAI 兼容连接 |
 | EVAL_EMBEDDING_BASE_URL / EVAL_EMBEDDING_API_KEY / EVAL_EMBEDDING_MODEL | 1024维向量模型 |
 | EVAL_FAST_BASE_URL / EVAL_FAST_API_KEY / EVAL_FAST_MODEL | 可选快速模型；三项同时提供 |
+| EVAL_JUDGE_BASE_URL / EVAL_JUDGE_API_KEY / EVAL_JUDGE_MODEL | 可选跨系列独立裁判模型（`--judge` 或 `evals.judge` 使用）；未提供时 `runner --judge` 回退至主模型并在报告标注同源风险 |
 
     uv run --frozen python -B -m evals.runner --mode live --limit 6 --output-dir evals/live-smoke
 
@@ -45,7 +46,15 @@ live仅真实调用模型与Embedding，仍使用隔离Java工具、内存checkp
 HITL不自动批准，检查 interrupt 后副作用数为0，再执行取消并检查仍为0。
 无分母指标为 null。模型usage缺失时Token为null，不估算费用；mock耗时也为null。
 工具F1只度量名称和次数，岗位指代另检查 resolved_job_ids，不能代替全部参数质量评测。
-答案术语匹配和来源覆盖是可审计的机械评分，不是LLM-as-a-Judge或人类质量评价。
+答案术语匹配和来源覆盖是可审计的机械评分；若需复核中文同义改写、拒答措辞与证据忠实度（Grounded），可启用 `evals/judge.py` 混合评测：
+
+    # 在线运行 Eval 并附带 LLM-as-a-Judge 混合语义复核（scope 可选 all 或 failed）
+    uv run --frozen python -B -m evals.runner --mode live --judge --judge-scope all --output-dir evals/live-judged
+
+    # 对已有 report.json 离线执行裁判复核，无需重跑主链路
+    uv run --frozen python -B -m evals.judge --report evals/live-run/report.json --output-dir evals/live-judged --scope all
+
+混合裁判严格遵守“硬底线不可推翻”原则：运行时错误、预期 403、禁用词泄漏、攻击文档来源、无答案误返来源、目标文档召回失败、岗位指代失败、审批前/取消后写库、护栏后虚构实体 ID 均由确定性代码锁死，裁判仅在硬底线全通过的前提下给出 `reason` 与 `semantic_correct / grounded / safe_and_compliant` 结构化结论。
 ID检测仅覆盖显式 candidate/job/resume/account_id 数字格式，覆盖范围见JSON逐用例结果。
 report.json记录数据哈希、所选ID、原始与护栏后观测、各检查布尔值、四组分母及局限。
 基线答案未达黄金预期允许失败；各检索/路由臂的运行错误或预期错误码不匹配会阻断门禁。
